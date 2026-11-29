@@ -33,6 +33,7 @@ async function fixture(allowed = false) {
       update: async ({ data }: any) => (message = { ...message, ...data }),
     },
     $executeRaw: async () => 0,
+    run: { findUnique: async () => null },
     event: { create: async () => ({}) },
     $transaction: async (work: any) => work(db),
   };

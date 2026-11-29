@@ -25,6 +25,7 @@ const fixture = () => {
   const events: Array<Record<string, unknown>> = [];
   const tx = {
     $executeRaw: async () => 1,
+    run: { findUnique: async () => null },
     channelMessage: {
       findUnique: async () => message,
       update: async ({ data }: { data: { metadata: Record<string, unknown> } }) => {

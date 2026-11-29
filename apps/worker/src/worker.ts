@@ -1,4 +1,4 @@
-import { settleTaskProgress, dispatchTaskContinuations, settleRequestProgress, recoverRequestProgress, dispatchRequestChecks, notifyRequestsNeedingOwner, dispatchDueScheduledWorkItems, dispatchDueScheduledOutcomes, dispatchDueOutcomeAdvice, scheduledOutcomeRunIsCurrent, settleScheduledOutcomeRun, settleScheduledOutcomeDelivery, requestWakeAllowed, requestIsStopped, taskProgress, recoverTaskInterruption, TASK_RECOVERY_LOCK, requeueAutomationWake, automationRetryDelay, AUTOMATION_ATTEMPT_LIMIT } from "@outcomego/messaging";
+import { settleTaskProgress, dispatchTaskContinuations, settleRequestProgress, recoverRequestProgress, dispatchRequestChecks, notifyRequestsNeedingOwner, dispatchDueScheduledWorkItems, dispatchDueScheduledOutcomes, dispatchDueOutcomeAdvice, scheduledOutcomeRunIsCurrent, settleScheduledOutcomeRun, settleScheduledOutcomeDelivery, requestWakeAllowed, requestIsStopped, continueRequest, taskProgress, recoverTaskInterruption, TASK_RECOVERY_LOCK, requeueAutomationWake, automationRetryDelay, AUTOMATION_ATTEMPT_LIMIT } from "@outcomego/messaging";
 import { dispatchTodoDigest, expireTodoSuggestions } from "@outcomego/messaging";
 import {
   isManagedDraftWake,
@@ -2487,9 +2487,14 @@ export class WakeWorker {
       tx.inboxEvent.findUnique({ where: { idempotencyKey: clientId }, select: { id: true } }),
     ]);
     if (bot?.status !== "active" || existing) return;
+    const channelId = claimed.runChannelId ?? payload.channelId ?? claimed.channelId;
+    // The redelivery continues whatever record the interrupted turn may already have opened.
+    const taskContextRunId = payload.taskContextRunId ?? (channelId
+      ? await continueRequest(tx, { botId: claimed.botId, channelId, sourceRunId: claimed.runId })
+      : undefined);
     await this.messaging.enqueueWake(tx, {
       botId: claimed.botId,
-      channelId: claimed.runChannelId ?? payload.channelId ?? claimed.channelId,
+      channelId,
       origin: claimed.origin,
       type: claimed.inboxType,
       content: payload.content,
@@ -2500,7 +2505,7 @@ export class WakeWorker {
       includeAttachmentPaths: false,
       ...(payload.timeZone ? { timeZone: payload.timeZone } : {}),
       ...(payload.automationContextRunId ? { automationContextRunId: payload.automationContextRunId } : {}),
-      ...(payload.taskContextRunId ? { taskContextRunId: payload.taskContextRunId } : {}),
+      ...(taskContextRunId ? { taskContextRunId } : {}),
     });
   }
 
@@ -2661,9 +2666,13 @@ export class WakeWorker {
           runOwesUserDelivery(claimed.origin) &&
           claimed.inboxType !== "ack.redrive"
         ) {
+          const taskContextRunId = await continueRequest(tx, {
+            botId: current.botId, channelId: channel.id, sourceRunId: claimed.runId,
+          });
           await this.messaging.enqueueWake(tx, {
             botId: current.botId,
             channelId: channel.id,
+            taskContextRunId,
             origin: "handoff_resume",
             type: "ack.redrive",
             content: SEND_TO_USER_REPLY_NUDGE_PROMPT,

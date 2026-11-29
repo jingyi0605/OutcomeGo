@@ -27,6 +27,7 @@ import {
   type AgentMessaging,
   type AssetStore,
   PRIORITY,
+  continueRequest,
   lockAgentLifecycle,
   postOutcomeUpdateCard,
 } from "@outcomego/messaging";
@@ -637,9 +638,13 @@ export class ChannelService {
           message.channel.members.some(member => member.botId === message.senderBot!.id) &&
           ["active", "provisioning"].includes(message.senderBot.status)
         ) {
+          const taskContextRunId = await continueRequest(tx, {
+            botId: message.senderBot.id, channelId: message.channelId, sourceRunId: message.sourceRunId,
+          });
           const wake = await this.messaging.enqueueWake(tx, {
             botId: message.senderBot.id,
             channelId: message.channelId,
+            taskContextRunId,
             origin: "user",
             type: "user.reaction",
             content: formatUserReactionPrompt(input.emoji, message.content),

@@ -3,7 +3,7 @@ import { parseOutcomeGoMarketplace } from "../plugins/outcomego-marketplace";
 import { createHash } from "node:crypto";
 import { ApiError, parseBotRecipe, type BotRecipe } from "@outcomego/contracts";
 import type { PrismaClient } from "@outcomego/db";
-import { type AgentMessaging, type ToolContext, PRIORITY } from "@outcomego/messaging";
+import { type AgentMessaging, type ToolContext, PRIORITY, continueRequest } from "@outcomego/messaging";
 import { Effect } from "effect";
 import type { BotService } from "./bot-service";
 import { appendEvent, metadataRecord, serviceEffect, toJson } from "./service-utils";
@@ -189,9 +189,14 @@ export class SharedTemplateService {
     channelId: string,
     messageId: string
   ) {
+    const card = await tx.channelMessage.findUnique({ where: { id: messageId }, select: { sourceRunId: true } });
+    const taskContextRunId = await continueRequest(tx, {
+      botId, channelId, sourceRunId: card?.sourceRunId, ownerReplyId: messageId,
+    });
     await this.messaging.enqueueWake(tx, {
       botId,
       channelId,
+      taskContextRunId,
       origin: "user",
       type: "template.updated",
       content: "[SAND_HIDDEN_PROMPT]A shared template changed. Read its outcome context and continue.",

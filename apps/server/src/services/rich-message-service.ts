@@ -15,7 +15,7 @@ import {
 } from "@outcomego/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@outcomego/db";
-import { type AgentMessaging, type ToolContext, PRIORITY, lockQuestions } from "@outcomego/messaging";
+import { type AgentMessaging, type ToolContext, PRIORITY, continueRequest, lockQuestions, lockRequestClaim } from "@outcomego/messaging";
 import { Effect } from "effect";
 import type { PluginService } from "./plugin-service";
 import { UserFormRefusal, type ScreenService } from "./screen-service";
@@ -193,7 +193,12 @@ export class RichMessageService {
       const updated = await tx.channelMessage.update({ where: { id: messageId }, data: { metadata: toJson({
         ...currentMetadata, cardState: receipt.status, formReceipt: receipt, outcomeId: randomUUID(), outcomeText: formatUserFormReceipt(receipt), outcomeEchoed: false,
       }) } });
-      const wake = await this.messaging.enqueueWake(tx, { botId: message.senderBotId!, channelId: message.channelId, origin: "user", type: "form.response", content: `[SAND_HIDDEN_PROMPT]The user ${receipt.status} the form. Read its host-provided outcome context and continue.`, clientId: `form:${messageId}:response`, priority: PRIORITY.user, wrapUserContent: false });
+      // An escalated form still waits on the owner, now on their desktop.
+      const taskContextRunId = await continueRequest(tx, {
+        botId: message.senderBotId!, channelId: message.channelId, sourceRunId: message.sourceRunId,
+        ...(receipt.status === "escalated" ? {} : { ownerReplyId: messageId }),
+      });
+      const wake = await this.messaging.enqueueWake(tx, { botId: message.senderBotId!, channelId: message.channelId, taskContextRunId, origin: "user", type: "form.response", content: `[SAND_HIDDEN_PROMPT]The user ${receipt.status} the form. Read its host-provided outcome context and continue.`, clientId: `form:${messageId}:response`, priority: PRIORITY.user, wrapUserContent: false });
       await appendEvent(tx, "channel.message.updated", messageId, { channelId: message.channelId, messageId, reason: "form-response" });
       await this.messaging.scheduleTranscriptProjection(tx, [message.senderBotId!]);
       return { accepted: true, message: messageView(updated), runId: wake.run.id };
@@ -204,7 +209,9 @@ export class RichMessageService {
     serviceEffect(
       async (): Promise<RichMessageMutationView> =>
         this.prisma.$transaction(async (tx) => {
-          const target = await tx.channelMessage.findUnique({ where: { id: messageId }, select: { channelId: true } });
+          const target = await tx.channelMessage.findUnique({ where: { id: messageId }, select: { channelId: true, senderBotId: true } });
+          // Same order as a background send, which holds the claim lock when it asks for the question lock.
+          if (target?.senderBotId) await lockRequestClaim(tx, target.senderBotId);
           if (target) await lockQuestions(tx, target.channelId);
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rich-message:${messageId}`}))`;
           const message = await tx.channelMessage.findUnique({
@@ -331,9 +338,13 @@ export class RichMessageService {
             });
           }
           const clientId = `widget:${message.id}:response`;
+          const taskContextRunId = await continueRequest(tx, {
+            botId: message.senderBotId, channelId: message.channelId, sourceRunId: message.sourceRunId, ownerReplyId: message.id,
+          });
           const wake = await this.messaging.enqueueWake(tx, {
             botId: message.senderBotId,
             channelId: message.channelId,
+            taskContextRunId,
             origin: "user",
             type: "widget.response",
             content: bitwardenApproval
@@ -460,9 +471,13 @@ export class RichMessageService {
         const acknowledgement = named
           ? `[The user securely provided ${JSON.stringify(request.label)}. It is available to new box processes as process.env.${request.name}; its value never enters this conversation. Shell output containing it is redacted. Do not print it to verify it.]`
           : buildSecretProvidedAck(request.label);
+        const taskContextRunId = await continueRequest(tx, {
+          botId: message.senderBotId, channelId: message.channelId, sourceRunId: message.sourceRunId, ownerReplyId: message.id,
+        });
         const wake = await this.messaging.enqueueWake(tx, {
           botId: message.senderBotId,
           channelId: message.channelId,
+          taskContextRunId,
           origin: "handoff_resume",
           type: "secret.provided",
           content: acknowledgement,
@@ -559,9 +574,13 @@ export class RichMessageService {
               : input.action === "skip"
                 ? "skipped"
                 : "dismissed";
+          const taskContextRunId = await continueRequest(tx, {
+            botId: message.senderBotId, channelId: message.channelId, sourceRunId: message.sourceRunId, ownerReplyId: message.id,
+          });
           const wake = await this.messaging.enqueueWake(tx, {
             botId: message.senderBotId,
             channelId: message.channelId,
+            taskContextRunId,
             origin: "handoff_resume",
             type: `computer-handoff.${finalState}`,
             content: buildComputerHandoffResume(input.action),

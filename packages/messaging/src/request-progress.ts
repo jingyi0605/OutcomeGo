@@ -53,8 +53,32 @@ export function activeRequestRunWhere(...extra: Prisma.RunWhereInput[]): Prisma.
     ],
   };
 }
-const lock = (tx: Prisma.TransactionClient, botId: string) =>
+/** Serializes progress writes with run claims. Take it before any question lock. */
+export const lockRequestClaim = (tx: Prisma.TransactionClient, botId: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`bot-run-claim:${botId}`}))`;
+const lock = lockRequestClaim;
+
+/** Wakes that carry the owner's response to a card. */
+const OWNER_REPLY_WAKES = [
+  "widget.response",
+  "form.response",
+  "secret.provided",
+  "computer-handoff.completed",
+  "computer-handoff.skipped",
+  "computer-handoff.dismissed",
+  "draft.response",
+  "imessage.response",
+  "template.updated",
+];
+/** Continuations the runtime still owes the user even if their request finished while they were queued. */
+const OWED_CONTINUATIONS = new Set([
+  ...OWNER_REPLY_WAKES,
+  "ack.redrive",
+  "channel.delivery_failed",
+  "shell.completed",
+]);
+/** Blocks that end once the owner responds. A failed tool or an outside cause does not. */
+const OWNER_RESOLVABLE_BLOCKS: readonly unknown[] = ["user", "policy", "runtime"];
 
 async function canContinueRequest(
   tx: Prisma.TransactionClient,
@@ -73,6 +97,74 @@ async function canContinueRequest(
       select: { id: true },
     }))
   );
+}
+
+/**
+ * The unfinished request that `sourceRunId` worked on, for a wake that continues that work: a card response, a reply
+ * nudge or a redelivery. Without it the continuation opens a second record and the first never moves again.
+ * Undefined when there is nothing to continue, so a stopped or finished request never swallows the wake.
+ *
+ * `ownerReplyId` names the card the owner just responded to: the request then stops waiting in the same transaction,
+ * instead of staying on the owner's list until the agent reports again.
+ */
+export async function continueRequest(
+  tx: Prisma.TransactionClient,
+  input: { botId: string; channelId: string; sourceRunId: string | null | undefined; ownerReplyId?: string }
+): Promise<string | undefined> {
+  const { botId, channelId, sourceRunId, ownerReplyId } = input;
+  if (!sourceRunId) return undefined;
+  await lock(tx, botId);
+  const source = await tx.run.findUnique({
+    where: { id: sourceRunId },
+    include: { inboxEvents: { take: 1, select: { payload: true } } },
+  });
+  if (!source || source.botId !== botId) return undefined;
+  const payload = source.inboxEvents[0]?.payload as
+    | { taskContextRunId?: string; automationContextRunId?: string }
+    | undefined;
+  if (payload?.automationContextRunId) return undefined;
+  const root = payload?.taskContextRunId
+    ? await tx.run.findUnique({ where: { id: payload.taskContextRunId } })
+    : source;
+  if (
+    !root ||
+    root.botId !== botId ||
+    root.channelId !== channelId ||
+    independentOrigins.includes(root.origin as typeof independentOrigins[number]) ||
+    requestIsStopped(root)
+  )
+    return undefined;
+  const prior = taskProgress(root.requestProgress);
+  if (prior?.state === "complete") return undefined;
+  const waits =
+    prior?.state === "waiting" ||
+    (prior?.state === "blocked" && OWNER_RESOLVABLE_BLOCKS.includes(prior.blockSource));
+  if (ownerReplyId && prior && waits) {
+    const { checkAt: _, blockSource: __, toolError: ___, ...previous } = prior;
+    const progress: TaskProgress = {
+      ...previous,
+      state: "working",
+      key: `owner-reply:${ownerReplyId}`,
+      revision: root.requestRevision + 1,
+      nextAction: "Apply the user's response to this request and continue it.",
+      evidence: [...prior.evidence.slice(-19), `message:${ownerReplyId}:owner-reply`],
+    };
+    await cancelQueuedChecks(tx, root.id);
+    await tx.run.update({
+      where: { id: root.id },
+      data: {
+        requestProgress: json(progress),
+        requestRevision: progress.revision,
+        requestNextCheckAt: null,
+        requestReconciliations: 0,
+      },
+    });
+    await tx.event.create({
+      data: { topic: "request.progress", entityId: root.id,
+        payload: { botId, requestRunId: root.id, revision: progress.revision, state: progress.state } },
+    });
+  }
+  return root.id;
 }
 
 /** IDs link ownership, never authorization. No original user text or credentials
@@ -478,6 +570,18 @@ export async function settleRequestProgress(
     }
     if (await tx.subagent.count({ where: { requestRunId: id, ...ACTIVE_REQUEST_WORKER_WHERE } }))
       continue;
+    // A queued card response already owns the next step.
+    if (
+      await tx.inboxEvent.count({
+        where: {
+          botId,
+          status: "pending",
+          type: { in: OWNER_REPLY_WAKES },
+          payload: { path: ["taskContextRunId"], equals: id },
+        },
+      })
+    )
+      continue;
     if (
       await tx.inboxEvent.count({
         where: { idempotencyKey: { startsWith: `request-check:${id}:` }, status: "pending" },
@@ -722,7 +826,8 @@ export async function requestWakeAllowed(
   if (!root?.requestProgress) return wake.type !== "request.check";
   if (root.botId !== wake.botId || requestIsStopped(root))
     return false;
-  if (taskProgress(root.requestProgress)?.state === "complete") return false;
+  if (taskProgress(root.requestProgress)?.state === "complete" && !OWED_CONTINUATIONS.has(wake.type))
+    return false;
   if (!(await canContinueRequest(tx, root))) return false;
   if (wake.type !== "request.check") return true;
   return (
