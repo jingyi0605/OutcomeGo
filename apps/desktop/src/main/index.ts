@@ -95,9 +95,7 @@ import {
   releaseTagForVersion,
 } from "./update-status";
 import { isTrustedAssetDownloadUrl } from "./download-assets";
-import { downloadAssetRequests as selectedServerAssetRequests } from "./asset-downloads";
-import { localAssetExtension, parseAssetOpenAction, type AssetFileRequest } from "../renderer/lib/open-asset";
-import { AssetApplications } from "./open-asset";
+import type { AssetFileRequest } from "../renderer/lib/open-asset";
 import { pinOutcomeGoUserDataPath } from "./user-data-path";
 
 // Keep the pre-branding directory so auth, machine identity, settings, and durable journals survive the rename.
@@ -632,27 +630,18 @@ ipcMain.handle("outcomego:files:download-all", async (event, value: unknown) => 
   return { canceled: false, saved, directory };
 });
 
-const assetApplications = new AssetApplications(join(
-  import.meta.dirname.replace(/app\.asar(?=[\\/]|$)/, "app.asar.unpacked"),
-  "file-open.exe"
-));
+const fileOpenHelper = join(import.meta.dirname.replace(/app\.asar(?=[\\/]|$)/, "app.asar.unpacked"), "file-open.exe");
 
-ipcMain.handle("outcomego:files:applications", (event, fileName: unknown) => {
+ipcMain.handle("outcomego:files:applications", async (event, fileName: unknown) => {
   requireAuthSender(event);
-  const extension = typeof fileName === "string" && fileName.length <= 512
-    ? localAssetExtension(fileName)
-    : null;
-  if (!extension) throw new Error("Invalid file type");
-  return assetApplications.list(extension);
+  const { listAssetApplications } = await import("./open-asset");
+  requireAuthSender(event);
+  return listAssetApplications(fileName, fileOpenHelper);
 });
 
 ipcMain.handle("outcomego:files:open-with", async (event, value: unknown, selection: unknown) => {
   const window = requireAuthSender(event);
   const serverUrl = enrollmentServerUrl;
-  const request = selectedServerAssetRequests([value], serverUrl)?.[0];
-  const extension = request && localAssetExtension(request.fileName);
-  const action = parseAssetOpenAction(selection);
-  if (!request || !extension || !action) throw new Error("Invalid file action");
   const token = (await authTokenStore?.read())?.token;
   const sessionIsCurrent = async () => {
     const currentToken = (await authTokenStore?.read())?.token;
@@ -660,18 +649,9 @@ ipcMain.handle("outcomego:files:open-with", async (event, value: unknown, select
     return serverUrl === enrollmentServerUrl && token === currentToken;
   };
 
-  const launch = await assetApplications.resolve(extension, action, window);
-  if (!(await sessionIsCurrent())) return false;
-  const directory = await mkdtemp(join(tmpdir(), "outcomego-open-"));
-  let opened = false;
-  try {
-    const file = await writeUniqueDownload(directory, request.fileName, request.url, token);
-    if (!(await sessionIsCurrent())) return false;
-    opened = await launch(file);
-    return opened;
-  } finally {
-    if (!opened) await rm(directory, { recursive: true, force: true }).catch(() => undefined);
-  }
+  const { openAssetWith } = await import("./open-asset");
+  return openAssetWith(value, selection, window, serverUrl, fileOpenHelper, sessionIsCurrent,
+    (directory, request) => writeUniqueDownload(directory, request.fileName, request.url, token));
 });
 
 const deliveryStageDirectory = () => join(app.getPath("userData"), "durable-send-files");

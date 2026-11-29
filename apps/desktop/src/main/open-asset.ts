@@ -4,7 +4,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { app, shell, type BrowserWindow } from "electron";
-import type { AssetApplicationCatalog, AssetOpenAction } from "../renderer/lib/open-asset";
+import { localAssetExtension, parseAssetOpenAction, type AssetApplicationCatalog, type AssetOpenAction } from "../renderer/lib/open-asset";
+import { downloadAssetRequests, type DownloadAssetRequest } from "./asset-downloads";
 import { nativeCommand } from "./host/native-command";
 
 type NativeApplication = {
@@ -99,7 +100,7 @@ async function applicationIcon(application: Pick<NativeApplication, "icon" | "ic
   }
 }
 
-export class AssetApplications {
+class AssetApplications {
   private readonly cache = new Map<string, { expires: number; catalog: Promise<ResolvedCatalog> }>();
 
   constructor(private readonly windowsHelper: string) {}
@@ -207,5 +208,43 @@ export class AssetApplications {
       }
       return true;
     };
+  }
+}
+
+let assetApplications: AssetApplications | undefined;
+const applicationsFor = (windowsHelper: string) => assetApplications ??= new AssetApplications(windowsHelper);
+
+export function listAssetApplications(fileName: unknown, windowsHelper: string) {
+  const extension = typeof fileName === "string" && fileName.length <= 512
+    ? localAssetExtension(fileName)
+    : null;
+  if (!extension) throw new Error("Invalid file type");
+  return applicationsFor(windowsHelper).list(extension);
+}
+
+export async function openAssetWith(
+  value: unknown,
+  selection: unknown,
+  window: BrowserWindow,
+  serverUrl: string | null,
+  windowsHelper: string,
+  sessionIsCurrent: () => Promise<boolean>,
+  download: (directory: string, request: DownloadAssetRequest) => Promise<string>
+) {
+  const request = downloadAssetRequests([value], serverUrl)?.[0];
+  const extension = request && localAssetExtension(request.fileName);
+  const action = parseAssetOpenAction(selection);
+  if (!request || !extension || !action) throw new Error("Invalid file action");
+  const launch = await applicationsFor(windowsHelper).resolve(extension, action, window);
+  if (!(await sessionIsCurrent())) return false;
+  const directory = await mkdtemp(join(tmpdir(), "outcomego-open-"));
+  let opened = false;
+  try {
+    const file = await download(directory, request);
+    if (!(await sessionIsCurrent())) return false;
+    opened = await launch(file);
+    return opened;
+  } finally {
+    if (!opened) await rm(directory, { recursive: true, force: true }).catch(() => undefined);
   }
 }

@@ -2,15 +2,10 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "re
 import {
   ChevronRight,
   CircleAlert,
-  FileText,
-  Globe,
   LoaderCircle,
   LockKeyhole,
   MessagesSquare,
-  Terminal,
-  Wrench,
 } from "lucide-react";
-import type { BotView } from "@outcomego/contracts";
 import type { OutcomeDetail, OutcomeWorkThreadView, WorkItemStatus } from "@outcomego/contracts/outcomes";
 import { workThreadIsFinished } from "@outcomego/contracts/outcome-state";
 import "./outcome-ui.css";
@@ -24,26 +19,11 @@ import {
   DialogTitle,
 } from "../../ui/dialog";
 import { OutcomeButton } from "./outcome-ui";
+import { ExecutionAvatar, type OutcomeExecutionBot } from "./execution-avatar";
 
-// The avatar pulls in authenticated image loading; load it only once a conversation is opened.
-const BotAvatar = lazy(() => import("../avatar").then((module) => ({ default: module.BotAvatar })));
-export function ExecutionAvatar({ bot }: { bot?: OutcomeExecutionBot }) {
-  // Name-only Bots fall back to the default robot avatar.
-  const avatarBot =
-    bot && bot.color !== undefined && bot.icon !== undefined
-      ? { ...bot, color: bot.color, icon: bot.icon }
-      : undefined;
-  return (
-    <Suspense fallback={<span aria-hidden="true" className="size-[22px] shrink-0" />}>
-      <BotAvatar bot={avatarBot} size="sm" />
-    </Suspense>
-  );
-}
+export type { OutcomeExecutionBot } from "./execution-avatar";
 
-/** Bot identity used only for display; avatar fields are optional so name-only lists still work. */
-export type OutcomeExecutionBot = { id: string; name: string } & Partial<
-  Pick<BotView, "color" | "icon" | "hasAvatar" | "updatedAt" | "status">
->;
+const ExecutionToolRow = lazy(() => import("./execution-tool-row"));
 
 type TranscriptRow = {
   id: string;
@@ -74,62 +54,6 @@ function transcriptPage(value: unknown): TranscriptPage {
       ["assistant", "tool", "command", "file_change"].includes(row.role)
     ),
   };
-}
-
-type ToolInfo = {
-  name: string;
-  command?: string;
-  output?: string;
-  exitCode?: number;
-};
-
-const jsonString = (content: string, key: string) => {
-  const match = new RegExp(`"${key}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(content);
-  try {
-    return match ? (JSON.parse(match[1]!) as string) : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-/** Tool rows are already redacted by the server; expose only its observable projection. */
-function toolInfo(content: string, role: string): ToolInfo {
-  const fallback = role === "file_change" ? "file_change" : "tool";
-  try {
-    const value = JSON.parse(content);
-    return {
-      name: typeof value.tool === "string" && value.tool ? value.tool : fallback,
-      command: typeof value.command === "string" ? value.command : undefined,
-      output: typeof value.output === "string" ? value.output : undefined,
-      exitCode: typeof value.exit_code === "number" ? value.exit_code : undefined,
-    };
-  } catch {
-    // Long rows are truncated in the middle, so recover the leading fields when JSON is cut.
-    return {
-      name: jsonString(content, "tool") ?? fallback,
-      command: jsonString(content, "command"),
-    };
-  }
-}
-
-/** Single-line preview: the command for shell calls, else the first line of observable output. */
-function toolPreview(info: ToolInfo) {
-  const source = info.command ?? info.output ?? "";
-  const line = source.split("\n").find((text) => text.trim()) ?? "";
-  return line.replace(/\s+/g, " ").trim().slice(0, 200);
-}
-
-function toolIcon(role: string, name: string) {
-  if (role === "file_change") return FileText;
-  if (name === "Shell" || role === "command") return Terminal;
-  if (name.startsWith("browser_")) return Globe;
-  return Wrench;
-}
-
-function toolDetails(info: ToolInfo, omitted: string) {
-  return [info.command, info.output ?? (info.command === undefined ? omitted : "")]
-    .filter(Boolean)
-    .join("\n\n");
 }
 
 /** Agent tasks of the current revision that have a Run whose messages can be observed. */
@@ -308,36 +232,10 @@ export function OutcomeExecutionDialog({
                         </footer>
                       </li>
                     );
-                  const info = toolInfo(row.content, row.role);
-                  const preview = toolPreview(info);
-                  const failed = row.status === "failed" || (info.exitCode ?? 0) !== 0;
-                  const running = row.status === "running";
-                  const Icon = toolIcon(row.role, info.name);
                   return (
-                    <li key={row.id} data-message-role={row.role}>
-                      <details className="outcome-execution-tool" data-failed={failed || undefined}>
-                        <summary title={preview || undefined}>
-                          <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-                          <strong className="outcome-execution-tool-type">
-                            {row.role === "file_change" ? t("File change") : info.name}
-                          </strong>
-                          <span className="outcome-execution-tool-preview">{preview}</span>
-                          {info.exitCode !== undefined && info.exitCode !== 0 && (
-                            <span className="outcome-execution-tool-state">
-                              {t("Exit {code}", { code: info.exitCode })}
-                            </span>
-                          )}
-                          {running && (
-                            <LoaderCircle aria-label={t(row.status)} className="size-3 animate-spin" />
-                          )}
-                          {row.status === "failed" && (
-                            <CircleAlert aria-label={t(row.status)} className="size-3" />
-                          )}
-                          <time dateTime={row.at}>{time}</time>
-                        </summary>
-                        <pre>{toolDetails(info, t("Private tool details are omitted."))}</pre>
-                      </details>
-                    </li>
+                    <Suspense key={row.id} fallback={<li aria-busy="true" />}>
+                      <ExecutionToolRow row={row} time={time} />
+                    </Suspense>
                   );
                 })}
               </ol>
