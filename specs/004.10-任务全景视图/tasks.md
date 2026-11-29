@@ -1392,6 +1392,16 @@
 
 ---
 
+- [ ] 7.10 同一件事只保留一条请求记录
+  - 状态：IN_REVIEW
+  - 这一步到底做什么：卡片回应与运行时续跑归到原请求，回应后立即离开"需要我"，新建记录前要求 agent 对受阻请求作出选择。
+  - 先依赖什么：4.1
+  - 主要改哪里：`packages/messaging/src/request-progress.ts`、`apps/server/src/services/rich-message-service.ts` 及其他发出续跑唤醒的服务、`apps/worker/src/worker.ts`。
+  - 怎么算完成：问题卡片、催发回复、表单到完成的整条链路只有一条记录；已完成或已停止的请求不吞掉回应。
+  - 怎么验证：`apps/worker/test/request-single-record.integration.test.ts`，以及实机走一遍需要登录凭据的任务。
+  - 对应需求：`requirements.md` 需求 A14.1 至 A14.5
+  - 对应设计：`design.md` §3.13
+
 ## 阶段 8：ICS 订阅与外部日历叠加
 
 - [ ] 8.1 订阅令牌与 feed 端点
