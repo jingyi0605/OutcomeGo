@@ -68,6 +68,7 @@ final class AppStore {
     didSet {
       navigationGeneration = UUID()
       openingNotification = nil
+      if navigation.last != fetchedOpening { fetchedOpening = nil }
       botVoiceLaunch.cancelPending(unless: navigation.last)
     }
   }
@@ -75,7 +76,37 @@ final class AppStore {
   var focusedMessage: String?
   var focusedNotification: String?
   private(set) var openingNotification: UUID?
-  var activeChannel: String?
+  var activeChannel: String? {
+    didSet {
+      guard let activeChannel, activeChannel != oldValue else { return }
+      if fetchedOpening == activeChannel {
+        fetchedOpening = nil
+      } else {
+        catchUpPending.insert(activeChannel)
+      }
+    }
+  }
+  private var caughtUpThrough: [String: String] = [:]
+  @ObservationIgnored private var catchUpPending: Set<String> = []
+  @ObservationIgnored private var fetchedOpening: String?
+
+  func arrivedLive(_ message: Message) -> Bool {
+    guard let caughtUp = caughtUpThrough[message.channelId] else { return false }
+    return MessageMerge.less(caughtUp, message.sequence)
+  }
+
+  private func noteCaughtUp(_ channelID: String) {
+    catchUpPending.remove(channelID)
+    guard let newest = messages(channelID).last?.sequence else { return }
+    if let known = caughtUpThrough[channelID], !MessageMerge.less(known, newest) { return }
+    caughtUpThrough[channelID] = newest
+  }
+
+  private func showConversation(_ channelID: String, fetched: Bool) {
+    fetchedOpening = fetched && activeChannel != channelID && historyWindows[channelID]?.hasLater != true
+      ? channelID : nil
+    navigation = [channelID]
+  }
   var histories: [String: History] = [:]
   private(set) var historyLoadFailures: Set<String> = []
   var historyWindows: [String: HistoryWindow] = [:]
@@ -506,6 +537,8 @@ final class AppStore {
     historyLoadFailures.removeAll()
     historyWindows = [:]
     historyOpenings = [:]
+    caughtUpThrough = [:]
+    catchUpPending = []
     if let systemScope, systemScope != scope {
       systemDraft = nil
       pendingSystemItem = nil
@@ -849,6 +882,7 @@ final class AppStore {
       NativeNotifications.shared.setForeground(active)
     #endif
     if active {
+      if let activeChannel { catchUpPending.insert(activeChannel) }
       #if canImport(UIKit)
         if launchComplete { Task { await NativeNotifications.shared.resume() } }
       #endif
@@ -925,7 +959,8 @@ final class AppStore {
               }
             }
             if let activeChannel {
-              try await fetchHistory(activeChannel, before: nil, api: api, epoch: epoch)
+              try await fetchHistory(activeChannel, before: nil, api: api, epoch: epoch,
+                live: reconnectSync == nil && !batch.events.isEmpty)
             }
             syncBackgroundHistories(epoch: epoch)
             cursor = bootstrap.cursor
@@ -1038,7 +1073,7 @@ final class AppStore {
       }
     }
   }
-  private func fetchHistory(_ id: String, before: String?, api: API, epoch: UUID) async throws {
+  private func fetchHistory(_ id: String, before: String?, api: API, epoch: UUID, live: Bool = false) async throws {
     // Poll reconciliation also comes here. A search context already has its
     // own contiguous page; only explicit pagination should extend that window.
     guard before != nil || historyWindows[id]?.hasLater != true else { return }
@@ -1085,6 +1120,7 @@ final class AppStore {
       // a disconnected latest page. Polling may still update rows in that window.
       merge(page.threadContext + page.messages, channel: id)
     }
+    if before == nil, !live || catchUpPending.contains(id) { noteCaughtUp(id) }
     persist()
   }
   func merge(_ incoming: [Message], channel: String) {
@@ -1110,6 +1146,7 @@ final class AppStore {
     historyWindows[page.channelId] = HistoryWindow(
       messages: page.messages, hasEarlier: page.hasMore, hasLater: false)
     state.messages[page.channelId] = MessageMerge.merge(page.threadContext, page.messages)
+    noteCaughtUp(page.channelId)
   }
   @discardableResult
   func loadContext(_ channelID: String, messageID: String, preservingTimeline: Bool = false,
@@ -1145,6 +1182,7 @@ final class AppStore {
       histories[channelID] = History(
         channelId: channelID, messages: [], threadContext: [], beforeSequence: page.beforeSequence,
         hasMore: page.hasMoreBefore, revision: page.revision)
+      noteCaughtUp(channelID)
       persist()
       return true
     } catch {
@@ -1174,6 +1212,7 @@ final class AppStore {
       confirmDelivery(page.threadContext + page.messages)
       state.messages[channelID] = MessageMerge.merge(messages(channelID), page.threadContext + page.messages)
       historyWindows[channelID]?.extend(page.messages, earlier: false, hasMore: page.hasMoreAfter)
+      noteCaughtUp(channelID)
       persist()
     } catch {
       if epoch == generation, !Task.isCancelled, historyWindows[channelID]?.id == windowID,
@@ -1964,7 +2003,7 @@ final class AppStore {
     }
     guard epoch == generation, navigationGeneration == opening, !Task.isCancelled else { return }
     focusedMessage = messageID
-    navigation = [channelID]
+    showConversation(channelID, fetched: messageID != nil)
   }
   /// A notification opens its message even when this chat is already showing
   /// an older search window. Cached visible messages need no network round trip.
@@ -2027,7 +2066,7 @@ final class AppStore {
     }
     focusedNotification = target?.id
     focusedMessage = target?.id
-    navigation = [channelID]
+    showConversation(channelID, fetched: !cachedVisible)
   }
   func deepLink(_ url: URL) async {
     if OutcomeLinkTarget.parse(url) != nil {
@@ -2300,6 +2339,8 @@ final class AppStore {
     historyLoadFailures.removeAll()
     historyWindows = [:]
     historyOpenings = [:]
+    caughtUpThrough = [:]
+    catchUpPending = []
     navigation = []
     landing = nil
     activeChannel = nil

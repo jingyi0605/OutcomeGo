@@ -1,6 +1,6 @@
 import SwiftUI
 import XCTest
-@testable import OpenTeamNative
+@testable import OutcomeGoNative
 
 @MainActor final class PresentationImageCacheTests: XCTestCase {
   func testAPIRotationClearsDecodedPhotosAndCancelsPendingLoads() throws {

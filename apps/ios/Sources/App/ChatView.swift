@@ -73,7 +73,8 @@ struct ChatView: View {
   }
   var body: some View {
     let timeline = timelineCache.project(store.visibleMessages(channel.id), includeBranched: true)
-    let rows = timelineCache.present(timeline, pending: pendingMessages, animateNew: didPositionHistory)
+    let rows = timelineCache.present(timeline, pending: pendingMessages, animateNew: didPositionHistory,
+      isArrival: store.arrivedLive)
     ZStack {
       if showsLoadError {
         ChatLoadErrorView {
@@ -602,10 +603,11 @@ struct ChatView: View {
     row.animatesArrival && animatedIDs.insert(row.id).inserted
   }
   var arrivalRevision: Int { presentation.arrivalRevision }
-  func present(_ timeline: MessageTimeline, pending: [PendingSend], animateNew: Bool)
+  func present(_ timeline: MessageTimeline, pending: [PendingSend], animateNew: Bool,
+    isArrival: (Message) -> Bool = { _ in true })
     -> [MessagePresentation.Row]
   {
-    presentation.project(timeline, pending: pending, animateNew: animateNew)
+    presentation.project(timeline, pending: pending, animateNew: animateNew, isArrival: isArrival)
   }
   func project(_ messages: [Message], includeBranched: Bool = false) -> MessageTimeline {
     if source != messages || includesBranched != includeBranched {

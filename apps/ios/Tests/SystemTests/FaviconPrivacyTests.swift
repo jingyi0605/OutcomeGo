@@ -1,7 +1,7 @@
 import XCTest
 import os
 import ObjectiveC
-@testable import OpenTeamNative
+@testable import OutcomeGoNative
 
 private final class FaviconPrivacyProtocol: URLProtocol, @unchecked Sendable {
   static let requests = OSAllocatedUnfairLock(initialState: [String]())

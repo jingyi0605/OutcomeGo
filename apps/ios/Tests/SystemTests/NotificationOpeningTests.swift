@@ -3,6 +3,8 @@ import XCTest
 
 @MainActor
 final class NotificationOpeningTests: SystemIntentFixture {
+  override var resetsSpotlightIndex: Bool { false }
+
   private func connectedStore() async throws -> AppStore {
     _ = try await API(server: server).request("/__qa/scene", method: "POST",
       body: .object(["scene": .string("history-pages")]))
