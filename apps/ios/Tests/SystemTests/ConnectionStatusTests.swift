@@ -232,6 +232,48 @@ final class ConnectionStatusTests: SystemIntentFixture {
     XCTAssertFalse(store.connectionUnavailable)
   }
 
+  func testConnectedInboxPullsServerPinsWithoutAnEvent() async throws {
+    let store = await connectedStore()
+    defer { store.beginReauthentication() }
+    let channel = try XCTUnwrap(store.channels.first { $0.kind == "bot_dm" })
+    let emptyPoll: JSON = .object([
+      "status": .number(200), "delayMs": .number(500), "count": .number(100),
+      "body": .object(["events": .array([])]),
+    ])
+    try await control(.object(["failures": .object(["GET /api/v0/events/poll": emptyPoll])]))
+    store.finishLaunch()
+    let api = try API(server: server)
+    var isPolling = false
+    for _ in 0..<40 {
+      let requests = try await api.request("/__qa/state")["requests"].array
+      isPolling = requests.contains { $0["path"].string == "/api/v0/events/poll" }
+      if isPolling { break }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    XCTAssertTrue(isPolling)
+    XCTAssertFalse(store.pins.contains(channel.id))
+
+    let layout: JSON = .object([
+      "valid": .bool(true), "settings": .object([
+        "pinnedAgentIds": .array([.string(channel.id)]), "sidebarSections": .array([]),
+        "sidebarMeta": .object([
+          "revision": .number(1), "updatedAt": .string("2026-11-29T00:00:00.000Z"),
+        ]),
+      ]),
+    ])
+    try await control(.object(["failures": .object([
+      "GET /api/v0/events/poll": emptyPoll,
+      "GET /api/v0/settings": .object(["status": .number(200), "body": layout]),
+    ])]))
+
+    let deadline = ContinuousClock.now + .seconds(35)
+    while !store.pins.contains(channel.id), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    XCTAssertTrue(store.pins.contains(channel.id))
+    XCTAssertTrue(store.online)
+  }
+
   func testRetryHasABoundedDeadlineWhenTheProbeHangs() async throws {
     let store = await connectedStore()
     defer { store.beginReauthentication() }

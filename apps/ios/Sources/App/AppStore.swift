@@ -141,9 +141,17 @@ final class AppStore {
   /// arrive, or be tapped, before the next bootstrap knows about its message.
   private var notifiedLatest: [String: String] = [:]
   private var unreadIntents: [String: UUID] = [:]
-  @ObservationIgnored private var sidebarWrite: (id: UUID, task: Task<JSON?, Never>)?
+  @ObservationIgnored private var sidebarWrite: (id: UUID, task: Task<JSON?, Error>)?
+  @ObservationIgnored private var sidebarVersion: SidebarLayoutVersion?
+  @ObservationIgnored private var sidebarKeepsLocalDetails = false
   private var needsIdentityRefresh = false
-  private var generation = UUID()
+  private var generation = UUID() {
+    didSet {
+      sidebarWrite = nil
+      sidebarVersion = nil
+      sidebarKeepsLocalDetails = false
+    }
+  }
   private var sending = false
   private var flushRequested = false
   private(set) var activeSendID: String?
@@ -732,11 +740,7 @@ final class AppStore {
       online = true
       syncUnavailable = false
       persist()
-      let root = try await api.request("/api/v0/settings")
-      guard epoch == generation, !Task.isCancelled else { return false }
-      if root["settings"]["sidebarPreferences"]["version"].int == 2 {
-        applySidebarSnapshot(root["settings"]["sidebarPreferences"])
-      }
+      try await refreshSidebar(api: api, epoch: epoch)
       // Pending sends are separate from loading the main screen's state.
       stateSyncs.remove(sync)
       if flushPending { await flush() }
@@ -929,6 +933,7 @@ final class AppStore {
       syncBackgroundHistories(epoch: epoch)
       var cursor = state.bootstrap?.cursor ?? "0"
       var delay: UInt64 = 1
+      var nextSidebarRefresh = ContinuousClock.now + .seconds(25)
       while !Task.isCancelled, epoch == generation, phase == .ready, let api {
         do {
           let wasOnline = online
@@ -951,12 +956,8 @@ final class AppStore {
             apply(bootstrap)
             if reconnectSync != nil {
               Task { if epoch == generation { await refreshSidebarPlugins() } }
-              let root = try await api.request("/api/v0/settings")
-              try Task.checkCancellation()
-              guard epoch == generation else { return }
-              if root["settings"]["sidebarPreferences"]["version"].int == 2 {
-                applySidebarSnapshot(root["settings"]["sidebarPreferences"])
-              }
+              try await refreshSidebar(api: api, epoch: epoch)
+              nextSidebarRefresh = .now + .seconds(25)
             }
             if let activeChannel {
               try await fetchHistory(activeChannel, before: nil, api: api, epoch: epoch,
@@ -965,6 +966,16 @@ final class AppStore {
             syncBackgroundHistories(epoch: epoch)
             cursor = bootstrap.cursor
             persist()
+          }
+          if ContinuousClock.now >= nextSidebarRefresh, sidebarWrite == nil {
+            nextSidebarRefresh = .now + .seconds(25)
+            do {
+              try await refreshSidebar(api: api, epoch: epoch, timeout: 5)
+            } catch let error as APIError where error.unauthorized {
+              throw error
+            } catch {
+              guard epoch == generation, !Task.isCancelled else { return }
+            }
           }
           syncUnavailable = false
           needsReconciliation = false
@@ -1303,12 +1314,16 @@ final class AppStore {
         NativeNotifications.shared.apply(channels: channels)
       #endif
       persist()
-      _ = await writeSidebar(api: api, epoch: epoch, quiet: true,
-        accepting: { self.unreadIntents[id] == unreadIntent }) {
-        guard self.sidebar["unreadIds"].array.contains(.string(id)) else { return nil }
-        var next = self.sidebar
-        next["unreadIds"] = .array(next["unreadIds"].array.filter { $0 != .string(id) })
-        return next
+      do {
+        _ = try await writeSidebar(api: api, epoch: epoch,
+          accepting: { self.unreadIntents[id] == unreadIntent }) {
+          guard self.sidebar["unreadIds"].array.contains(.string(id)) else { return nil }
+          var next = self.sidebar
+          next["unreadIds"] = .array(next["unreadIds"].array.filter { $0 != .string(id) })
+          return next
+        }
+      } catch {
+        if epoch == generation { handle(error, quiet: true) }
       }
       return epoch == generation && !Task.isCancelled
     } catch {
@@ -1320,6 +1335,18 @@ final class AppStore {
     [latestMessage(id)?.sequence, notifiedLatest[id]].compactMap { $0 }
       .max { MessageMerge.less($0, $1) } ?? "0"
   }
+  private func refreshSidebar(api: API, epoch: UUID, timeout: TimeInterval? = nil) async throws {
+    let root = try await api.request("/api/v0/settings", timeout: timeout)
+    guard epoch == generation, !Task.isCancelled else { throw CancellationError() }
+    guard let snapshot = SidebarSettings(root, keeping: sidebar) else { return }
+    if let known = sidebarVersion {
+      guard let incoming = snapshot.version, known.accepts(incoming) else { return }
+    }
+    sidebarVersion = snapshot.version
+    sidebarKeepsLocalDetails = snapshot.keepsLocalDetails
+    applySidebarSnapshot(snapshot.layout)
+  }
+
   private func applySidebarSnapshot(_ snapshot: JSON) {
     let previous = Set(sidebar["unreadIds"].array)
     for id in snapshot["unreadIds"].array where !previous.contains(id) {
@@ -1376,37 +1403,50 @@ final class AppStore {
   }
   /// Read clears and UI sidebar mutations share request ordering. A clear must
   /// finish before a newer explicit Mark unread PATCH reaches the server.
-  private func writeSidebar(api: API, epoch: UUID, quiet: Bool = false,
+  private func writeSidebar(api: API, epoch: UUID,
     refreshAfterWrite: Bool = false,
     accepting: @escaping @MainActor () -> Bool = { true },
-    body: @escaping @MainActor () -> JSON?) async -> JSON? {
+    body: @escaping @MainActor () -> JSON?) async throws -> JSON? {
     guard epoch == generation, !Task.isCancelled, accepting() else { return nil }
     let pending = sidebarWrite?.task
     let id = UUID()
     // Finish a submitted write even if its caller is cancelled. Cancelling its
     // transport could release the queue before the server applies the PATCH.
-    let task = Task<JSON?, Never> { @MainActor in
-      _ = await pending?.value
+    let task = Task<JSON?, Error> { @MainActor in
+      _ = await pending?.result
       guard epoch == generation, accepting(), let next = body() else { return nil }
-      do {
-        let saved = try await api.request("/api/v0/settings/sidebar", method: "PATCH", body: next)
-        guard epoch == generation, accepting() else { return nil }
-        sidebar = saved
-        if refreshAfterWrite { await refresh() }
-        guard epoch == generation else { return nil }
-        return saved
-      } catch {
-        if epoch == generation { handle(error, quiet: quiet) }
-        return nil
+      if sidebarKeepsLocalDetails, !SidebarSettings.sharedLayoutChanged(sidebar, next) {
+        sidebar = next
+        return next
       }
+      let request = sidebarVersion?.writeBody(next) ?? next
+      let saved: JSON
+      do {
+        saved = try await api.request("/api/v0/settings/sidebar", method: "PATCH", body: request)
+      } catch let error as APIError where error.status == 409 {
+        guard epoch == generation else { return nil }
+        try await refreshSidebar(api: api, epoch: epoch)
+        throw error
+      }
+      guard epoch == generation else { return nil }
+      if let version = SidebarLayoutVersion(saved) {
+        if let known = sidebarVersion, !known.accepts(version) { return nil }
+        sidebarVersion = version
+      }
+      guard accepting() else { return nil }
+      sidebar = sidebarKeepsLocalDetails ? SidebarSettings.mergeSharedLayout(saved, into: next) : saved
+      if refreshAfterWrite { await refresh() }
+      return epoch == generation ? sidebar : nil
     }
     sidebarWrite = (id, task)
-    let saved = await task.value
+    let result = await task.result
     // Existing view callers assign the returned sidebar. Only the last queued
     // writer may return a value, so an earlier caller cannot reinstall its copy.
-    guard sidebarWrite?.id == id else { return nil }
-    sidebarWrite = nil
-    return epoch == generation && !Task.isCancelled ? saved : nil
+    let last = sidebarWrite?.id == id
+    if last { sidebarWrite = nil }
+    guard epoch == generation, !Task.isCancelled else { return nil }
+    let saved = try result.get()
+    return last && saved != nil ? sidebar : nil
   }
   func enqueue(_ channel: Channel, draftKey: String? = nil, threadRootID: String? = nil,
     replyRootID: String? = nil) async {
@@ -1811,23 +1851,20 @@ final class AppStore {
     _ path: String, method: String = "POST", body: JSON? = nil,
     successFeedback: HapticEffect? = nil, feedbackSource: String = "mutation"
   ) async -> JSON? {
-    if path == "/api/v0/settings/sidebar", method == "PATCH", let body, let api {
-      guard !Task.isCancelled else { return nil }
-      let base = sidebar
-      // A carried-forward marker is not a new Mark unread action.
-      let previousUnread = Set(base["unreadIds"].array)
-      for id in body["unreadIds"].array where !previousUnread.contains(id) {
-        unreadIntents[id.string] = UUID()
+    if path == "/api/v0/settings/sidebar", method == "PATCH", let body {
+      let epoch = generation
+      do {
+        let saved = try await saveSidebar(body, from: sidebar)
+        #if canImport(UIKit)
+          if saved != nil, let successFeedback {
+            NativeHaptics.play(successFeedback, source: feedbackSource)
+          }
+        #endif
+        return saved
+      } catch {
+        if epoch == generation { handle(error) }
+        return nil
       }
-      let saved = await writeSidebar(api: api, epoch: generation, refreshAfterWrite: true) {
-        self.rebaseSidebar(body, from: base, onto: self.sidebar)
-      }
-      #if canImport(UIKit)
-        if saved != nil, let successFeedback {
-          NativeHaptics.play(successFeedback, source: feedbackSource)
-        }
-      #endif
-      return saved
     }
     guard let api, !busy.contains(path) else { return nil }
     let epoch = generation
@@ -1972,16 +2009,40 @@ final class AppStore {
   {
     try await request(path, query: query).decode(type)
   }
+  @discardableResult
+  func saveSidebar(_ desired: JSON, from base: JSON) async throws -> JSON? {
+    guard let api else { throw APIError(L10n.text("Sign in to continue."), status: 401) }
+    try Task.checkCancellation()
+    let previousUnread = Set(base["unreadIds"].array)
+    for id in desired["unreadIds"].array where !previousUnread.contains(id) {
+      unreadIntents[id.string] = UUID()
+    }
+    let epoch = generation
+    do {
+      return try await writeSidebar(api: api, epoch: epoch, refreshAfterWrite: true) {
+        self.rebaseSidebar(desired, from: base, onto: self.sidebar)
+      }
+    } catch {
+      if epoch == generation, (error as? APIError)?.unauthorized == true { handle(error) }
+      throw error
+    }
+  }
+
   func markUnread(_ id: String) async {
     guard let api, !Task.isCancelled else { return }
     // Record the targeted action even if this chat is already marked unread.
     unreadIntents[id] = UUID()
-    _ = await writeSidebar(api: api, epoch: generation, refreshAfterWrite: true) {
-      var next = self.sidebar
-      var ids = next["unreadIds"].array
-      if !ids.contains(.string(id)) { ids.append(.string(id)) }
-      next["unreadIds"] = .array(ids)
-      return next
+    let epoch = generation
+    do {
+      _ = try await writeSidebar(api: api, epoch: epoch, refreshAfterWrite: true) {
+        var next = self.sidebar
+        var ids = next["unreadIds"].array
+        if !ids.contains(.string(id)) { ids.append(.string(id)) }
+        next["unreadIds"] = .array(ids)
+        return next
+      }
+    } catch {
+      if epoch == generation { handle(error) }
     }
   }
   func togglePin(_ id: String) async {
