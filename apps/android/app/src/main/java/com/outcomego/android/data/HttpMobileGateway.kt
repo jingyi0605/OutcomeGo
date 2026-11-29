@@ -65,6 +65,8 @@ interface MobileFeatureApi {
 
     suspend fun upload(path: String, uri: String): JsonObject
 
+    suspend fun uploadPluginArchive(uri: String): JsonObject = error("Package import requires a connected server.")
+
     suspend fun download(path: String): String = request(HttpMethod.GET, path).stringValue("uri")
 }
 
@@ -307,6 +309,27 @@ class HttpMobileGateway(context: Context) :
             ?: throw IllegalArgumentException("The selected file could not be opened.")
         val response = transport.upload(activeServer, token, path, contentType, displayName(parsedUri), bytes).requireSuccess()
         return parseFeatureResponse(response.body)
+    }
+
+    override suspend fun uploadPluginArchive(uri: String): JsonObject {
+        val server = ensureConnected()
+        val bearer = token
+        val limit = 20 * 1024 * 1024
+        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            appContext.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count == -1) break
+                    require(output.size() + count <= limit) { "Choose a ZIP archive no larger than 20 MB." }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            } ?: error("The selected file could not be opened.")
+        }
+        val response = transport.upload(server, bearer, "/api/v0/plugin-drafts/archive", "application/zip", body = bytes)
+        return parseFeatureResponse(response.requireSuccess().body)
     }
 
     override suspend fun download(path: String): String {

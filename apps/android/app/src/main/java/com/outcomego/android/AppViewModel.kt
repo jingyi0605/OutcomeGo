@@ -184,6 +184,7 @@ class AppViewModel @JvmOverloads constructor(
         ?: (gateway as? MobileFeatureApi)?.let(::LiveFeatureGateway)
         ?: UnsupportedFeatureGateway
     val outcomeReadGateway: FeatureGateway get() = activeFeatureGateway
+    internal val pluginFeatureApi: MobileFeatureApi? get() = activeGateway as? MobileFeatureApi
     private var searchGeneration = 0L
     private var syncJob: Job? = null
     private var directoryRefreshJob: Job? = null
