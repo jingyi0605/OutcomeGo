@@ -5,6 +5,7 @@ import { withdrawSupersededDecisions } from "./services/decision-lifecycle";
 import { OutcomeClassificationService } from "./services/outcome-classification";
 import { OutcomeThreadService } from "./services/outcome-thread-service";
 import { OutcomePlanService } from "./services/outcome-plan-service";
+import { ActivityDigestService, prismaActivityDigestStore } from "./services/activity-digest-service";
 import { ActivityService } from "./services/activity-service";
 import { ScheduleService } from "./services/schedule-service";
 import { CalendarFeedService } from "./services/calendar-feed-service";
@@ -311,6 +312,7 @@ export class AppService {
       this.prisma,
       (botId, requestRunId, callId) => this.subagents.stopRequestWorkers(botId, requestRunId, callId),
       (runId) => Effect.runPromise(this.runs.cancel(runId)).then(() => undefined),
+      new ActivityDigestService(inferOutcome, prismaActivityDigestStore(this.prisma)),
     );
     this.schedule = new ScheduleService(this.prisma);
     this.calendarFeeds = new CalendarFeedService(this.prisma, this.schedule);
