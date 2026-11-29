@@ -459,6 +459,8 @@ export function OutcomeDetail({
   const reviewOpen = !prereviewPending && (sections.get("review") ??
     (reviewRevision !== undefined || (outcome.status === "review_pending" && canRenderReview)));
   const goalDetailsOpen = !reviewOpen || sections.get("goal-details") === true;
+  // Acceptance shows the results and the owner's decision; controls that belong to earlier stages stay away.
+  const accepting = reviewOpen || outcome.status === "review_pending";
   const receiptReview = outcome.workItems.some(
     (item) =>
       item.executorType === "human" &&
@@ -580,7 +582,7 @@ export function OutcomeDetail({
             busy={busy}
             onRefresh={() => void mutate("refresh", {}, () => client.get(outcomeId))}
           />
-          {canInspect && outcome.inspectionEnabled === true && typeof client.plan === "function" && (
+          {canInspect && !accepting && outcome.inspectionEnabled === true && typeof client.plan === "function" && (
             <OutcomeButton
               variant="secondary"
               disabled={inspectionBusy !== null || inspectionPending()}
@@ -682,7 +684,8 @@ export function OutcomeDetail({
           }}
         />
       )}
-      {!inChat && (
+      {/* Planning belongs to earlier stages; acceptance shows results and the owner's decision only. */}
+      {!inChat && !accepting && (
         <UnifiedPlanPanel
           turns={adviceTurns}
           advice={outcome.latestAdvice}

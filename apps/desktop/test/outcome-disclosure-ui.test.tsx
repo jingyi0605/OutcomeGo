@@ -2529,6 +2529,21 @@ test("OutcomeChatCardView waits until initial data is ready before expanding and
   }
 });
 
+test("acceptance hides the planning panel, also after the review is collapsed; execution keeps it", async () => {
+  const planClient = { ...client, plan: unexpected, resultSummary: async () => null };
+  await mount(<OutcomeDetail outcomeId={outcomeFixture.id} initialOutcome={outcomeFixture} client={planClient} />);
+  const planPanel = () => host.querySelector('section[aria-label="Plan"]');
+  expect(host.textContent).toContain("Acceptance summary");
+  expect(planPanel()).toBeNull();
+  await click("Hide review");
+  expect(planPanel()).toBeNull();
+  await act(async () => root!.unmount());
+  host.remove();
+  const running = { ...outcomeFixture, status: "running" as const };
+  await mount(<OutcomeDetail outcomeId={running.id} initialOutcome={running} client={{ ...planClient, get: async () => running }} />);
+  expect(planPanel()).not.toBeNull();
+});
+
 test("without a review conclusion the acceptance summary lists the saved reports and criterion checks", async () => {
   const criterion = outcomeFixture.currentRevisionView!.criteria[0]!;
   const check = {
@@ -2566,4 +2581,17 @@ test("without a review conclusion the acceptance summary lists the saved reports
   expect(summary.textContent).toContain("Plan A restores faster");
   expect(summary.textContent).not.toContain("Saved before the report.");
   expect(review.textContent).not.toContain("No written results are available to summarize.");
+});
+
+test("acceptance offers no analysis button, while execution still does", async () => {
+  const goal = { ...outcomeFixture, inspectionEnabled: true };
+  const planClient = { ...client, get: async () => goal, plan: unexpected, resultSummary: async () => null };
+  const analyze = () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Analyze now");
+  await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={goal} client={planClient} />);
+  expect(analyze()).toBeUndefined();
+  await act(async () => root!.unmount());
+  host.remove();
+  const running = { ...goal, status: "running" as const };
+  await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={running} client={{ ...planClient, get: async () => running }} />);
+  expect(analyze()).toBeDefined();
 });
