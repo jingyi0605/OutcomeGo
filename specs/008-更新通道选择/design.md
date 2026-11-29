@@ -76,10 +76,9 @@
 ### Android（apps/android）
 
 **`AndroidUpdateManager.kt`**
-- 常量：`UPDATE_MANIFEST_URL_STABLE`、`UPDATE_MANIFEST_URL_BETA`
-- `channel: String` 属性 — 读写 SharedPreferences key `update-channel`
+- `channel: StateFlow<String>` 反映 SharedPreferences 的 `update-channel`
 - `setChannel(newChannel)` — 验证 + 写 pref + 重置 last-check + 清空状态
-- `fetchManifest()` 使用 `manifestUrl` 计算属性（依据 channel 选择 URL）
+- 调用 `AndroidUpdateFeed` 分页查询 GitHub 发布列表，按通道选择带有 `android-update.json` 的发布，验证签名和版本标签后继续使用 APK 版本代码判断更新。
 
 **`SettingsScreens.kt`**
 - `SettingsScreen` 新增参数 `androidUpdateChannel`、`onSetAndroidUpdateChannel`
