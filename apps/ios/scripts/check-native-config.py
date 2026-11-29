@@ -27,6 +27,7 @@ assert 'remote-notification' in info['UIBackgroundModes']
 assert entitlements['aps-environment'] == '$(APNS_ENVIRONMENT)'
 assert entitlements['keychain-access-groups'] == ['$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)']
 assert entitlements['com.apple.developer.usernotifications.communication'] is True
+assert 'NotificationService/NotificationService.entitlements' not in project, 'Enable Communication Notifications on the app target'
 assert extension['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.usernotifications.service'
 for name in ['NotificationService.swift', 'RobotNotificationAvatar.swift', 'RobotNotificationArtwork.json']:
     assert (root / 'NotificationService' / name).is_file()

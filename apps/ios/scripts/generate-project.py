@@ -36,18 +36,24 @@ def configs(name, settings):
         if name == 'app':
             build.update(APP_DISPLAY_NAME='OutcomeGo Dev' if mode == 'Debug' else 'OutcomeGo', APP_URL_SCHEME='outcomego-swift' if mode == 'Debug' else 'outcomego')
             build['ENABLE_TESTABILITY'] = 'YES' if mode == 'Debug' else 'NO'
+            build['EXCLUDED_SOURCE_FILE_NAMES'] = 'Skills.skillsbundle'
         if name == 'share':
             build.update(APP_DISPLAY_NAME='OutcomeGo Dev' if mode == 'Debug' else 'OutcomeGo', APP_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift' if mode == 'Debug' else release['bundleIdentifier'])
         if mode == 'Release' and name in ['app', 'extension', 'share']:
             build.update(PRODUCT_BUNDLE_IDENTIFIER=release['bundleIdentifier'] + {'app': '', 'extension': '.notifications', 'share': '.share'}[name], CURRENT_PROJECT_VERSION=release['buildNumber'], MARKETING_VERSION=release['version'], DEVELOPMENT_TEAM=release['teamIdentifier'], PROVISIONING_PROFILE_SPECIFIER={'app': '$(APP_PROVISIONING_PROFILE)', 'extension': '$(EXTENSION_PROVISIONING_PROFILE)', 'share': '$(SHARE_PROVISIONING_PROFILE)'}[name])
+            build['CODE_SIGN_STYLE'] = '$(OUTCOMEGO_RELEASE_SIGNING_STYLE)'
+            build['"CODE_SIGN_IDENTITY[sdk=iphoneos*]"'] = '$(OUTCOMEGO_RELEASE_SIGNING_IDENTITY)'
+        if mode == 'Debug' and name in ['app', 'extension', 'share']:
+            build['DEVELOPMENT_TEAM'] = '$(OUTCOMEGO_DEBUG_TEAM)'
         if name == 'app': build['APNS_ENVIRONMENT'] = 'development' if mode == 'Debug' else 'production'
         build.update({'SWIFT_OPTIMIZATION_LEVEL': '-Onone' if mode == 'Debug' else '-O', 'SWIFT_ACTIVE_COMPILATION_CONDITIONS': 'DEBUG' if mode == 'Debug' else '', 'DEBUG_INFORMATION_FORMAT': 'dwarf' if mode == 'Debug' else 'dwarf-with-dsym'})
         # Swift packages build only the active architecture in Debug; the targets that import them must match.
         if mode == 'Debug': build['ONLY_ACTIVE_ARCH'] = 'YES'
         if name == 'share': build['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = ('DEBUG ' if mode == 'Debug' else '') + 'SHARE_EXTENSION'
+        if name == 'app': build['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] += ' $(OUTCOMEGO_SIRI_PREVIEW_FLAGS)'
         refs.append(add(name+mode, dict(isa='XCBuildConfiguration', buildSettings=build, name=mode)))
     return add(name+'-config', dict(isa='XCConfigurationList', buildConfigurations=refs, defaultConfigurationIsVisible=0, defaultConfigurationName='Release'))
-common = dict(SWIFT_VERSION='6.0', IPHONEOS_DEPLOYMENT_TARGET='18.0', SDKROOT='iphoneos', TARGETED_DEVICE_FAMILY='1,2', CLANG_ENABLE_MODULES='YES', CODE_SIGN_STYLE='Automatic')
+common = dict(SWIFT_VERSION='6.0', IPHONEOS_DEPLOYMENT_TARGET='18.0', SDKROOT='iphoneos', TARGETED_DEVICE_FAMILY='1,2', CLANG_ENABLE_MODULES='YES', CODE_SIGN_STYLE='Automatic', OUTCOMEGO_DEBUG_TEAM=release['teamIdentifier'], OUTCOMEGO_RELEASE_SIGNING_STYLE='Automatic', OUTCOMEGO_RELEASE_SIGNING_IDENTITY='Apple Development')
 project_config = configs('project', common)
 app_config = configs('app', dict(CODE_SIGN_ENTITLEMENTS='Resources/OutcomeGo.entitlements', PRODUCT_NAME='OutcomeGoNative', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift', INFOPLIST_FILE='Resources/Info.plist', GENERATE_INFOPLIST_FILE='NO', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', CURRENT_PROJECT_VERSION='1', MARKETING_VERSION=release['version'], SWIFT_EMIT_LOC_STRINGS='YES', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks']))
 test_config = configs('test', dict(PRODUCT_NAME='$(TARGET_NAME)', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.uitests', GENERATE_INFOPLIST_FILE='YES', TEST_TARGET_NAME='OutcomeGoNative', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks', '@loader_path/Frameworks']))
@@ -64,7 +70,7 @@ for filename, kind in [('NotificationService.swift', 'sourcecode.swift'), ('Robo
     objects[main]['children'].append(ref)
     build = add('notification-build-'+filename, dict(isa='PBXBuildFile', fileRef=ref))
     (extension_sources if filename.endswith('.swift') else extension_resources).append(build)
-extension_config = configs('extension', dict(PRODUCT_NAME='OutcomeGoNotifications', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.notifications', INFOPLIST_FILE='NotificationService/Info.plist', GENERATE_INFOPLIST_FILE='NO', CODE_SIGN_ENTITLEMENTS='NotificationService/NotificationService.entitlements', CURRENT_PROJECT_VERSION='1', MARKETING_VERSION=release['version'], APPLICATION_EXTENSION_API_ONLY='YES', SKIP_INSTALL='YES', SWIFT_VERSION='5.0', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']))
+extension_config = configs('extension', dict(PRODUCT_NAME='OutcomeGoNotifications', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.notifications', INFOPLIST_FILE='NotificationService/Info.plist', GENERATE_INFOPLIST_FILE='NO', CURRENT_PROJECT_VERSION='1', MARKETING_VERSION=release['version'], APPLICATION_EXTENSION_API_ONLY='YES', SKIP_INSTALL='YES', SWIFT_VERSION='5.0', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']))
 extension_phases = phases('extension', extension_resources)
 objects[uid('extension-sources')]['files'] = extension_sources
 extension_target = add('extension-target', dict(isa='PBXNativeTarget', name='OutcomeGoNotifications', buildConfigurationList=extension_config, buildPhases=extension_phases, buildRules=[], dependencies=[], productName='OutcomeGoNotifications', productReference=extension, productType='com.apple.product-type.app-extension'))

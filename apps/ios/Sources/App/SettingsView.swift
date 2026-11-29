@@ -461,29 +461,14 @@ struct ConversationDetails: View {
             }
           }.listRowBackground(NativePalette.assistant)
           if bot != nil {
+            characterSection
             Section {
-              RobotIdentityPicker(icon: $icon, color: $color, showsPreview: false)
-              Button("Reset to default") {
-                icon = "classic"
-                color = "#A47952"
-                resetAvatar = true
-              }
-              .foregroundStyle(NativePalette.link)
-            } header: {
-              Text("Character").font(.footnote).foregroundStyle(NativePalette.faint)
-            } footer: {
-              Text(
-                bot?.hasAvatar == true
-                  ? "Changing the robot replaces the current custom photo."
-                  : "How this Bot’s mark looks everywhere"
-              ).font(.system(size: 14)).foregroundStyle(NativePalette.faint)
-                .listRowInsets(EdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18))
-            }.listRowBackground(NativePalette.assistant)
-            Section("Realtime voice") {
               TextField("Voice or speaker ID", text: $voice)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("profile-voice")
                 .focused($focusedProfile, equals: .voice)
+            } header: {
+              Text("Realtime voice")
             } footer: {
               Text("Leave blank to use the server default voice.")
             }.listRowBackground(NativePalette.assistant)
@@ -663,6 +648,25 @@ struct ConversationDetails: View {
           Text("This removes the conversation and its history. This cannot be undone.")
         }
     }
+  }
+  private var characterSection: some View {
+    Section {
+      RobotIdentityPicker(icon: $icon, color: $color, showsPreview: false)
+      Button("Reset to default") {
+        icon = "classic"
+        color = "#A47952"
+        resetAvatar = true
+      }
+      .foregroundStyle(NativePalette.link)
+    } header: {
+      Text("Character").font(.footnote).foregroundStyle(NativePalette.faint)
+    } footer: {
+      Text(bot?.hasAvatar == true
+        ? "Changing the robot replaces the current custom photo."
+        : "How this Bot’s mark looks everywhere")
+        .font(.system(size: 14)).foregroundStyle(NativePalette.faint)
+        .listRowInsets(EdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18))
+    }.listRowBackground(NativePalette.assistant)
   }
   private var sideControls: some View {
     VStack(spacing: 12) {
