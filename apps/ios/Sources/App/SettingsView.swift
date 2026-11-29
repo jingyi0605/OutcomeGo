@@ -414,7 +414,7 @@ struct ServerStatusSections: View {
 }
 
 struct ConversationDetails: View {
-  private enum ProfileField: Hashable { case name, title, description, instructions, voice }
+  private enum ProfileField: Hashable { case name, title, description, voice }
   @FocusState private var focusedProfile: ProfileField?
   @Environment(AppStore.self) private var store
   @Environment(\.dismiss) private var dismiss
@@ -422,7 +422,6 @@ struct ConversationDetails: View {
   let channelID: String
   @State private var name = ""
   @State private var description = ""
-  @State private var instructions = ""
   @State private var voice = ""
   @State private var savedVoice = ""
   @State private var members: Set<String> = []
@@ -495,17 +494,13 @@ struct ConversationDetails: View {
                     TextField("Description", text: $description, axis: .vertical).lineLimit(2...5)
                       .accessibilityIdentifier("profile-description")
                   }
-                  Section("Instructions") {
-                    TextEditor(text: $instructions).frame(minHeight: 220)
-                      .accessibilityIdentifier("profile-instructions")
-                  }
-                }.navigationTitle("Instructions").navigationBarTitleDisplayMode(.inline)
+                }.navigationTitle("Description").navigationBarTitleDisplayMode(.inline)
                   .scrollDismissesKeyboard(.interactively)
               } label: {
                 HStack(spacing: 14) {
                   Image(systemName: "doc.text").font(.system(size: 17))
                     .foregroundStyle(NativePalette.muted).frame(width: 20)
-                  Text("Instructions")
+                  Text("Description")
                 }
               }
             }.listRowBackground(NativePalette.assistant)
@@ -624,7 +619,6 @@ struct ConversationDetails: View {
           initialized = true
           name = channel?.name ?? ""
           description = bot?.description ?? channel?.description ?? ""
-          instructions = bot?.instructions ?? ""
           icon = bot?.icon ?? "chip"
           color = bot?.color ?? "#A47952"
           title = bot?.title ?? ""
@@ -728,7 +722,7 @@ struct ConversationDetails: View {
     initialized
       && (name != (channel?.name ?? "")
         || description != (bot?.description ?? channel?.description ?? "")
-        || instructions != (bot?.instructions ?? "") || title != (bot?.title ?? "")
+        || title != (bot?.title ?? "")
         || voice != savedVoice
         || icon != (bot?.icon ?? "chip") || color != (bot?.color ?? "#A47952")
         || resetAvatar || members != Set(channel?.members.map(\.botId) ?? []))
@@ -736,7 +730,7 @@ struct ConversationDetails: View {
   private var canSaveProfile: Bool {
     !saving && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && !(channel?.isGroup == true && name.count > 80) && title.count <= 120
-      && description.count <= 2_000 && instructions.count <= 20_000
+      && description.count <= 2_000
       && !(channel?.isGroup == true && (members.isEmpty || members.count > 6))
   }
   private func mayLeaveProfile() -> Bool {
@@ -776,7 +770,7 @@ struct ConversationDetails: View {
     if let bot {
       var fields: [String: JSON] = [
         "name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)),
-        "description": .string(description), "instructions": .string(instructions),
+        "description": .string(description),
         "title": .string(title),
         "voice": .string(voice),
       ]
