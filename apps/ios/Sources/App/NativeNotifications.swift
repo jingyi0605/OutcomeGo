@@ -277,7 +277,7 @@ final class NativeNotifications {
     } catch {
       guard current == epoch, !Task.isCancelled else { throw CancellationError() }
       retiring = false
-      throw APIError("Couldn’t disconnect notifications from this server. Reconnect and try again.")
+      throw APIError(L10n.text("Couldn’t disconnect notifications from this server. Reconnect and try again."))
     }
     guard current == epoch, !Task.isCancelled else { throw CancellationError() }
     registered = false

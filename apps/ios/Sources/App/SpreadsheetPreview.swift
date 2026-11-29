@@ -206,7 +206,7 @@ struct SpreadsheetPreview: View {
       .contentShape(Rectangle())
       .onTapGesture { select(Cell(row: row, column: column), table: table) }
       .accessibilityElement()
-      .accessibilityLabel(text.isEmpty ? "\(address), empty" : "\(address), \(text)")
+      .accessibilityLabel(text.isEmpty ? L10n.text("\(address), empty") : L10n.text("\(address), \(text)"))
       .accessibilityAddTraits(isSelected(row, column) ? [.isButton, .isSelected] : .isButton)
       .accessibilityIdentifier("spreadsheet-cell-\(row)-\(column)")
   }

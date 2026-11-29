@@ -5,9 +5,13 @@ import Foundation
 #endif
 
 public struct APIError: Error, LocalizedError, Sendable {
+  private static let invalidResponseText: LocalizedStringResource = "The server returned an invalid response."
+  static var invalidResponse: APIError { APIError(invalidResponseText.key) }
+
   public let status: Int
   public let message: String
-  public var errorDescription: String? { message }
+  var isInvalidResponse: Bool { status == 0 && message == Self.invalidResponseText.key }
+  public var errorDescription: String? { isInvalidResponse ? L10n.text(Self.invalidResponseText) : message }
   public init(_ message: String, status: Int = 0) {
     self.status = status
     self.message = UserFacingError.redact(message)
@@ -72,15 +76,15 @@ public struct API: Sendable {
         try await Task.sleep(for: min(.seconds(1), max(.zero, ContinuousClock.now.duration(to: deadline))))
       }
     }
-    throw APIError("Image unavailable.")
+    throw APIError(L10n.text("Image unavailable."))
   }
   private func presentationImageAttempt(_ source: String, timeout: TimeInterval) async throws -> Data {
     guard source.utf8.count <= 8192, let url = URL(string: source),
-      url.scheme == "https", url.user == nil, url.password == nil else { throw APIError("Invalid image.") }
+      url.scheme == "https", url.user == nil, url.password == nil else { throw APIError(L10n.text("Invalid image.")) }
     let limit = 5 * 1024 * 1024
     #if canImport(FoundationNetworking)
       let (data, response) = try await raw("/api/v0/presentation-image", query: ["url": source], timeout: timeout)
-      guard data.count <= limit, ["image/png", "image/jpeg", "image/webp"].contains(response.mimeType ?? "") else { throw APIError("Invalid image.") }
+      guard data.count <= limit, ["image/png", "image/jpeg", "image/webp"].contains(response.mimeType ?? "") else { throw APIError(L10n.text("Invalid image.")) }
       return data
     #else
       var request = URLRequest(url: self.url("/api/v0/presentation-image", query: ["url": source]))
@@ -97,14 +101,14 @@ public struct API: Sendable {
       let (bytes, response) = try await bounded.bytes(for: request)
       if let http = response as? HTTPURLResponse, http.statusCode == 503,
         http.value(forHTTPHeaderField: "Retry-After") == "1" {
-        throw APIError("Image busy.", status: 503)
+        throw APIError(L10n.text("Image busy."), status: 503)
       }
       guard let http = response as? HTTPURLResponse, http.statusCode == 200,
         ["image/png", "image/jpeg", "image/webp"].contains(http.mimeType ?? ""),
-        http.expectedContentLength <= Int64(limit) else { throw APIError("Invalid image.") }
+        http.expectedContentLength <= Int64(limit) else { throw APIError(L10n.text("Invalid image.")) }
       var data = Data()
       for try await byte in bytes {
-        if data.count >= limit { throw APIError("Invalid image.") }
+        if data.count >= limit { throw APIError(L10n.text("Invalid image.")) }
         data.append(byte)
       }
       try Task.checkCancellation()
@@ -164,13 +168,13 @@ public struct API: Sendable {
       )
     }
     guard c.query == nil, c.fragment == nil else {
-      throw APIError("Use the server address without anything after ? or #.")
+      throw APIError(L10n.text("Use the server address without anything after ? or #."))
     }
     var normalized = c
     normalized.scheme = c.scheme?.lowercased()
     normalized.host = host.lowercased()
     while normalized.path.hasSuffix("/") { normalized.path.removeLast() }
-    guard let result = normalized.url else { throw APIError("Enter a valid server URL.") }
+    guard let result = normalized.url else { throw APIError(L10n.text("Enter a valid server URL.")) }
     return result
   }
   public static func segment(_ id: String) -> String {
@@ -199,7 +203,7 @@ public struct API: Sendable {
       timeout: timeout)
     if data.isEmpty { return .object([:]) }
     do { return try JSONDecoder().decode(JSON.self, from: data) } catch {
-      throw APIError("The server returned an invalid response.")
+      throw APIError.invalidResponse
     }
   }
   public func get<T: Decodable & Sendable>(
@@ -245,7 +249,7 @@ public struct API: Sendable {
       (result, response) = try await (dedicatedSession ?? session).data(for: request)
     }
     guard let http = response as? HTTPURLResponse else {
-      throw APIError("The server returned an invalid response.")
+      throw APIError.invalidResponse
     }
     // A response can prove reachability even when its payload cannot be decoded
     // or the requested action is rejected. Server failures need a separate check.
@@ -284,7 +288,7 @@ public struct API: Sendable {
     do {
       let config = try await request("/api/auth/config")
       guard ["required", "disabled"].contains(config["mode"].string) else {
-        throw APIError("This address is reachable, but it is not a compatible OutcomeGo server.")
+        throw APIError(L10n.text("This address is reachable, but it is not a compatible OutcomeGo server."))
       }
       return config["mode"].string
     } catch let error as APIError {
@@ -293,7 +297,7 @@ public struct API: Sendable {
           "The OutcomeGo server is temporarily unavailable. Please try again shortly.",
           status: error.status)
       }
-      if error.status > 0 || error.message == "The server returned an invalid response." {
+      if error.status > 0 || error.isInvalidResponse {
         throw APIError(
           "This address is reachable, but it is not a compatible OutcomeGo server.",
           status: error.status)

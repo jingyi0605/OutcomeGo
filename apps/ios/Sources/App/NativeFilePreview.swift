@@ -45,7 +45,7 @@ struct NativeFilePreview: View {
         Text(url.lastPathComponent).font(.body.weight(.medium)).lineLimit(1)
           .truncationMode(.middle).frame(maxWidth: .infinity)
         if let rowCount {
-          Text(rowCount == 1 ? "1 row" : "\(rowCount.formatted()) rows")
+          Text(rowCount == 1 ? L10n.text("1 row") : L10n.text("\(rowCount.formatted()) rows"))
             .font(.system(size: 13)).monospacedDigit().foregroundStyle(NativePalette.muted)
             .fixedSize().accessibilityIdentifier("file-preview-rows")
         }

@@ -11,7 +11,7 @@ struct LoadedAttachment: Identifiable {
   var id: URL { url }
 
   @MainActor static func fetch(_ asset: Asset, store: AppStore, maximumPixels: Int = 960) async throws -> Self {
-    guard let api = store.api else { throw APIError("Connect to your server to open this file.") }
+    guard let api = store.api else { throw APIError(L10n.text("Connect to your server to open this file.")) }
     let (data, _) = try await api.raw("/api/v0/assets/\(API.segment(asset.assetId))")
     try Task.checkCancellation()
     guard store.api?.baseURL == api.baseURL, store.api?.token == api.token else {
@@ -213,7 +213,7 @@ struct AttachmentPreview: View {
         VStack(alignment: .leading, spacing: 3) {
           Text(asset.fileName).font(.body).foregroundStyle(NativePalette.text)
             .lineLimit(1).truncationMode(.middle)
-          Text(loading ? "Opening…" : fileDetail)
+          Text(loading ? L10n.text("Opening…") : fileDetail)
             .font(.subheadline).foregroundStyle(NativePalette.muted).lineLimit(1)
         }
         Spacer(minLength: 0)
@@ -297,8 +297,8 @@ struct AttachmentView: View {
         AttachmentPreview(asset: asset, image: poster ?? loaded?.image ?? currentLocalPreview?.image,
           loading: loading, failure: failure)
       }.buttonStyle(.plain).disabled(loading && !isImage)
-        .accessibilityLabel((isVideo ? "Play " : "Open ") + asset.fileName)
-        .accessibilityValue(failure != nil ? "Failed" : loaded != nil || poster != nil || currentLocalPreview?.image != nil ? "Loaded" : "Loading")
+        .accessibilityLabel(isVideo ? L10n.text("Play \(asset.fileName)") : L10n.text("Open \(asset.fileName)"))
+        .accessibilityValue(failure != nil ? L10n.text("Failed") : loaded != nil || poster != nil || currentLocalPreview?.image != nil ? L10n.text("Loaded") : L10n.text("Loading"))
         .accessibilityIdentifier("attachment-" + asset.id)
       if let failure, !isImage { InlineFailure(message: failure) { Task { await load(open: true) } } }
     }
@@ -341,7 +341,7 @@ struct AttachmentView: View {
     let api = store.api
     do {
       var file = try await LoadedAttachment.fetch(asset, store: store)
-      guard !isImage || file.image != nil else { throw APIError("This image could not be loaded.") }
+      guard !isImage || file.image != nil else { throw APIError(L10n.text("This image could not be loaded.")) }
       if isVideo { file = await file.withVideoPoster(side: max(previewSize.width, previewSize.height) * 3) }
       guard store.api?.baseURL == api?.baseURL, store.api?.token == api?.token else { return }
       if isImage || isVideo { AttachmentPreviewCache.save(file, for: asset) }
@@ -486,7 +486,7 @@ struct NativePhotoGallery: View {
       .sheet(isPresented: $forwarding) {
         if let current { ForwardAttachmentView(asset: current.asset).referenceSheet() }
       }
-      .alert(actionError == nil ? "Saved to Photos" : "Couldn’t complete action",
+      .alert(actionError == nil ? L10n.text("Saved to Photos") : L10n.text("Couldn’t complete action"),
         isPresented: Binding(get: { saved || actionError != nil }, set: { if !$0 { saved = false; actionError = nil } })) {
         Button("OK", role: .cancel) { saved = false; actionError = nil }
       } message: { Text(actionError ?? "") }
@@ -538,7 +538,7 @@ struct NativePhotoGallery: View {
       let file = try await LoadedAttachment.decode(url, maximumPixels: 2048)
       guard file.image != nil else {
         sourceURLs[item.id] = nil
-        throw APIError("This image could not be loaded.")
+        throw APIError(L10n.text("This image could not be loaded."))
       }
       files[item.id] = file
       failures[item.id] = nil
@@ -584,7 +584,7 @@ struct NativePhotoGallery: View {
     do {
       let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
       guard status == .authorized || status == .limited else {
-        throw APIError("Allow OutcomeGo to add photos in iPhone Settings, then try again.")
+        throw APIError(L10n.text("Allow OutcomeGo to add photos in iPhone Settings, then try again."))
       }
       try await PhotoLibraryWriter.save(file.url)
       NativeHaptics.play(.success, source: "attachment.save")
@@ -811,7 +811,7 @@ private struct ForwardAttachmentView: View {
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
           ToolbarItem(placement: .confirmationAction) {
-            Button(sending ? "Forwarding…" : "Forward") {
+            Button(sending ? L10n.text("Forwarding…") : L10n.text("Forward")) {
               Task {
                 guard let id = selected, let channel = store.channel(id), !sending else { return }
                 sending = true

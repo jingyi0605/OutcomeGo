@@ -106,7 +106,7 @@ struct AddProviderSheet: View {
           Button("Cancel") { dismiss() }.disabled(adding)
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button(adding ? "Checking the key…" : "Add") { Task { await add() } }
+          Button(adding ? L10n.text("Checking the key…") : L10n.text("Add")) { Task { await add() } }
             .disabled(!ready || adding).accessibilityIdentifier("add-provider-submit")
         }
       }

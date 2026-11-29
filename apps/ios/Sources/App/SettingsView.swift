@@ -10,7 +10,7 @@ struct SettingsView: View {
   @AppStorage("appearance") private var appearance = "system"
   @AppStorage("accent") private var accent = "black"
   @AppStorage("haptics") private var haptics = true
-  @AppStorage("language") private var language = AppLanguage.default.rawValue
+  @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.default.rawValue
   @State private var signOut = false
   @State private var streamBotReplies: Bool?
   @State private var savingStreamSetting = false
@@ -102,10 +102,13 @@ struct SettingsView: View {
         SystemDiscoverySettings()
         LocationSharingSettings()
         Section {
-          Picker("Language", selection: $language) {
-            ForEach(AppLanguage.allCases) { option in
-              Text(option.label).tag(option.rawValue)
-            }
+          Picker("Language", selection: Binding(
+            get: { AppLanguage.normalized(language) },
+            set: { language = $0.rawValue }
+          )) {
+            Text("System").tag(AppLanguage.system)
+            Text(verbatim: "English").tag(AppLanguage.english)
+            Text(verbatim: "简体中文").tag(AppLanguage.simplifiedChinese)
           }
           .accessibilityIdentifier("language-picker")
         } header: {
@@ -125,8 +128,7 @@ struct SettingsView: View {
           } label: {
             LabeledContent(
               "Appearance",
-              value: (appearance == "system" ? "System" : appearance == "dark" ? "Dark" : "Light")
-                + " · " + accent.capitalized
+              value: L10n.text("\(appearanceLabel) · \(accentLabel)")
             ).frame(maxWidth: .infinity).contentShape(Rectangle())
           }.accessibilityIdentifier("appearance-picker").foregroundStyle(NativePalette.text)
           Toggle("App haptics", isOn: $haptics).tint(NativePalette.toggle)
@@ -136,7 +138,7 @@ struct SettingsView: View {
           Link("Help Center", destination: URL(string: "https://github.com/jingyi0605/OutcomeGo/blob/OutcomeGo/README.md")!)
         }
         Section {
-          Button(store.requiresAuthentication ? "Sign out" : "Disconnect", role: .destructive) {
+          Button(store.requiresAuthentication ? L10n.text("Sign out") : L10n.text("Disconnect"), role: .destructive) {
             signOut = true
           }.disabled(store.busy.contains("sign-out")).accessibilityIdentifier("sign-out")
         }
@@ -229,6 +231,18 @@ struct SettingsView: View {
     }
   }
 
+  private var appearanceLabel: String {
+    switch appearance {
+    case "dark": L10n.text("Dark")
+    case "light": L10n.text("Light")
+    default: L10n.text("System")
+    }
+  }
+
+  private var accentLabel: String {
+    accent == "blue" ? L10n.text("Blue") : L10n.text("Black")
+  }
+
   private func saveStreamSetting(_ enabled: Bool) async {
     guard !savingStreamSetting else { return }
     savingStreamSetting = true
@@ -292,8 +306,10 @@ struct ManageDevicesView: View {
   static func lastOpened(_ value: String, now: Date = Date()) -> String {
     let parser = ISO8601DateFormatter()
     parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    guard let date = parser.date(from: value) ?? ISO8601DateFormatter().date(from: value) else { return "Not opened yet" }
-    return "Last opened " + RelativeDateTimeFormatter().localizedString(for: date, relativeTo: now)
+    guard let date = parser.date(from: value) ?? ISO8601DateFormatter().date(from: value) else { return L10n.text("Not opened yet") }
+    let formatter = RelativeDateTimeFormatter()
+    formatter.locale = AppLanguage.current.formattingLocale
+    return L10n.text("Last opened \(formatter.localizedString(for: date, relativeTo: now))")
   }
   private func load() async {
     do {
@@ -527,7 +543,7 @@ struct ConversationDetails: View {
               } label: {
                 HStack(spacing: 14) {
                   Image(systemName: "square.and.arrow.up").font(.system(size: 17)).frame(width: 20)
-                  Text(exportingTemplate ? "Preparing template…" : "Share as template")
+                  Text(exportingTemplate ? L10n.text("Preparing template…") : L10n.text("Share as template"))
                 }
               }.foregroundStyle(NativePalette.link).disabled(exportingTemplate)
                 .accessibilityIdentifier("profile-share-template")
@@ -561,7 +577,7 @@ struct ConversationDetails: View {
           }
           ToolbarItem(placement: .topBarTrailing) {
             if profileChanged {
-              Button(saving ? "Saving…" : "Save") { Task { await save() } }.disabled(!canSaveProfile)
+              Button(saving ? L10n.text("Saving…") : L10n.text("Save")) { Task { await save() } }.disabled(!canSaveProfile)
               .accessibilityIdentifier("profile-save")
             } else if bot != nil {
               Button {
@@ -597,7 +613,7 @@ struct ConversationDetails: View {
           do {
             let routines = try await store.fetch(routinePath, as: [Routine].self)
             guard let routine = routines.first(where: { $0.id == id }) else {
-              throw APIError("This routine is no longer available.")
+              throw APIError(L10n.text("This routine is no longer available."))
             }
             editingRoutine = routine
           } catch { failure = UserFacingError.message(error) }
@@ -694,7 +710,7 @@ struct ConversationDetails: View {
           Task { await store.mutate("/api/v0/bots/\(API.segment(bot.id))/retry") }
         }
       }
-      Button(channel?.isGroup == true ? "Delete group" : "Delete bot", role: .destructive) {
+      Button(channel?.isGroup == true ? L10n.text("Delete group") : L10n.text("Delete bot"), role: .destructive) {
         deleting = true
       }
     } label: {

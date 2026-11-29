@@ -25,7 +25,7 @@ public struct InferenceAuthMethod: Codable, Sendable, Hashable {
     self.subscription = subscription
   }
   /// The button that starts this method.
-  public var actionTitle: String { type == "oauth" ? "Sign in" : "Add API key" }
+  public var actionTitle: String { type == "oauth" ? L10n.text("Sign in") : L10n.text("Add API key") }
 }
 
 public struct InferenceProvider: Codable, Sendable, Identifiable, Hashable {
@@ -63,10 +63,12 @@ public struct InferenceProvider: Codable, Sendable, Identifiable, Hashable {
   }
   /// Desktop's Connection row wording.
   public var connectionSummary: String {
-    guard connected else { return "Not connected." }
-    let how = authType == "oauth" ? "a sign-in" : "an API key"
-    let source = authSource.map { $0.isEmpty ? "" : " from \($0)" } ?? ""
-    return "Connected with \(how)\(source)."
+    guard connected else { return L10n.text("Not connected.") }
+    if let source = authSource, !source.isEmpty {
+      return authType == "oauth" ? L10n.text("Connected with a sign-in from \(source).")
+        : L10n.text("Connected with an API key from \(source).")
+    }
+    return authType == "oauth" ? L10n.text("Connected with a sign-in.") : L10n.text("Connected with an API key.")
   }
 }
 
@@ -283,9 +285,10 @@ public enum ModelTestState: Equatable, Sendable {
   public var text: String? {
     switch self {
     case .idle: return nil
-    case .running: return "Testing the model…"
+    case .running: return L10n.text("Testing the model…")
     case .passed(let latency):
-      return "Working · replied in " + String(format: "%.1f", latency / 1000) + " s"
+      let seconds = (latency / 1000).formatted(.number.precision(.fractionLength(1)).locale(AppLanguage.current.formattingLocale))
+      return L10n.text("Working · replied in \(seconds) s")
     case .failed(let error): return error
     }
   }
@@ -308,7 +311,7 @@ public struct ModelTestFailure: Equatable, Sendable {
   /// The API-key step's wording: a rejected key names the provider, plainly; any
   /// other problem (a busy provider, a timeout) keeps its own sentence.
   public func keyMessage(provider name: String) -> String {
-    rejected ? "\(name) didn't accept that key. Check it and try again." : message
+    rejected ? L10n.text("\(name) didn't accept that key. Check it and try again.") : message
   }
 
   /// The server ran the test and the provider failed (`ok: false` with its raw text).
@@ -320,13 +323,13 @@ public struct ModelTestFailure: Equatable, Sendable {
     if let network = error as? URLError {
       switch network.code {
       case .timedOut:
-        self.init(message: "Your server didn't answer in time. Try again.", transient: true)
+        self.init(message: L10n.text("Your server didn't answer in time. Try again."), transient: true)
       case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
         .serverCertificateHasUnknownRoot:
         self.init(message: UserFacingError.message(error), transient: false)
       default:
         self.init(
-          message: "Couldn't reach your server. Check your connection and try again.",
+          message: L10n.text("Couldn't reach your server. Check your connection and try again."),
           transient: true)
       }
       return
@@ -334,16 +337,16 @@ public struct ModelTestFailure: Equatable, Sendable {
     if let api = error as? APIError {
       switch api.status {
       case 408, 504:
-        self.init(message: "Your server didn't answer in time. Try again.", transient: true)
+        self.init(message: L10n.text("Your server didn't answer in time. Try again."), transient: true)
       case 429:
         self.init(
-          message: "Your server is busy right now. Wait a moment and try again.", transient: true)
+          message: L10n.text("Your server is busy right now. Wait a moment and try again."), transient: true)
       case 500...599:
         self.init(
-          message: "Your server had a problem (error \(api.status)). Try again in a moment.",
+          message: L10n.text("Your server had a problem (error \(api.status)). Try again in a moment."),
           transient: true)
-      case 0 where api.message == "The server returned an invalid response.":
-        self.init(message: "Your server's answer didn't come through. Try again.", transient: true)
+      case 0 where api.isInvalidResponse:
+        self.init(message: L10n.text("Your server's answer didn't come through. Try again."), transient: true)
       default:
         self.init(message: ProviderErrorText.plain(api.message), transient: false)
       }
@@ -363,18 +366,18 @@ public enum ProviderErrorText {
     let lower = text.lowercased()
     func has(_ words: String...) -> Bool { words.contains { lower.contains($0) } }
     let limited = ModelTestFailure(
-      message: "The AI provider is limiting requests right now. Wait a moment and try again.",
+      message: L10n.text("The AI provider is limiting requests right now. Wait a moment and try again."),
       transient: true)
     let rejected = ModelTestFailure(
-      message: "The AI provider didn't accept the sign-in or key. Sign in again, or choose a different AI.",
+      message: L10n.text("The AI provider didn't accept the sign-in or key. Sign in again, or choose a different AI."),
       transient: false, rejected: true)
-    let slow = ModelTestFailure(message: "The AI took too long to answer. Try again.", transient: true)
+    let slow = ModelTestFailure(message: L10n.text("The AI took too long to answer. Try again."), transient: true)
     // A rate limit passes by waiting; an empty account doesn't, though both can be a 429.
     if has("rate limit", "rate_limit", "too many requests") { return limited }
     if has("quota", "billing", "credit") || status(in: text) == 402 {
       return ModelTestFailure(
         message:
-          "Your AI provider account is out of credit or over its limit. Check its plan and billing, or choose a different AI.",
+          L10n.text("Your AI provider account is out of credit or over its limit. Check its plan and billing, or choose a different AI."),
         transient: false)
     }
     if let status = status(in: text) {
@@ -382,13 +385,13 @@ public enum ProviderErrorText {
       case 401, 403: return rejected
       case 404:
         return ModelTestFailure(
-          message: "The AI provider couldn't find this model. Choose a different model.",
+          message: L10n.text("The AI provider couldn't find this model. Choose a different model."),
           transient: false)
       case 408, 504: return slow
       case 429: return limited
       case 500...599:
         return ModelTestFailure(
-          message: "The AI provider had a problem (error \(status)). Try again in a moment.",
+          message: L10n.text("The AI provider had a problem (error \(status)). Try again in a moment."),
           transient: true)
       default: break
       }
@@ -400,20 +403,20 @@ public enum ProviderErrorText {
     }
     if has("overloaded") {
       return ModelTestFailure(
-        message: "The AI provider is overloaded right now. Try again in a moment.", transient: true)
+        message: L10n.text("The AI provider is overloaded right now. Try again in a moment."), transient: true)
     }
     if has("timed out", "timeout") { return slow }
     // The server's word for a request the provider refused as configured, e.g. reasoning off.
     if has("rejected the configuration or request") {
       return ModelTestFailure(
         message:
-          "The AI provider didn't accept a request to this model. Choose a different model or reasoning effort.",
+          L10n.text("The AI provider didn't accept a request to this model. Choose a different model or reasoning effort."),
         transient: false)
     }
     if has("fetch failed", "econnrefused", "enotfound", "econnreset", "socket hang up") {
       return ModelTestFailure(
         message:
-          "Your server couldn't reach the AI right now. Check its internet connection and try again.",
+          L10n.text("Your server couldn't reach the AI right now. Check its internet connection and try again."),
         transient: true)
     }
     return ModelTestFailure(message: plain(text), transient: false)
@@ -425,7 +428,7 @@ public enum ProviderErrorText {
     let stripped = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(
       of: #"^(?:[A-Za-z]*Error:\s*)+"#, with: "", options: .regularExpression)
     guard !stripped.isEmpty, !stripped.hasPrefix("{"), !stripped.hasPrefix("[") else {
-      return "The AI didn't reply. Try again."
+      return L10n.text("The AI didn't reply. Try again.")
     }
     return stripped
   }

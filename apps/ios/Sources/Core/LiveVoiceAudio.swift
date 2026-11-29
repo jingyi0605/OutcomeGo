@@ -51,7 +51,7 @@ public final class LiveVoiceAudio: NSObject {
       interleaved: true
     ), let inputOpusFormat = Self.makeOpusFormat(sampleRate: 48_000),
       let outputOpusFormat = Self.makeOpusFormat(sampleRate: 24_000) else {
-      throw APIError("This device does not support the realtime voice audio format.")
+      throw APIError(L10n.text("This device does not support the realtime voice audio format."))
     }
     self.inputOpusFormat = inputOpusFormat
     self.outputOpusFormat = outputOpusFormat
@@ -59,7 +59,7 @@ public final class LiveVoiceAudio: NSObject {
     inputResampler = AVAudioConverter(from: inputFormat, to: pcmFormat)
     outputDecoder = AVAudioConverter(from: outputOpusFormat, to: Self.makePCMFormat(sampleRate: 24_000))
     guard inputEncoder != nil, inputResampler != nil, outputDecoder != nil else {
-      throw APIError("This device does not support Opus realtime voice audio.")
+      throw APIError(L10n.text("This device does not support Opus realtime voice audio."))
     }
 
     if !playerAttached {

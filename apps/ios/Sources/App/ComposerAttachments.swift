@@ -63,7 +63,7 @@ struct ComposerThumbnail: View {
       .contentShape(RoundedRectangle(cornerRadius: ComposerMedia.radius, style: .continuous))
     }
     .buttonStyle(.plain)
-    .accessibilityLabel((media.isVideo ? "Play " : "View ") + media.name)
+    .accessibilityLabel(media.isVideo ? L10n.text("Play \(media.name)") : L10n.text("View \(media.name)"))
     .accessibilityIdentifier("composer-photo")
     .overlay(alignment: .topTrailing) {
       Button(action: remove) {
@@ -439,7 +439,7 @@ struct ComposerVideoViewer: View {
   private func save() async {
     do {
       guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else {
-        throw APIError("Allow OutcomeGo to add to Photos in Settings to save this video.")
+        throw APIError(L10n.text("Allow OutcomeGo to add to Photos in Settings to save this video."))
       }
       let url = try namedCopy()
       try await PHPhotoLibrary.shared().performChanges {

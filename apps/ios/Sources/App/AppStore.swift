@@ -411,7 +411,7 @@ final class AppStore {
       validatedServer = candidate.baseURL.absoluteString
       if mode == "required", username.isEmpty || password.isEmpty {
         authPath = [.endpoint, .credentials]
-        throw APIError("Enter your OutcomeGo username and password.")
+        throw APIError(L10n.text("Enter your OutcomeGo username and password."))
       }
       try await completeConnection(
         candidate, mode: mode, username: username, password: password, epoch: epoch)
@@ -435,11 +435,11 @@ final class AppStore {
     let login: (token: String?, userID: String, name: String)
     if mode == "required" {
       guard !username.trimmingCharacters(in: .whitespaces).isEmpty, !password.isEmpty else {
-        throw APIError("Enter your OutcomeGo username and password.")
+        throw APIError(L10n.text("Enter your OutcomeGo username and password."))
       }
       let response = try await candidate.signIn(username: username, password: password)
       guard !response.user["id"].string.isEmpty else {
-        throw APIError("The server did not identify your account.")
+        throw APIError(L10n.text("The server did not identify your account."))
       }
       login = (
         response.token, response.user["id"].string,
@@ -574,7 +574,7 @@ final class AppStore {
         do {
           guard pending.requestID == systemOpenGeneration else { return }
           guard !pending.record || Date.now.timeIntervalSince(pending.createdAt) < 30 else {
-            throw APIError("Run the voice-note shortcut again to start recording.")
+            throw APIError(L10n.text("Run the voice-note shortcut again to start recording."))
           }
           try await openSystemItem(pending.id, draft: pending.draft,
             attachments: pending.attachments, recordVoiceNote: pending.record)
@@ -643,7 +643,7 @@ final class AppStore {
         if case .failure(let error) = result {
           Task { @MainActor [weak self] in
             guard let self, self.generation == epoch else { return }
-            self.error = "Could not save data on this iPhone: \(error.localizedDescription)"
+            self.error = L10n.text("Could not save data on this iPhone: \(error.localizedDescription)")
           }
         }
       }
@@ -654,10 +654,10 @@ final class AppStore {
     persistenceTask = nil
     guard phase == .ready else { return }
     do { try writer?.saveNow(savedSnapshot) }
-    catch { self.error = "Could not save data on this iPhone: \(error.localizedDescription)" }
+    catch { self.error = L10n.text("Could not save data on this iPhone: \(error.localizedDescription)") }
   }
   private func commit(_ next: SavedState) throws {
-    guard let writer else { throw APIError("Connect before saving a message.") }
+    guard let writer else { throw APIError(L10n.text("Connect before saving a message.")) }
     persistenceTask?.cancel()
     persistenceTask = nil
     try writer.saveNow(next)
@@ -686,10 +686,10 @@ final class AppStore {
     try stage(channel: channel) { try $0.stage(fileAt: url, fileName: name, mimeType: mime) }
   }
   private func stage(channel: String, write: (DiskStore) throws -> StagedFile) throws {
-    guard let disk else { throw APIError("Connect to a server before attaching a file.") }
+    guard let disk else { throw APIError(L10n.text("Connect to a server before attaching a file.")) }
     var draft = draft(channel)
     guard draft.attachments.count + (draft.stagedFiles?.count ?? 0) < Draft.maxAttachments else {
-      throw APIError("A message can contain up to \(Draft.maxAttachments) attachments.")
+      throw APIError(L10n.text("A message can contain up to \(Draft.maxAttachments) attachments."))
     }
     let file = try write(disk)
     draft.stagedFiles = (draft.stagedFiles ?? []) + [file]
@@ -842,7 +842,7 @@ final class AppStore {
     let members = group ? participantIDs : []
     let botID = group ? (defaultSpeakerID.flatMap { members.contains($0) ? $0 : nil } ?? members.first) : bot(for: channel)?.id
     guard let api, let botID else {
-      error = "Realtime voice needs a Bot conversation, or a group with at least one member selected."
+      error = L10n.text("Realtime voice needs a Bot conversation, or a group with at least one member selected.")
       return
     }
     liveVoiceSession?.stop()
@@ -1007,7 +1007,7 @@ final class AppStore {
         needsIdentityRefresh = false
       } catch {
         guard epoch == generation, !Task.isCancelled else { return false }
-        handle(APIError("Your session expired. Sign in again.", status: 401))
+        handle(APIError(L10n.text("Your session expired. Sign in again."), status: 401))
         return false
       }
     }
@@ -1167,7 +1167,7 @@ final class AppStore {
         navigationGeneration == navigation, historyOpenings[channelID] == request,
         !preservingTimeline || historyWindows[channelID]?.id == windowID else { return false }
       guard page.channelId == channelID else {
-        throw APIError("This message belongs to another conversation.")
+        throw APIError(L10n.text("This message belongs to another conversation."))
       }
       confirmDelivery(page.threadContext + page.messages)
       if preservingTimeline {
@@ -1208,7 +1208,7 @@ final class AppStore {
       guard epoch == generation, !Task.isCancelled,
         historyWindows[channelID]?.id == windowID,
         historyOpenings[channelID] == opening else { return }
-      guard page.channelId == channelID else { throw APIError("The conversation changed.") }
+      guard page.channelId == channelID else { throw APIError(L10n.text("The conversation changed.")) }
       confirmDelivery(page.threadContext + page.messages)
       state.messages[channelID] = MessageMerge.merge(messages(channelID), page.threadContext + page.messages)
       historyWindows[channelID]?.extend(page.messages, earlier: false, hasMore: page.hasMoreAfter)
@@ -1441,13 +1441,13 @@ final class AppStore {
         NativeHaptics.failure(error, source: "message.send")
       #endif
       self.error =
-        "Your message was not queued because it could not be saved. \(error.localizedDescription)"
+        L10n.text("Your message was not queued because it could not be saved. \(error.localizedDescription)")
     }
   }
   /// Forward independently of the recipient's draft, using the durable send queue.
   func forwardAttachment(_ asset: Asset, to channel: Channel) async throws {
     guard phase == .ready, let disk else {
-      throw APIError("Connect to your server before forwarding.")
+      throw APIError(L10n.text("Connect to your server before forwarding."))
     }
     var next = savedSnapshot
     next.outbox.append(
@@ -1496,7 +1496,7 @@ final class AppStore {
         + (pending.stagedFiles?.count ?? 0) <= Draft.maxAttachments
     else {
       error =
-        "This draft would have more than \(Draft.maxAttachments) attachments. Choose another conversation or remove an attachment from its draft first."
+        L10n.text("This draft would have more than \(Draft.maxAttachments) attachments. Choose another conversation or remove an attachment from its draft first.")
       return false
     }
     if !pending.input.content.isEmpty {
@@ -1605,10 +1605,10 @@ final class AppStore {
             throw APIError(delivery.messageText ?? "The server rejected this message.", status: 422)
           }
           guard delivery.status == "not_found" else {
-            throw APIError("The server returned an invalid delivery status.")
+            throw APIError(L10n.text("The server returned an invalid delivery status."))
           }
           for file in current.stagedFiles ?? [] {
-            guard let disk else { throw APIError("The saved attachment is unavailable.") }
+            guard let disk else { throw APIError(L10n.text("The saved attachment is unavailable.")) }
             let bytes = try Data(contentsOf: disk.fileURL(file))
             let (data, _) = try await sendOperation(id: pending.id, epoch: epoch, budget: budget) {
               try await api.raw(
@@ -1860,7 +1860,7 @@ final class AppStore {
     _ path: String, method: String = "GET", body: JSON? = nil, query: [String: String] = [:],
     timeout: TimeInterval? = nil
   ) async throws -> JSON {
-    guard let api else { throw APIError("Sign in to continue.", status: 401) }
+    guard let api else { throw APIError(L10n.text("Sign in to continue."), status: 401) }
     let epoch = generation
     do {
       let result = try await api.request(
@@ -1887,7 +1887,7 @@ final class AppStore {
     try await withTodoAPI { try await $0.outcomeDetail(id: id).description }
   }
   private func withTodoAPI<Value>(_ operation: (API) async throws -> Value) async throws -> Value {
-    guard let api else { throw APIError("Sign in to continue.", status: 401) }
+    guard let api else { throw APIError(L10n.text("Sign in to continue."), status: 401) }
     let epoch = generation
     do {
       let value = try await operation(api)
@@ -2042,7 +2042,7 @@ final class AppStore {
             historyOpenings[channelID] == request else { return }
           guard page.channelId == channelID,
             let target = page.messages.first(where: { $0.sequence == value }) else {
-            throw APIError("This message is no longer available.", status: 404)
+            throw APIError(L10n.text("This message is no longer available."), status: 404)
           }
           resolvedID = target.id
         } catch {
@@ -2130,13 +2130,13 @@ final class AppStore {
     guard opening == systemOpenGeneration else { throw CancellationError() }
     guard let id = SystemEntityID(value), id.scope == client.scope,
       [.bot, .conversation, .message].contains(id.kind) else {
-      throw APIError("This item belongs to a different OutcomeGo account. Choose it again.")
+      throw APIError(L10n.text("This item belongs to a different OutcomeGo account. Choose it again."))
     }
     let target = try client.destination(value, kind: id.kind)
     if recordVoiceNote {
-      guard id.kind == .bot else { throw APIError("Choose a Bot to record a voice note.") }
+      guard id.kind == .bot else { throw APIError(L10n.text("Choose a Bot to record a voice note.")) }
       guard client.bootstrap.runtime["transcription"].string == "configured" else {
-        throw APIError("Configure voice notes in OutcomeGo Settings before recording.")
+        throw APIError(L10n.text("Configure voice notes in OutcomeGo Settings before recording."))
       }
     }
     if phase == .starting {
@@ -2144,7 +2144,7 @@ final class AppStore {
       return
     }
     guard phase == .ready, systemScope == client.scope else {
-      throw APIError("Connect to this OutcomeGo account before opening its content.")
+      throw APIError(L10n.text("Connect to this OutcomeGo account before opening its content."))
     }
     if id.kind == .bot, text == nil {
       guard try botVoiceLaunch.canOpen(target.id) else { return }
@@ -2154,7 +2154,7 @@ final class AppStore {
     if let text {
       var existing = draft(target.id)
       guard existing.attachments.count + (existing.stagedFiles?.count ?? 0) + attachments.count <= Draft.maxAttachments else {
-        throw APIError("This conversation’s draft already has attachments. Send or clear it first.")
+        throw APIError(L10n.text("This conversation’s draft already has attachments. Send or clear it first."))
       }
       if !text.isEmpty { existing.text += (existing.text.isEmpty ? "" : "\n") + text }
       existing.attachments += attachments
@@ -2166,7 +2166,7 @@ final class AppStore {
       botVoiceLaunch.open(scope: client.scope, channelID: target.id, record: recordVoiceNote)
     }
     if id.kind == .message, focusedMessage != id.localID {
-      throw APIError("This message could not be opened. It may have been removed.")
+      throw APIError(L10n.text("This message could not be opened. It may have been removed."))
     }
   }
 
@@ -2175,7 +2175,7 @@ final class AppStore {
     let session = try SystemIntentClient.savedSession()
     let scope = SystemEntityID.scope(server: session.server, userID: session.userID)
     guard id.scope == scope else {
-      throw APIError("This item belongs to a different OutcomeGo account. Choose it again.")
+      throw APIError(L10n.text("This item belongs to a different OutcomeGo account. Choose it again."))
     }
     if phase == .starting {
       pendingSystemItem = (value, nil, [], recordVoiceNote, .now, requestID)
@@ -2184,7 +2184,7 @@ final class AppStore {
     guard phase == .ready, systemScope == scope,
       record?.server == session.server, record?.userID == session.userID,
       record?.token == session.token else {
-      throw APIError("Connect to this OutcomeGo account before opening its content.")
+      throw APIError(L10n.text("Connect to this OutcomeGo account before opening its content."))
     }
     guard let bootstrap = state.bootstrap,
       let target = ShareDirectory.destinations(bootstrap).first(where: {
@@ -2215,7 +2215,7 @@ final class AppStore {
     key: String, visible: Bool) -> Bool {
     guard visible, botVoiceLaunch.pending != nil else { return false }
     do {
-      guard let record else { throw APIError("Connect before recording to a Bot.") }
+      guard let record else { throw APIError(L10n.text("Connect before recording to a Bot.")) }
       try SystemIntentClient.validateSession(record)
     } catch {
       cancelPendingVoiceRecording()
@@ -2394,7 +2394,7 @@ final class AppStore {
     } catch {
       // Keep the marker until every step succeeds; a new connection must not
       // reuse any account's data after a partially completed Re-auth.
-      throw APIError("Couldn't finish clearing local data. Tap Connect to retry, or restart the app.")
+      throw APIError(L10n.text("Couldn't finish clearing local data. Tap Connect to retry, or restart the app."))
     }
   }
   func handle(_ error: Error, quiet: Bool = false) {

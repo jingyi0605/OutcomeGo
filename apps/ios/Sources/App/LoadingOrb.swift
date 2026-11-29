@@ -19,7 +19,7 @@ struct LoadingOrb: View {
       ThinkingOrb(state: state, size: size > 40 ? .px64 : .px20, theme: theme, displaySize: Double(size))
     }
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(label ?? "Loading")
+      .accessibilityLabel(label ?? L10n.text("Loading"))
       .accessibilityAddTraits(.updatesFrequently)
   }
 }

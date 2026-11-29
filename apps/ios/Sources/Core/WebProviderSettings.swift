@@ -116,10 +116,10 @@ public struct WebProviderCheck: Equatable, Sendable {
   public func ago(now: Date = Date()) -> String {
     guard let checkedAt else { return "" }
     let minutes = Int((now.timeIntervalSince(checkedAt) / 60).rounded())
-    if minutes < 1 { return String(localized: "just now") }
-    if minutes < 60 { return String(localized: "\(minutes) min ago") }
-    if minutes < 1_440 { return String(localized: "\(Int((Double(minutes) / 60).rounded())) h ago") }
-    return checkedAt.formatted(date: .abbreviated, time: .omitted)
+    if minutes < 1 { return L10n.text("just now") }
+    if minutes < 60 { return L10n.text("\(minutes) min ago") }
+    if minutes < 1_440 { return L10n.text("\(Int((Double(minutes) / 60).rounded())) h ago") }
+    return checkedAt.formatted(.dateTime.year().month(.abbreviated).day().locale(AppLanguage.current.formattingLocale))
   }
 }
 
@@ -216,10 +216,10 @@ public struct WebProviderStatus: Equatable, Sendable {
   }
   public init(_ info: WebProviderInfo, _ state: WebProviderState) {
     switch (state.check?.passed, info.needsKey && !state.ready) {
-    case (true?, _): self.init(tone: .ok, text: "Checked")
-    case (false?, _): self.init(tone: .error, text: "Check failed")
-    case (nil, true): self.init(tone: .neutral, text: "Add API key")
-    case (nil, false): self.init(tone: .neutral, text: "Not checked")
+    case (true?, _): self.init(tone: .ok, text: L10n.text("Checked"))
+    case (false?, _): self.init(tone: .error, text: L10n.text("Check failed"))
+    case (nil, true): self.init(tone: .neutral, text: L10n.text("Add API key"))
+    case (nil, false): self.init(tone: .neutral, text: L10n.text("Not checked"))
     }
   }
 }

@@ -3,6 +3,7 @@
 import json
 import plistlib
 import re
+from collections import Counter
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
@@ -40,8 +41,29 @@ assert isinstance(share['NSExtension']['NSExtensionAttributes']['NSExtensionActi
 # The extension reads the app's session item, which lives in the app's default access group.
 assert share_entitlements['keychain-access-groups'] == ['$(AppIdentifierPrefix)$(APP_BUNDLE_IDENTIFIER)']
 assert 'APP_BUNDLE_IDENTIFIER' in project and 'OutcomeGoShare.appex' in project
-for key in ['NSCameraUsageDescription', 'NSMicrophoneUsageDescription', 'NSLocalNetworkUsageDescription', 'NSPhotoLibraryAddUsageDescription']:
-    assert info.get(key), f'Missing usage description: {key}'
+localization_resources = root / 'Sources/App/Resources'
+chinese_permissions = (localization_resources / 'zh-Hans.lproj/InfoPlist.strings').read_text()
+for key in [key for key in info if key.endswith('UsageDescription')]:
+    assert info[key] and f'"{key}" =' in chinese_permissions, f'Missing usage description: {key}'
+catalog = json.loads((root / 'Sources/Localizable.xcstrings').read_text())
+assert catalog['sourceLanguage'] == info['CFBundleDevelopmentRegion'] == share['CFBundleDevelopmentRegion'] == 'en'
+assert re.search(r'knownRegions\s*=\s*\([^)]*"zh-Hans"', project)
+placeholder = re.compile(r'%(?:\d+\$)?(@|lld|ld|d|f|%)|\$\{([^}]+)\}')
+for key, entry in catalog['strings'].items():
+    if entry.get('extractionState') == 'stale' or entry.get('shouldTranslate') is False:
+        continue
+    localizations = entry.get('localizations', {})
+    english = localizations.get('en', {}).get('stringUnit', {}).get('value', key)
+    chinese = localizations.get('zh-Hans', {}).get('stringUnit', {})
+    assert chinese.get('state') == 'translated', f'Missing Simplified Chinese translation: {key}'
+    assert Counter(placeholder.findall(english)) == Counter(placeholder.findall(chinese['value'])), f'Localization placeholders differ: {key}'
+def shortcut_phrases(language):
+    text = (localization_resources / f'{language}.lproj/AppShortcuts.strings').read_text()
+    return dict(re.findall(r'^"([^"\n]+)" = "([^"\n]+)";', text, re.MULTILINE))
+english_phrases, chinese_phrases = shortcut_phrases('en'), shortcut_phrases('zh-Hans')
+assert english_phrases.keys() == chinese_phrases.keys(), 'App Shortcut phrase keys differ'
+for key, english in english_phrases.items():
+    assert Counter(placeholder.findall(english)) == Counter(placeholder.findall(chinese_phrases[key])), f'App Shortcut parameters differ: {key}'
 assert 'NSSpeechRecognitionUsageDescription' not in info
 assert '../mobile/' not in project and 'mobile-swift' not in project
 # Remote Swift packages stay pinned to one revision, and Package.resolved agrees with the project.

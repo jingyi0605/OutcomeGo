@@ -106,7 +106,7 @@ struct WebToolProvidersView: View {
         Color.clear.frame(width: 26, height: 1)
       }.contentShape(Rectangle())
     }.buttonStyle(.borderless).accessibilityIdentifier("providers-" + tool.rawValue + "-off")
-      .accessibilityValue(selected ? "In use" : "")
+      .accessibilityValue(selected ? L10n.text("In use") : "")
   }
   private func providerRow(_ info: WebProviderInfo) -> some View {
     let state = toolView[info.id]
@@ -128,7 +128,7 @@ struct WebToolProvidersView: View {
           mark(selected: selected, pending: pending == info.id)
         }.contentShape(Rectangle())
       }.buttonStyle(.borderless).accessibilityIdentifier("providers-\(tool.rawValue)-\(info.id)")
-        .accessibilityValue([selected ? "In use" : nil, status.text].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue([selected ? L10n.text("In use") : nil, status.text].compactMap { $0 }.joined(separator: ", "))
       Button {
         detail = info
       } label: {
@@ -243,7 +243,7 @@ struct WebProviderDetailView: View {
               Text("Checked \(check.ago())").font(.footnote).foregroundStyle(NativePalette.muted)
             }
           }.font(.subheadline).accessibilityElement(children: .combine)
-            .accessibilityValue(check.passed ? "Passed" : "Failed")
+            .accessibilityValue(check.passed ? L10n.text("Passed") : L10n.text("Failed"))
             .accessibilityIdentifier("provider-check-result")
         }
       } footer: {

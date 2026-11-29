@@ -35,7 +35,7 @@ struct OutboxView: View {
         Text("No queued messages").foregroundStyle(NativePalette.muted)
       }
       ForEach(store.state.outbox) { pending in
-        Section(store.channel(pending.channelId)?.name ?? "Unavailable conversation") {
+        Section(store.channel(pending.channelId)?.name ?? L10n.text("Unavailable conversation")) {
           if !pending.input.content.isEmpty { Text(pending.input.content).textSelection(.enabled) }
           PendingAttachments(pending: pending)
           if store.channel(pending.channelId) == nil {
@@ -87,7 +87,7 @@ struct PendingSendStatus: View {
   var body: some View {
     HStack(alignment: .top, spacing: 10) {
       if pending.failure != nil || unconfirmed || showsSending {
-        Text(unconfirmed ? "Delivery unconfirmed" : pending.failure != nil ? "Not delivered" : "Sending…")
+        Text(unconfirmed ? L10n.text("Delivery unconfirmed") : pending.failure != nil ? L10n.text("Not delivered") : L10n.text("Sending…"))
           .foregroundStyle(NativePalette.muted)
       }
       if pending.failure != nil || unconfirmed {

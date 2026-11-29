@@ -5,11 +5,11 @@ public enum WizardStage: Int, CaseIterable, Sendable, Comparable {
   case server, model, search, voice, bot
   public var title: String {
     switch self {
-    case .server: return "Server"
-    case .model: return "AI model"
-    case .search: return "Web search"
-    case .voice: return "Voice"
-    case .bot: return "First bot"
+    case .server: return L10n.text("Server")
+    case .model: return L10n.text("AI model")
+    case .search: return L10n.text("Web search")
+    case .voice: return L10n.text("Voice")
+    case .bot: return L10n.text("First bot")
     }
   }
   public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
@@ -56,27 +56,27 @@ public struct ProviderFamily: Sendable, Hashable, Identifiable {
 }
 
 public enum ProviderFamilies {
-  public static let chatgpt = ProviderFamily(
-    id: "chatgpt", title: "ChatGPT", detail: "Your plan or an OpenAI key",
+  public static var chatgpt: ProviderFamily { ProviderFamily(
+    id: "chatgpt", title: "ChatGPT", detail: L10n.text("Your plan or an OpenAI key"),
     methods: [
       .init(
-        providerId: "openai-codex", authType: "oauth", title: "Sign in with ChatGPT",
-        detail: "Uses your ChatGPT Plus or Pro plan"),
+        providerId: "openai-codex", authType: "oauth", title: L10n.text("Sign in with ChatGPT"),
+        detail: L10n.text("Uses your ChatGPT Plus or Pro plan")),
       .init(
-        providerId: "openai", authType: "api_key", title: "Use an OpenAI API key",
-        detail: "Pay per use with a key from platform.openai.com"),
-    ])
-  public static let claude = ProviderFamily(
-    id: "claude", title: "Claude", detail: "Your plan or an Anthropic key",
+        providerId: "openai", authType: "api_key", title: L10n.text("Use an OpenAI API key"),
+        detail: L10n.text("Pay per use with a key from platform.openai.com")),
+    ]) }
+  public static var claude: ProviderFamily { ProviderFamily(
+    id: "claude", title: "Claude", detail: L10n.text("Your plan or an Anthropic key"),
     methods: [
       .init(
-        providerId: "claude-code", authType: "oauth", title: "Sign in with Claude",
-        detail: "Uses your Claude Pro or Max plan"),
+        providerId: "claude-code", authType: "oauth", title: L10n.text("Sign in with Claude"),
+        detail: L10n.text("Uses your Claude Pro or Max plan")),
       .init(
-        providerId: "anthropic", authType: "api_key", title: "Use an Anthropic API key",
-        detail: "Pay per use with a key from console.anthropic.com"),
-    ])
-  public static let all = [chatgpt, claude]
+        providerId: "anthropic", authType: "api_key", title: L10n.text("Use an Anthropic API key"),
+        detail: L10n.text("Pay per use with a key from console.anthropic.com")),
+    ]) }
+  public static var all: [ProviderFamily] { [chatgpt, claude] }
   /// The card a provider sits under, so "More providers" never lists it again.
   public static func family(of providerId: String) -> ProviderFamily? {
     all.first { $0.methods.contains { $0.providerId == providerId } }
@@ -93,18 +93,18 @@ public enum APIKeyProviders {
     /// What the key gets you, under the provider's name in the art.
     public let tagline: String
   }
-  public static let options: [Option] = [
+  public static var options: [Option] { [
     .init(
       id: "openai", title: "OpenAI", keyPage: URL(string: "https://platform.openai.com/api-keys")!,
-      tagline: "GPT models, billed per use"),
+      tagline: L10n.text("GPT models, billed per use")),
     .init(
       id: "anthropic", title: "Anthropic",
       keyPage: URL(string: "https://console.anthropic.com/settings/keys")!,
-      tagline: "Claude models, billed per use"),
+      tagline: L10n.text("Claude models, billed per use")),
     .init(
       id: "openrouter", title: "OpenRouter", keyPage: URL(string: "https://openrouter.ai/keys")!,
-      tagline: "Hundreds of models, one key"),
-  ]
+      tagline: L10n.text("Hundreds of models, one key")),
+  ] }
   public static func option(_ id: String) -> Option? { options.first { $0.id == id } }
   /// `sk-ant-` is Anthropic, `sk-or-` OpenRouter, any other `sk-` OpenAI.
   public static func guess(_ key: String) -> String? {
@@ -128,33 +128,33 @@ public struct BotRole: Sendable, Hashable, Identifiable {
 /// Defaults and the request for the wizard's "Create your first bot" screen.
 public enum FirstBot {
   public static let names = ["Atlas", "Nova", "Juniper", "Pixel", "Sage", "Orbit"]
-  public static let roles: [BotRole] = [
+  public static var roles: [BotRole] { [
     .init(
-      id: "general", title: "General helper",
-      description: "Helps with research, writing, and everyday tasks on the web.",
-      intro: "I can help with research, writing, and everyday tasks on the web."),
+      id: "general", title: L10n.text("General helper"),
+      description: L10n.text("Helps with research, writing, and everyday tasks on the web."),
+      intro: L10n.text("I can help with research, writing, and everyday tasks on the web.")),
     .init(
-      id: "researcher", title: "Researcher",
-      description: "Finds, compares, and summarizes information from the web, with sources.",
-      intro: "I find, compare, and summarize information from the web, with sources."),
+      id: "researcher", title: L10n.text("Researcher"),
+      description: L10n.text("Finds, compares, and summarizes information from the web, with sources."),
+      intro: L10n.text("I find, compare, and summarize information from the web, with sources.")),
     .init(
-      id: "inbox", title: "Inbox assistant",
-      description: "Sorts email, drafts replies for your review, and tracks follow-ups.",
-      intro: "I sort email, draft replies for your review, and track follow-ups."),
+      id: "inbox", title: L10n.text("Inbox assistant"),
+      description: L10n.text("Sorts email, drafts replies for your review, and tracks follow-ups."),
+      intro: L10n.text("I sort email, draft replies for your review, and track follow-ups.")),
     .init(
-      id: "writer", title: "Writer",
-      description: "Drafts and edits documents, posts, and messages in your voice.",
-      intro: "I draft and edit documents, posts, and messages in your voice."),
+      id: "writer", title: L10n.text("Writer"),
+      description: L10n.text("Drafts and edits documents, posts, and messages in your voice."),
+      intro: L10n.text("I draft and edit documents, posts, and messages in your voice.")),
     .init(
-      id: "operations", title: "Operations",
-      description: "Handles recurring admin work like reports, spreadsheets, and checklists.",
-      intro: "I handle recurring admin work like reports, spreadsheets, and checklists."),
-  ]
+      id: "operations", title: L10n.text("Operations"),
+      description: L10n.text("Handles recurring admin work like reports, spreadsheets, and checklists."),
+      intro: L10n.text("I handle recurring admin work like reports, spreadsheets, and checklists.")),
+  ] }
   /// The preview's greeting. The real one comes from the bot once it's created.
   public static func greeting(name: String, role: BotRole) -> String {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    return (trimmed.isEmpty ? "Hi!" : "Hi, I'm \(trimmed)!") + " " + role.intro
-      + " What should we start with?"
+    let introduction = trimmed.isEmpty ? L10n.text("Hi!") : L10n.text("Hi, I'm \(trimmed)!")
+    return L10n.text("\(introduction) \(role.intro) What should we start with?")
   }
   public struct Avatar: Sendable, Equatable {
     /// A `RobotShape` id, sent as the bot's icon.

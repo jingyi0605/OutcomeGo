@@ -536,7 +536,7 @@ struct WizardPrimaryButton: View {
     Button(action: action) {
       HStack(spacing: 9) {
         if busy {
-          PrimaryLoadingOrb(size: 20, label: "Working")
+          PrimaryLoadingOrb(size: 20, label: L10n.text("Working"))
             .transition(.wizardText(reduceMotion).combined(with: .scale(scale: 0.6)))
         } else if let symbol {
           Image(systemName: symbol).fontWeight(.semibold)

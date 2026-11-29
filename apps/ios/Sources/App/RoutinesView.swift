@@ -44,7 +44,7 @@ struct ProfileRoutinesView: View {
               .frame(width: 20)
             VStack(alignment: .leading, spacing: 3) {
               Text(routine.name).foregroundStyle(NativePalette.text)
-              Text(routine.scheduleSummary + (routine.enabled ? "" : " · Paused"))
+              Text(routine.scheduleSummary + (routine.enabled ? "" : L10n.text(" · Paused")))
                 .font(.subheadline).foregroundStyle(NativePalette.muted)
             }
             Spacer(minLength: 4)
@@ -106,7 +106,7 @@ struct RoutinesView: View {
             }
           }
         }.swipeActions(edge: .trailing, allowsFullSwipe: false) {
-          Button(routine.enabled ? "Pause" : "Resume") {
+          Button(routine.enabled ? L10n.text("Pause") : L10n.text("Resume")) {
             Task {
               guard !changing.contains(routine.id) else { return }
               changing.insert(routine.id)
@@ -234,7 +234,7 @@ struct RoutineEditor: View {
         }
       }.disabled(saving).scrollDismissesKeyboard(.interactively)
         .interactiveDismissDisabled(saving)
-        .navigationTitle(routine == nil ? "New routine" : "Routine").navigationBarTitleDisplayMode(
+        .navigationTitle(routine == nil ? L10n.text("New routine") : L10n.text("Routine")).navigationBarTitleDisplayMode(
           .inline
         )
         .toolbar {
@@ -242,7 +242,7 @@ struct RoutineEditor: View {
             Button("Cancel") { dismiss() }.disabled(saving)
           }
           ToolbarItem(placement: .confirmationAction) {
-            Button(saving ? "Saving…" : "Save") { Task { await save() } }.accessibilityIdentifier(
+            Button(saving ? L10n.text("Saving…") : L10n.text("Save")) { Task { await save() } }.accessibilityIdentifier(
               "routine-save"
             ).disabled(
               saving || running || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -288,7 +288,7 @@ struct RoutineEditor: View {
               do {
                 let latest = try await store.fetch(ownerPath, as: [Routine].self)
                 guard let next = latest.first(where: { $0.id == routine?.id }) else {
-                  throw APIError("This routine was deleted on another device.")
+                  throw APIError(L10n.text("This routine was deleted on another device."))
                 }
                 name = next.name
                 prompt = next.prompt

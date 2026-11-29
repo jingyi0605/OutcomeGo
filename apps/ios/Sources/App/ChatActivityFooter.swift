@@ -41,7 +41,7 @@ struct ChatActivityFooter: View {
       .frame(maxHeight: .infinity, alignment: .top)
       .task(id: activity) {
         if let activity {
-          activityText = activity == .background ? "Working in the background" : nil
+          activityText = activity == .background ? L10n.text("Working in the background") : nil
           mode = .thinking
           visible = true
         }

@@ -114,7 +114,7 @@ import SwiftUI
     busyCheckFailed = true
     let busy = try await store.request("/api/v0/system/busy-bots", timeout: 5)
     guard case .array(let bots) = busy["bots"] else {
-      throw APIError("Could not check whether bots are working.")
+      throw APIError(L10n.text("Could not check whether bots are working."))
     }
     busyNames = bots.map { $0["name"].string }.map { $0.isEmpty ? "A bot" : $0 }
     busyCheckFailed = false
@@ -207,7 +207,7 @@ struct UpdatesSettingsView: View {
         } icon: {
           Image(systemName: "server.rack").foregroundStyle(.secondary)
         }
-        LabeledContent(model.reconnecting ? "Last known version" : "Version") {
+        LabeledContent(model.reconnecting ? L10n.text("Last known version") : L10n.text("Version")) {
           HStack(spacing: 8) {
             Text(current).foregroundStyle(.secondary)
             if model.updating || model.policy.targetVersion != nil {
@@ -370,7 +370,7 @@ struct UpdatesSettingsView: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 12) {
         ProgressView().controlSize(.small)
-        Text(model.reconnecting ? "Reconnecting to the server…" : progress.title)
+        Text(model.reconnecting ? L10n.text("Reconnecting to the server…") : progress.title)
           .font(.subheadline.weight(.semibold))
       }
       if model.reconnecting {

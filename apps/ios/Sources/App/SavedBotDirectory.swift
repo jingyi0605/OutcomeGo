@@ -32,7 +32,7 @@ enum SavedBotDirectory {
     let scope = SystemEntityID.scope(server: session.server, userID: session.userID)
     let ids = try values.map { value in
       guard let id = SystemEntityID(value), id.matches(scope: scope, kind: .bot) else {
-        throw APIError("This item belongs to a different OutcomeGo account. Choose it again.")
+        throw APIError(L10n.text("This item belongs to a different OutcomeGo account. Choose it again."))
       }
       return id
     }

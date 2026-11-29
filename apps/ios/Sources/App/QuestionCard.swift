@@ -428,7 +428,7 @@ struct QuestionCard: View {
     }.buttonStyle(QuestionPressStyle(motion: motion))
       .allowsHitTesting(interactive)
       .accessibilityLabel(label)
-      .accessibilityValue(phase == .off ? "" : "Selected")
+      .accessibilityValue(phase == .off ? "" : L10n.text("Selected"))
       // A receipt row is a statement, not something to press.
       .accessibilityRemoveTraits(receipt || phase == .sent ? .isButton : [])
       .accessibilityIdentifier(identifier ?? "")
@@ -493,7 +493,7 @@ struct QuestionCard: View {
       .onTapGesture { if interactive { customFocused = true } }
       .accessibilityElement(children: sent ? .ignore : .contain)
       .accessibilityLabel(sent ? kept : "")
-      .accessibilityValue(sent ? "Selected" : "")
+      .accessibilityValue(sent ? L10n.text("Selected") : "")
       .accessibilityIdentifier(identifier ?? "")
   }
 

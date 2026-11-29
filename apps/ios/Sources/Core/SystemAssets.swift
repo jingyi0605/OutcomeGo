@@ -16,9 +16,9 @@ extension API {
     let session = URLSession(configuration: configuration, delegate: RedirectPolicy(), delegateQueue: nil)
     defer { session.finishTasksAndInvalidate() }
     let (data, response) = try await session.upload(for: request, fromFile: file)
-    guard let response = response as? HTTPURLResponse else { throw APIError("Could not upload this attachment.") }
+    guard let response = response as? HTTPURLResponse else { throw APIError(L10n.text("Could not upload this attachment.")) }
     guard (200..<300).contains(response.statusCode) else {
-      throw APIError("Could not upload this attachment.", status: response.statusCode)
+      throw APIError(L10n.text("Could not upload this attachment."), status: response.statusCode)
     }
     return try JSONDecoder().decode(Asset.self, from: data)
   }
@@ -44,10 +44,10 @@ extension API {
     let (file, response) = try await session.download(for: request)
     defer { try? FileManager.default.removeItem(at: file) }
     guard let response = response as? HTTPURLResponse else {
-      throw APIError("Could not download this attachment.")
+      throw APIError(L10n.text("Could not download this attachment."))
     }
     guard (200..<300).contains(response.statusCode) else {
-      throw APIError("Could not download this attachment.", status: response.statusCode)
+      throw APIError(L10n.text("Could not download this attachment."), status: response.statusCode)
     }
     try FileManager.default.moveItem(at: file, to: destination)
     #if os(iOS)

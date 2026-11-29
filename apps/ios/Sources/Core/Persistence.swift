@@ -130,7 +130,7 @@ public struct DiskStore: Sendable {
   }
   public func fileURL(_ file: StagedFile) throws -> URL {
     guard UUID(uuidString: file.id) != nil else {
-      throw APIError("The saved attachment has an invalid identifier.")
+      throw APIError(L10n.text("The saved attachment has an invalid identifier."))
     }
     return attachmentDirectory.appendingPathComponent(file.id)
   }
@@ -157,7 +157,7 @@ public enum AttachmentLimits {
   public static func validate(byteCount: Int, mimeType: String) throws {
     let limit = maximumBytes(mimeType: mimeType)
     guard byteCount > 0, byteCount <= limit else {
-      throw APIError("Choose a file between 1 byte and \(limit / 1024 / 1024) MB.")
+      throw APIError(L10n.text("Choose a file between 1 byte and \(limit / 1024 / 1024) MB."))
     }
   }
 }

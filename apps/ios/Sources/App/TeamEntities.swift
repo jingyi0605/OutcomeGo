@@ -36,7 +36,7 @@ struct TeamBotEntity: IndexedEntity, Transferable {
     _ = try client.identifier(entity.id, kind: .bot)
     let live: TeamBotEntity
     let target = try client.destination(entity.id, kind: .bot)
-    guard let bot = target.bot else { throw APIError("This Bot is no longer available.") }
+    guard let bot = target.bot else { throw APIError(L10n.text("This Bot is no longer available.")) }
     live = TeamBotEntity(bot, scope: client.scope)
     try client.validateSession()
     return Data(([live.name, live.role].filter { !$0.isEmpty }.joined(separator: ": ")).utf8)
@@ -50,7 +50,7 @@ struct TeamBotQuery: EntityStringQuery, EnumerableEntityQuery {
     let directory = try await SavedBotDirectory.liveEntities(matching: "")
     return try identifiers.map { value in
       guard let entity = directory.first(where: { $0.id == value }) else {
-        throw APIError("This conversation is no longer available in OutcomeGo.")
+        throw APIError(L10n.text("This conversation is no longer available in OutcomeGo."))
       }
       return entity
     }
@@ -140,7 +140,7 @@ struct TeamMessageEntity: IndexedEntity, Transferable {
     DataRepresentation(exportedContentType: .plainText) { entity in
       let client = try await SystemIntentClient.connect()
       guard let message = try await client.messages(for: [entity.id]).first else {
-        throw APIError("This message is no longer available.")
+        throw APIError(L10n.text("This message is no longer available."))
       }
       return Data(message.content.utf8)
     }

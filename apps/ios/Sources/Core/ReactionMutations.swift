@@ -63,7 +63,7 @@ public final class ReactionMutations {
         let id = UUID()
         let task = Task { [weak self] in
           guard !Task.isCancelled else { return }
-          let recovered = await recover(APIError("Couldn't confirm this reaction. Refreshing it; tap again after it loads."))
+          let recovered = await recover(APIError(L10n.text("Couldn't confirm this reaction. Refreshing it; tap again after it loads.")))
           guard let self, self.tasks[messageID]?.id == id else { return }
           if recovered {
             self.uncertain.remove(messageID)
@@ -109,9 +109,9 @@ public final class ReactionMutations {
       do {
         let message = try await send(emoji)
         guard !Task.isCancelled, tasks[messageID]?.id == id else { return }
-        guard message.id == messageID else { throw APIError("The server returned a different message.") }
+        guard message.id == messageID else { throw APIError(L10n.text("The server returned a different message.")) }
         guard Self.ownEmoji(message.metadata) == intent.desired else {
-          throw APIError("The server didn't confirm the selected reaction.")
+          throw APIError(L10n.text("The server didn't confirm the selected reaction."))
         }
         revision &+= 1
         confirmed(message)

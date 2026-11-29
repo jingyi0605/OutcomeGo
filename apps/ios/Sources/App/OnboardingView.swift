@@ -445,13 +445,13 @@ private struct OnboardingWizard: View {
   @ViewBuilder private var healthPage: some View {
     WizardHeader(
       title: healthy
-        ? "All systems go" : stalled ? "Something isn't running yet" : "Checking your server",
+        ? L10n.text("All systems go") : stalled ? L10n.text("Something isn't running yet") : L10n.text("Checking your server"),
       detail: stalled
-        ? "Run `outcomego doctor` on your server to see why."
-        : healthy ? "Everything on your server is running." : "This takes a few seconds.")
+        ? L10n.text("Run `outcomego doctor` on your server to see why.")
+        : healthy ? L10n.text("Everything on your server is running.") : L10n.text("This takes a few seconds."))
     let details = [
-      "server": "Answers your apps", "database": "Keeps your chats and bots",
-      "queue": "Runs work in the background", "computer": "Gives bots a browser and files",
+      "server": L10n.text("Answers your apps"), "database": L10n.text("Keeps your chats and bots"),
+      "queue": L10n.text("Runs work in the background"), "computer": L10n.text("Gives bots a browser and files"),
     ]
     let icons: [String: (String, Color)] = [
       "server": ("server.rack", .blue), "database": ("cylinder.split.1x2.fill", .green),
@@ -473,7 +473,7 @@ private struct OnboardingWizard: View {
                 .transition(.opacity)
             }
             if waiting {
-              LoadingOrb(size: 16, label: "Checking")
+              LoadingOrb(size: 16, label: L10n.text("Checking"))
             } else {
               Image(
                 systemName: done
@@ -489,7 +489,7 @@ private struct OnboardingWizard: View {
           .animation(.snappy, value: problem)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityValue(done ? "Running" : problem ? "Not running" : "Checking")
+        .accessibilityValue(done ? L10n.text("Running") : problem ? L10n.text("Not running") : L10n.text("Checking"))
         .accessibilityIdentifier("health-row-" + check.key)
       }
     }
@@ -552,31 +552,31 @@ private struct OnboardingWizard: View {
 
   @ViewBuilder private var choosePage: some View {
     let saved = savedMode ? savedLabel : nil
-    let label = savedLabel ?? "Your saved AI"
+    let label = savedLabel ?? L10n.text("Your saved AI")
     // One header for the page, so a change of state blurs its words over in place.
     WizardHeader(
       title: settingsMissing
-        ? loadFailure == nil ? "Checking your AI" : "Couldn't load your AI settings"
+        ? loadFailure == nil ? L10n.text("Checking your AI") : L10n.text("Couldn't load your AI settings")
         : savedFailure != nil
-          ? "Your AI didn't reply"
+          ? L10n.text("Your AI didn't reply")
           : saved == nil
-            ? "Choose your bots' AI" : testPassed ? "You're already connected" : "Checking your AI",
+            ? L10n.text("Choose your bots' AI") : testPassed ? L10n.text("You're already connected") : L10n.text("Checking your AI"),
       detail: settingsMissing
         ? loadFailure == nil
-          ? "Loading your server's AI settings…" : "Your server didn't send them this time."
+          ? L10n.text("Loading your server's AI settings…") : L10n.text("Your server didn't send them this time.")
         : savedFailure != nil
-          ? "\(label) didn't answer the check."
+          ? L10n.text("\(label) didn't answer the check.")
           : saved.map {
             testPassed
-              ? "\($0) is connected and replying." : "Checking the AI your server already uses…"
-          } ?? "Use a ChatGPT or Claude plan you already pay for, or an API key.")
+              ? L10n.text("\($0) is connected and replying.") : L10n.text("Checking the AI your server already uses…")
+          } ?? L10n.text("Use a ChatGPT or Claude plan you already pay for, or an API key."))
     if settingsMissing {
       if let loadFailure { WizardError(message: loadFailure, identifier: "model-load-error") }
     } else if let failure = savedFailure {
       WizardGroup {
         WizardRow(
           provider: ProviderMark.kind(for: setup.data?.inference.providerId ?? ""), title: label,
-          subtitle: "Didn't reply"
+          subtitle: L10n.text("Didn't reply")
         ) {
           Image(systemName: "exclamationmark.triangle.fill").font(.title3).foregroundStyle(.orange)
             .transition(.symbolEffect(.appear))
@@ -610,7 +610,7 @@ private struct OnboardingWizard: View {
             Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
               .transition(.symbolEffect(.appear))
           } else {
-            LoadingOrb(label: "Testing")
+            LoadingOrb(label: L10n.text("Testing"))
           }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -627,7 +627,7 @@ private struct OnboardingWizard: View {
         WizardDivider(inset: 60)
         familyRow(ProviderFamilies.claude)
         WizardDivider(inset: 60)
-        providerRow(id: "openrouter", title: "OpenRouter", detail: "One account, hundreds of models")
+        providerRow(id: "openrouter", title: "OpenRouter", detail: L10n.text("One account, hundreds of models"))
         let others = ModelSetupCatalog.others(setup.data?.providers ?? [])
         if !others.isEmpty {
           WizardDivider(inset: 60)
@@ -637,11 +637,11 @@ private struct OnboardingWizard: View {
             }
           } label: {
             WizardRow(
-              symbol: "ellipsis", color: .blue, title: "More providers",
-              subtitle: "OpenAI-compatible endpoints"
+              symbol: "ellipsis", color: .blue, title: L10n.text("More providers"),
+              subtitle: L10n.text("OpenAI-compatible endpoints")
             ) {
               if let choosing, others.contains(where: { $0.id == choosing }) {
-                LoadingOrb(label: "Working")
+                LoadingOrb(label: L10n.text("Working"))
               } else {
                 Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
                   .foregroundStyle(.tertiary)
@@ -660,7 +660,7 @@ private struct OnboardingWizard: View {
 
   @ViewBuilder private func rowAccessory(busy: Bool) -> some View {
     if busy {
-      LoadingOrb(label: "Working")
+      LoadingOrb(label: L10n.text("Working"))
     } else {
       Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
     }
@@ -752,8 +752,8 @@ private struct OnboardingWizard: View {
 
   @ViewBuilder private var methodPage: some View {
     WizardHeader(
-      title: "Connect \(family.title)",
-      detail: "Sign in with the plan you already pay for, or use an API key billed per use.")
+      title: L10n.text("Connect \(family.title)"),
+      detail: L10n.text("Sign in with the plan you already pay for, or use an API key billed per use."))
     WizardGroup {
       ForEach(Array(family.methods.enumerated()), id: \.element.id) { index, method in
         if index > 0 { WizardDivider(inset: 60) }
@@ -817,28 +817,28 @@ private struct OnboardingWizard: View {
     let session = setup.session
     let name = providerName(setup.providerId)
     if session?.status == "connected" {
-      return ("You're signed in", "Connected to \(name).")
+      return (L10n.text("You're signed in"), L10n.text("Connected to \(name)."))
     } else if let session, session.status == "failed" || session.status == "cancelled" {
       return (
-        "That didn't work",
+        L10n.text("That didn't work"),
         session.status == "cancelled"
-          ? "The sign-in was cancelled." : "The sign-in to \(name) didn't finish."
+          ? L10n.text("The sign-in was cancelled.") : L10n.text("The sign-in to \(name) didn't finish.")
       )
     } else if setup.finishingSignIn {
-      return ("Finishing sign-in", "Connecting to \(name). This takes a moment.")
+      return (L10n.text("Finishing sign-in"), L10n.text("Connecting to \(name). This takes a moment."))
     } else if session?.deviceCode != nil {
       return (
-        "Enter this code to sign in",
-        "Open the sign-in page and type this code. We'll continue automatically."
+        L10n.text("Enter this code to sign in"),
+        L10n.text("Open the sign-in page and type this code. We'll continue automatically.")
       )
     } else if let session, !session.finished, session.authorizationUrl != nil {
-      return ("Finish signing in in your browser", "We'll bring you back here automatically.")
+      return (L10n.text("Finish signing in in your browser"), L10n.text("We'll bring you back here automatically."))
     } else if let session, !session.finished, let prompt = session.prompt,
       session.automaticAnswer == nil
     {
-      return ("Sign in to \(name)", prompt.message)
+      return (L10n.text("Sign in to \(name)"), prompt.message)
     }
-    return ("Connecting to \(name)", "This takes a moment.")
+    return (L10n.text("Connecting to \(name)"), L10n.text("This takes a moment."))
   }
 
   @ViewBuilder private func signInPage(_ focusBinding: FocusBinding) -> some View {
@@ -863,7 +863,7 @@ private struct OnboardingWizard: View {
           symbol: copied ? "doc.on.clipboard.fill" : "doc.on.doc", color: WizardStage.model.accent,
           title: copied ? "Code copied" : "Copy the code"
         ) {
-          Button(copied ? "Copy again" : "Copy code") {
+          Button(copied ? L10n.text("Copy again") : L10n.text("Copy code")) {
             UIPasteboard.general.string = code.userCode
             NativeHaptics.play(.light, source: "onboarding.copy-code")
             copiedCode = code.userCode
@@ -946,7 +946,7 @@ private struct OnboardingWizard: View {
       Button {
         submitPrompt(prompt)
       } label: {
-        if setup.busy == .respond { PrimaryLoadingOrb(label: "Working") } else { Text("Continue") }
+        if setup.busy == .respond { PrimaryLoadingOrb(label: L10n.text("Working")) } else { Text("Continue") }
       }
       .buttonStyle(.borderedProminent).controlSize(.small).tint(NativePalette.text)
       .foregroundStyle(NativePalette.onPrimary)
@@ -975,8 +975,8 @@ private struct OnboardingWizard: View {
   @ViewBuilder private func apiKeyPage(_ focusBinding: FocusBinding) -> some View {
     let name = providerName(keyProvider)
     WizardHeader(
-      title: "Paste your \(name) key",
-      detail: "It's checked with \(name), then stored on your server.")
+      title: L10n.text("Paste your \(name) key"),
+      detail: L10n.text("It's checked with \(name), then stored on your server."))
     WizardGroup {
       HStack(spacing: 12) {
         Image(systemName: "key.fill").foregroundStyle(.secondary)
@@ -1073,15 +1073,15 @@ private struct OnboardingWizard: View {
   /// The test page's headline: the question, the answer, or the failure.
   private var testHeader: (title: String, detail: String) {
     if modelProblem != nil {
-      return ("That didn't work", "\(providerName(setup.providerId)) didn't reply.")
+      return (L10n.text("That didn't work"), L10n.text("\(providerName(setup.providerId)) didn't reply."))
     }
     switch setup.test {
-    case .passed: return ("It works!", setup.test.replySentence(model: modelName) ?? "")
-    case .failed: return ("That didn't work", "\(modelName) didn't reply.")
+    case .passed: return (L10n.text("It works!"), setup.test.replySentence(model: modelName) ?? "")
+    case .failed: return (L10n.text("That didn't work"), L10n.text("\(modelName) didn't reply."))
     case .idle, .running:
       return (
-        "Let's make sure it works",
-        modelName.isEmpty ? "Saving your choice…" : "Sending a quick test message to \(modelName)."
+        L10n.text("Let's make sure it works"),
+        modelName.isEmpty ? L10n.text("Saving your choice…") : L10n.text("Sending a quick test message to \(modelName).")
       )
     }
   }
@@ -1143,12 +1143,12 @@ private struct OnboardingWizard: View {
   @ViewBuilder private func searchPage(_ focusBinding: FocusBinding) -> some View {
     let info = searchInfo
     WizardHeader(
-      title: searchOn ? "Web search is on" : "Let your bots search the web",
+      title: searchOn ? L10n.text("Web search is on") : L10n.text("Let your bots search the web"),
       detail: searchOn
-        ? "Bots search the web with \(info.name). You can change it in Settings → Providers."
+        ? L10n.text("Bots search the web with \(info.name). You can change it in Settings → Providers.")
         : info.id == WebProviderCatalog.recommendedSearch
-          ? "Bots look things up with a search service. \(info.name) gives the most accurate results; paste its API key to turn it on."
-          : "Bots look things up with a search service. Paste your \(info.name) API key to turn it on.",
+          ? L10n.text("Bots look things up with a search service. \(info.name) gives the most accurate results; paste its API key to turn it on.")
+          : L10n.text("Bots look things up with a search service. Paste your \(info.name) API key to turn it on."),
       detailIdentifier: searchOn ? "search-on" : "wizard-detail"
     ) {
       if searchOn {
@@ -1265,10 +1265,10 @@ private struct OnboardingWizard: View {
 
   @ViewBuilder private func voicePage(_ focusBinding: FocusBinding) -> some View {
     WizardHeader(
-      title: voiceOn ? "Voice notes are on" : "Talk instead of type?",
+      title: voiceOn ? L10n.text("Voice notes are on") : L10n.text("Talk instead of type?"),
       detail: voiceOn
-        ? "Tap the microphone in any chat to talk instead of type."
-        : "Record a message and your server turns it into text. Needs an OpenAI or Deepgram key.",
+        ? L10n.text("Tap the microphone in any chat to talk instead of type.")
+        : L10n.text("Record a message and your server turns it into text. Needs an OpenAI or Deepgram key."),
       detailIdentifier: voiceOn ? "voice-on" : "wizard-detail"
     ) {
       if voiceOn {
@@ -1283,10 +1283,10 @@ private struct OnboardingWizard: View {
           } label: {
             WizardRow(
               provider: .openai,
-              title: "Use the same OpenAI key", subtitle: "The one you just added for your bots"
+              title: L10n.text("Use the same OpenAI key"), subtitle: L10n.text("The one you just added for your bots")
             ) {
               if voiceBusy, voiceKey.isEmpty {
-                LoadingOrb(label: "Working")
+                LoadingOrb(label: L10n.text("Working"))
               } else {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
                   .foregroundStyle(.tertiary)
@@ -1392,11 +1392,11 @@ private struct OnboardingWizard: View {
       let bot = arrival.bot
       switch arrival {
       case .ours:
-        WizardHeader(title: "\(bot.name) is ready", detail: "Your bot was created. Open it to say hello.")
+        WizardHeader(title: L10n.text("\(bot.name) is ready"), detail: L10n.text("Your bot was created. Open it to say hello."))
       case .elsewhere:
         WizardHeader(
-          title: "\(bot.name) was just created on another device",
-          detail: "Open it to start chatting, or create a bot of your own too.")
+          title: L10n.text("\(bot.name) was just created on another device"),
+          detail: L10n.text("Open it to start chatting, or create a bot of your own too."))
       }
       WizardGroup {
         HStack(spacing: 14) {
@@ -1415,12 +1415,12 @@ private struct OnboardingWizard: View {
       }
     } else if hadBots {
       WizardHeader(
-        title: "You're all set",
-        detail: "Your server already has bots. Open OutcomeGo to chat with them.")
+        title: L10n.text("You're all set"),
+        detail: L10n.text("Your server already has bots. Open OutcomeGo to chat with them."))
     } else {
       WizardHeader(
-        title: "Create your first bot",
-        detail: "Give it a name and a job. You can change these anytime.")
+        title: L10n.text("Create your first bot"),
+        detail: L10n.text("Give it a name and a job. You can change these anytime."))
       WizardGroup {
         HStack(spacing: 10) {
           TextField("Name", text: $botName)
@@ -1447,7 +1447,7 @@ private struct OnboardingWizard: View {
       }
       .id("fields-bot")
       .wizardFeedback(.impact(weight: .light), trigger: shuffles)
-      WizardGroup(header: "Job") {
+      WizardGroup(header: L10n.text("Job")) {
         WizardFlowLayout(spacing: 8) {
           ForEach(FirstBot.roles) { candidate in roleChip(candidate) }
         }
@@ -1517,26 +1517,26 @@ private struct OnboardingWizard: View {
     switch step {
     case .health:
       if stalled {
-        WizardPrimaryButton(title: "Check again", busy: checking) {
+        WizardPrimaryButton(title: L10n.text("Check again"), busy: checking) {
           Task { await checkAgain() }
         }
-        WizardLink(title: "Continue anyway", identifier: "wizard-continue-anyway") {
+        WizardLink(title: L10n.text("Continue anyway"), identifier: "wizard-continue-anyway") {
           go(.choose)
         }
       }
     case .choose:
       if settingsMissing {
         if loadFailure != nil {
-          WizardPrimaryButton(title: "Try again") { Task { await loadAndCheck() } }
+          WizardPrimaryButton(title: L10n.text("Try again")) { Task { await loadAndCheck() } }
         }
         WizardLink(
-          title: "Skip for now", identifier: "wizard-skip",
-          detail: "Bots can't reply until you connect one"
+          title: L10n.text("Skip for now"), identifier: "wizard-skip",
+          detail: L10n.text("Bots can't reply until you connect one")
         ) { finish() }
       } else if savedMode || savedFailure != nil {
         // One button: "Keep it" while the check runs or once it passes, "Try again" if it failed.
         let failed = savedFailure != nil
-        WizardPrimaryButton(title: failed ? "Try again" : "Keep it", busy: !failed && !testPassed) {
+        WizardPrimaryButton(title: failed ? L10n.text("Try again") : L10n.text("Keep it"), busy: !failed && !testPassed) {
           if failed {
             Task { await setup.runTest() }
           } else {
@@ -1544,20 +1544,20 @@ private struct OnboardingWizard: View {
           }
         }
         WizardLink(
-          title: failed ? "Choose a different AI" : "Use a different AI",
+          title: failed ? L10n.text("Choose a different AI") : L10n.text("Use a different AI"),
           identifier: "wizard-different-ai"
         ) {
           withAnimation(.smooth) { changingModel = true }
         }
       } else if changingModel, testPassed, let label = savedLabel {
         // Asked for a different AI while the saved one works: keeping it is the way back.
-        WizardLink(title: "Keep your current AI", identifier: "wizard-keep-saved", detail: label) {
+        WizardLink(title: L10n.text("Keep your current AI"), identifier: "wizard-keep-saved", detail: label) {
           withAnimation(.smooth) { changingModel = false }
         }
       } else {
         WizardLink(
-          title: "Skip for now", identifier: "wizard-skip",
-          detail: "Bots can't reply until you connect one"
+          title: L10n.text("Skip for now"), identifier: "wizard-skip",
+          detail: L10n.text("Bots can't reply until you connect one")
         ) { finish() }
       }
     case .method:
@@ -1566,33 +1566,33 @@ private struct OnboardingWizard: View {
       signInActions
     case .apiKey:
       WizardPrimaryButton(
-        title: keyAccepted ? "Connected" : connectingKey ? "Checking…" : "Connect",
+        title: keyAccepted ? L10n.text("Connected") : connectingKey ? L10n.text("Checking…") : L10n.text("Connect"),
         symbol: keyAccepted ? "checkmark" : nil,
         busy: connectingKey,
         disabled: apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || keyAccepted
       ) { Task { await submitKey() } }
       if let option = APIKeyProviders.option(keyProvider) {
-        WizardLink(title: "Get a key from \(option.title)", identifier: "api-key-help") {
+        WizardLink(title: L10n.text("Get a key from \(option.title)"), identifier: "api-key-help") {
           openURL(option.keyPage)
         }
       }
     case .test:
       if modelProblem != nil {
-        WizardPrimaryButton(title: "Try again") { Task { await testModel() } }
-        WizardLink(title: "Choose a different AI", identifier: "wizard-different-ai") {
+        WizardPrimaryButton(title: L10n.text("Try again")) { Task { await testModel() } }
+        WizardLink(title: L10n.text("Choose a different AI"), identifier: "wizard-different-ai") {
           goBack()
         }
       } else {
         switch setup.test {
         case .passed:
-          WizardPrimaryButton(title: "Continue", disabled: setup.busy != nil) {
+          WizardPrimaryButton(title: L10n.text("Continue"), disabled: setup.busy != nil) {
             go(afterModel)
           }
         case .failed:
-          WizardPrimaryButton(title: "Try again", busy: setup.busy != nil) {
+          WizardPrimaryButton(title: L10n.text("Try again"), busy: setup.busy != nil) {
             Task { await testModel(force: true) }
           }
-          WizardLink(title: "Choose a different AI", identifier: "wizard-different-ai") {
+          WizardLink(title: L10n.text("Choose a different AI"), identifier: "wizard-different-ai") {
             goBack()
           }
         case .idle, .running: EmptyView()
@@ -1601,11 +1601,11 @@ private struct OnboardingWizard: View {
     case .search:
       if !searchOn {
         WizardPrimaryButton(
-          title: "Turn on web search", busy: searchBusy,
+          title: L10n.text("Turn on web search"), busy: searchBusy,
           disabled: searchKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searchBusy
         ) { Task { await turnOnSearch() } }
         if let url = searchInfo.setupURL {
-          WizardLink(title: "Get a key from \(searchInfo.name)", identifier: "search-key-help") {
+          WizardLink(title: L10n.text("Get a key from \(searchInfo.name)"), identifier: "search-key-help") {
             openURL(url)
           }
         }
@@ -1613,18 +1613,18 @@ private struct OnboardingWizard: View {
     case .voice:
       if !voiceOn {
         WizardPrimaryButton(
-          title: "Turn on voice notes", busy: voiceBusy && !voiceKey.isEmpty,
+          title: L10n.text("Turn on voice notes"), busy: voiceBusy && !voiceKey.isEmpty,
           disabled: voiceKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || voiceBusy
         ) { Task { await turnOnVoice(voiceProvider, key: voiceKey) } }
       }
     case .bot:
       if let arrival {
-        WizardPrimaryButton(title: "Open \(arrival.bot.name)") {
+        WizardPrimaryButton(title: L10n.text("Open \(arrival.bot.name)")) {
           NativeHaptics.play(.light, source: "onboarding.open")
           finish(landing: arrival.bot.dmChannelId)
         }
         if case .elsewhere(let bot) = arrival {
-          WizardLink(title: "Create mine too", identifier: "bot-create-mine") {
+          WizardLink(title: L10n.text("Create mine too"), identifier: "bot-create-mine") {
             createMineToo(bot)
           }
         }
@@ -1635,7 +1635,7 @@ private struct OnboardingWizard: View {
           busy: creating, disabled: trimmedName.isEmpty || store.syncingState
         ) { Task { await createBot() } }
       } else {
-        WizardPrimaryButton(title: "Open OutcomeGo") {
+        WizardPrimaryButton(title: L10n.text("Open OutcomeGo")) {
           NativeHaptics.play(.light, source: "onboarding.open")
           finish()
         }
@@ -1648,31 +1648,31 @@ private struct OnboardingWizard: View {
     if session?.status == "connected" {
       EmptyView()
     } else if let session, session.finished {
-      WizardPrimaryButton(title: "Try again") { Task { await retrySignIn() } }
-      WizardLink(title: "Use a different method", identifier: "sign-in-other-method") { goBack() }
+      WizardPrimaryButton(title: L10n.text("Try again")) { Task { await retrySignIn() } }
+      WizardLink(title: L10n.text("Use a different method"), identifier: "sign-in-other-method") { goBack() }
     } else if setup.finishingSignIn {
       EmptyView()
     } else if session == nil, setup.error != nil, setup.busy == nil {
-      WizardPrimaryButton(title: "Try again") { Task { await retrySignIn() } }
-      WizardLink(title: "Use a different method", identifier: "sign-in-other-method") { goBack() }
+      WizardPrimaryButton(title: L10n.text("Try again")) { Task { await retrySignIn() } }
+      WizardLink(title: L10n.text("Use a different method"), identifier: "sign-in-other-method") { goBack() }
     } else if let code = session?.deviceCode, let url = URL(string: code.verificationUri) {
-      WizardPrimaryButton(title: "Open sign-in page") {
+      WizardPrimaryButton(title: L10n.text("Open sign-in page")) {
         UIPasteboard.general.string = code.userCode
         copiedCode = code.userCode
         openURL(url)
       }
-      WizardLink(title: "Use a different method", identifier: "sign-in-other-method") { goBack() }
+      WizardLink(title: L10n.text("Use a different method"), identifier: "sign-in-other-method") { goBack() }
     } else if let session, session.capturableRedirect != nil,
       let url = session.authorizationUrl.flatMap(URL.init(string:))
     {
-      WizardPrimaryButton(title: "Open it again") { setup.openWebSignIn() }
-      WizardLink(title: "Open in Safari instead", identifier: "sign-in-safari") { openURL(url) }
-      WizardLink(title: "Use a different method", identifier: "sign-in-other-method") { goBack() }
+      WizardPrimaryButton(title: L10n.text("Open it again")) { setup.openWebSignIn() }
+      WizardLink(title: L10n.text("Open in Safari instead"), identifier: "sign-in-safari") { openURL(url) }
+      WizardLink(title: L10n.text("Use a different method"), identifier: "sign-in-other-method") { goBack() }
     } else if let url = session?.authorizationUrl.flatMap(URL.init(string:)) {
-      WizardPrimaryButton(title: "Open sign-in page") { openURL(url) }
-      WizardLink(title: "Use a different method", identifier: "sign-in-other-method") { goBack() }
+      WizardPrimaryButton(title: L10n.text("Open sign-in page")) { openURL(url) }
+      WizardLink(title: L10n.text("Use a different method"), identifier: "sign-in-other-method") { goBack() }
     } else {
-      WizardLink(title: "Cancel", identifier: "sign-in-other-method") { goBack() }
+      WizardLink(title: L10n.text("Cancel"), identifier: "sign-in-other-method") { goBack() }
     }
   }
 }

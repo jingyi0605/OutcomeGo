@@ -31,7 +31,7 @@ struct NativeErrorPresenter: UIViewControllerRepresentable {
             while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
             if !(top is UIAlertController), !top.isBeingPresented, !top.isBeingDismissed {
               let alert = UIAlertController(title: "OutcomeGo", message: message.wrappedValue, preferredStyle: .alert)
-              alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in message.wrappedValue = nil })
+              alert.addAction(UIAlertAction(title: L10n.text("OK"), style: .default) { _ in message.wrappedValue = nil })
               self.alert = alert
               top.present(alert, animated: true)
               return

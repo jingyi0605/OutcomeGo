@@ -42,7 +42,7 @@ struct ComputerView: View {
           .disabled(working)
         BotGlyph(color: Color(hex: bot.color), kind: bot.icon, size: 25, mode: .idle)
         Text(bot.name).font(.body.weight(.medium)).lineLimit(1)
-          .accessibilityValue(takeover ? "You have control" : "Watching")
+          .accessibilityValue(takeover ? L10n.text("You have control") : L10n.text("Watching"))
         Spacer(minLength: 0)
         ChatChromeButton(title: "Computer help", symbol: "questionmark", symbolSize: 21) { help = true }
         if hasFrame {
@@ -54,7 +54,7 @@ struct ComputerView: View {
               keyboard = false
               Task { await setTakeover(!takeover) }
             }
-            Button(paused ? "Resume view" : "Pause view", systemImage: paused ? "play" : "pause") {
+            Button(paused ? L10n.text("Resume view") : L10n.text("Pause view"), systemImage: paused ? "play" : "pause") {
               paused.toggle()
               if paused {
                 keyboard = false
@@ -145,7 +145,7 @@ struct ComputerView: View {
           return
         }
         await vnc.run(api: api, botID: bot.id)
-        if vnc.unauthorized { store.handle(APIError("Sign in again.", status: 401)) }
+        if vnc.unauthorized { store.handle(APIError(L10n.text("Sign in again."), status: 401)) }
       }
       .onChange(of: vnc.connected) { _, connected in
         if !connected { inputEpoch = UUID(); keyboard = false }
@@ -250,7 +250,7 @@ struct ComputerView: View {
           "clientId": .string(finishRequestID + "-" + action),
         ]))
       guard result["accepted"] != .bool(false) else {
-        throw APIError("Computer control could not be returned. Please try again.")
+        throw APIError(L10n.text("Computer control could not be returned. Please try again."))
       }
       if let message = try? result["message"].decode(Message.self) {
         store.merge([message], channel: message.channelId)

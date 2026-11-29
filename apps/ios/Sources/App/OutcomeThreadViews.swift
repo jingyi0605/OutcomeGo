@@ -61,7 +61,7 @@ struct OutcomeThreadSection: View {
             if turn.inProgress {
               Text("Reviewer is working…").font(.caption).foregroundStyle(NativePalette.muted)
             } else if turn.status == "failed" {
-              Text(turn.error?.message ?? "Reviewer turn failed.").font(.caption).foregroundStyle(.red)
+              Text(turn.error?.message ?? L10n.text("Reviewer turn failed.")).font(.caption).foregroundStyle(.red)
             } else if let reply = turn.reply, !reply.isEmpty {
               Text(reply).font(.subheadline).textSelection(.enabled)
             }

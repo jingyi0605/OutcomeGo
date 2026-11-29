@@ -24,10 +24,10 @@ struct VoiceConversationCard: View {
         }.foregroundStyle(NativePalette.muted).contentShape(Rectangle())
       }.buttonStyle(.plain)
         .accessibilityIdentifier("voice-conversation-card")
-        .accessibilityValue(expanded ? "expanded" : "collapsed")
+        .accessibilityValue(expanded ? L10n.text("expanded") : L10n.text("collapsed"))
       if expanded {
         ForEach(messages) { message in
-          (Text(message.isUser ? "You  " : "Assistant  ").font(.system(size: 12))
+          (Text(message.isUser ? L10n.text("You  ") : L10n.text("Assistant  ")).font(.system(size: 12))
             .foregroundStyle(NativePalette.muted) + Text(message.content).font(.system(size: 14)))
             .frame(maxWidth: .infinity, alignment: .leading)
         }

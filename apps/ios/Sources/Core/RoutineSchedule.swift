@@ -6,13 +6,13 @@ public struct RoutineScheduleDraft: Equatable, Sendable {
     case hourly, daily, weekdays, weekly, monthly, interval, existing
     public var label: String {
       switch self {
-      case .hourly: "Every hour"
-      case .daily: "Every day"
-      case .weekdays: "Weekdays"
-      case .weekly: "Every week"
-      case .monthly: "Every month"
-      case .interval: "Interval"
-      case .existing: "Existing schedule"
+      case .hourly: L10n.text("Every hour")
+      case .daily: L10n.text("Every day")
+      case .weekdays: L10n.text("Weekdays")
+      case .weekly: L10n.text("Every week")
+      case .monthly: L10n.text("Every month")
+      case .interval: L10n.text("Interval")
+      case .existing: L10n.text("Existing schedule")
       }
     }
   }
@@ -22,9 +22,9 @@ public struct RoutineScheduleDraft: Equatable, Sendable {
     case days = "d"
     public var label: String {
       switch self {
-      case .minutes: "minutes"
-      case .hours: "hours"
-      case .days: "days"
+      case .minutes: L10n.text("minutes")
+      case .hours: L10n.text("hours")
+      case .days: L10n.text("days")
       }
     }
     public var amounts: [Int] {
@@ -141,15 +141,19 @@ public struct RoutineScheduleDraft: Equatable, Sendable {
   public func summary(locale: Locale = .current) -> String {
     let at = Self.timeLabel(time, locale: locale)
     switch frequency {
-    case .hourly: return minute == 0 ? "Every hour" : String(format: "Every hour at :%02d", minute)
-    case .daily: return "Every day at \(at)"
-    case .weekdays: return "On weekdays at \(at)"
-    case .weekly: return "Every \(Self.weekDays(locale: locale)[weekDay]) at \(at)"
-    case .monthly: return "Monthly on the \(Self.ordinal(monthDay)) at \(at)"
+    case .hourly:
+      return minute == 0 ? frequency.label : L10n.text("Every hour at :\(String(format: "%02d", minute))")
+    case .daily: return L10n.text("Every day at \(at)")
+    case .weekdays: return L10n.text("On weekdays at \(at)")
+    case .weekly: return L10n.text("Every \(Self.weekDays(locale: locale)[weekDay]) at \(at)")
+    case .monthly: return L10n.text("Monthly on the \(Self.ordinal(monthDay)) at \(at)")
     case .interval:
-      let unit = intervalAmount == 1 ? String(intervalUnit.label.dropLast()) : intervalUnit.label
-      return "Every \(intervalAmount) \(unit)"
-    case .existing: return "Custom schedule"
+      switch intervalUnit {
+      case .minutes: return intervalAmount == 1 ? L10n.text("Every 1 minute") : L10n.text("Every \(intervalAmount) minutes")
+      case .hours: return intervalAmount == 1 ? L10n.text("Every 1 hour") : L10n.text("Every \(intervalAmount) hours")
+      case .days: return intervalAmount == 1 ? L10n.text("Every 1 day") : L10n.text("Every \(intervalAmount) days")
+      }
+    case .existing: return L10n.text("Custom schedule")
     }
   }
 
@@ -166,6 +170,7 @@ public struct RoutineScheduleDraft: Equatable, Sendable {
     return formatter.weekdaySymbols
   }
   public static func ordinal(_ day: Int) -> String {
+    if AppLanguage.current.locale.language.languageCode?.identifier == "zh" { return String(day) }
     let suffix: String
     switch day % 100 {
     case 11...13: suffix = "th"
@@ -197,46 +202,48 @@ extension Routine {
 
   static func describeEventListener(_ listener: JSON) -> String {
     switch listener["type"].string {
-    case "webhook": return "When a webhook is called"
+    case "webhook": return L10n.text("When a webhook is called")
     case "email":
       let inbox = listener["inbox"].string
       let senders = listener["from"].array.map(\.string).filter { !$0.isEmpty }
-      if inbox.isEmpty { return "When an email arrives" }
-      if senders.isEmpty { return "When email arrives at \(inbox)" }
-      return "When email arrives at \(inbox) from \(senders.joined(separator: ", "))"
+      if inbox.isEmpty { return L10n.text("When an email arrives") }
+      if senders.isEmpty { return L10n.text("When email arrives at \(inbox)") }
+      return L10n.text("When email arrives at \(inbox) from \(senders.joined(separator: ", "))")
     case "slack":
       let match = listener["match"]
       switch match["kind"].string {
-      case "mention": return "When mentioned on Slack"
-      case "keyword": return "When \"\(match["keyword"].string)\" is mentioned on Slack"
-      case "reaction": return "On a Slack reaction"
-      default: return "On a Slack message"
+      case "mention": return L10n.text("When mentioned on Slack")
+      case "keyword": return L10n.text("When \"\(match["keyword"].string)\" is mentioned on Slack")
+      case "reaction": return L10n.text("On a Slack reaction")
+      default: return L10n.text("On a Slack message")
       }
     case "github", "origin":
       let repo = listener["repo"].string
-      return repo.isEmpty ? "On GitHub activity" : "On GitHub activity in \(repo)"
-    case "microsoftTeams": return "On a Microsoft Teams message"
-    case "linear": return "On a Linear event"
-    case "sentry": return "On a Sentry event"
-    case "pagerduty": return "On a PagerDuty event"
-    default: return "On an event"
+      return repo.isEmpty ? L10n.text("On GitHub activity") : L10n.text("On GitHub activity in \(repo)")
+    case "microsoftTeams": return L10n.text("On a Microsoft Teams message")
+    case "linear": return L10n.text("On a Linear event")
+    case "sentry": return L10n.text("On a Sentry event")
+    case "pagerduty": return L10n.text("On a PagerDuty event")
+    default: return L10n.text("On an event")
     }
   }
 
   public var scheduleSummary: String {
     let events = eventTriggerSummaries
+    let separator = L10n.text(" or ")
     if scheduleKind == "event" {
-      return events.isEmpty ? "On an event" : events.joined(separator: " or ")
+      return events.isEmpty ? L10n.text("On an event") : events.joined(separator: separator)
     }
     var parts: [String] = []
     if let schedules, schedules.count > 1 {
       parts.append(
-        schedules.map { RoutineScheduleDraft(schedule: $0).summary() }.joined(separator: " or "))
+        schedules.map { RoutineScheduleDraft(schedule: $0).summary(locale: AppLanguage.current.formattingLocale) }
+          .joined(separator: separator))
     } else if events.isEmpty, trigger?["type"].string == "group" {
-      return "Multiple triggers"
+      return L10n.text("Multiple triggers")
     } else {
-      parts.append(RoutineScheduleDraft(schedule: schedule).summary())
+      parts.append(RoutineScheduleDraft(schedule: schedule).summary(locale: AppLanguage.current.formattingLocale))
     }
-    return (parts + events).joined(separator: " or ")
+    return (parts + events).joined(separator: separator)
   }
 }

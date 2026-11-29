@@ -30,7 +30,7 @@ struct SessionRecord: Codable, Sendable {
       let session = try await fetch()
       guard session["session"] != .null, session["user"]["id"].string == userID,
         !userID.isEmpty
-      else { throw APIError("Your session expired. Sign in again.", status: 401) }
+      else { throw APIError(L10n.text("Your session expired. Sign in again."), status: 401) }
       saved.userName =
         ["name", "username", "email"]
         .map { session["user"][$0].string.trimmingCharacters(in: .whitespacesAndNewlines) }

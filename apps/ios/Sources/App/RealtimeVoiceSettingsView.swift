@@ -65,7 +65,7 @@ struct RealtimeVoiceSettingsView: View {
         }
         Section {
           if let message { Text(message).foregroundStyle(NativePalette.muted) }
-          Button(saving ? "Saving…" : "Save settings") { Task { await save() } }
+          Button(saving ? L10n.text("Saving…") : L10n.text("Save settings")) { Task { await save() } }
             .disabled(saving)
             .accessibilityIdentifier("realtime-voice-save")
         }

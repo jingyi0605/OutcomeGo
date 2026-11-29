@@ -627,7 +627,7 @@ private final class MobileNetworkProviderStore {
     ]
     let status = SecItemDelete(query as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw APIError("Could not clear network provider storage.")
+      throw APIError(L10n.text("Could not clear network provider storage."))
     }
   }
 
@@ -653,7 +653,7 @@ private final class MobileNetworkProviderStore {
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess, let data = result as? Data,
-      let value = String(data: data, encoding: .utf8) else { throw APIError("Could not read network provider storage.") }
+      let value = String(data: data, encoding: .utf8) else { throw APIError(L10n.text("Could not read network provider storage.")) }
     return value
   }
 
@@ -670,9 +670,9 @@ private final class MobileNetworkProviderStore {
     let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
     if status == errSecItemNotFound {
       guard SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil) == errSecSuccess
-      else { throw APIError("Could not save network provider storage.") }
+      else { throw APIError(L10n.text("Could not save network provider storage.")) }
     } else if status != errSecSuccess {
-      throw APIError("Could not update network provider storage.")
+      throw APIError(L10n.text("Could not update network provider storage."))
     }
   }
 }

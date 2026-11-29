@@ -40,7 +40,7 @@ struct VoiceMemberPicker: View {
               }
               .buttonStyle(.plain)
               .accessibilityLabel(member.title.isEmpty ? member.name : member.title)
-              .accessibilityValue(selected.contains(member.id) ? "Selected" : "Not selected")
+              .accessibilityValue(selected.contains(member.id) ? L10n.text("Selected") : L10n.text("Not selected"))
               BotGlyph(color: Color(hex: member.color), kind: member.icon, size: 34, mode: .still)
                 .frame(width: 34, height: 34)
                 .clipShape(Circle())
@@ -51,7 +51,7 @@ struct VoiceMemberPicker: View {
               Button {
                 speaker = member.id
               } label: {
-                Text(member.id == effectiveSpeaker ? "Host" : "Make host")
+                Text(member.id == effectiveSpeaker ? L10n.text("Host") : L10n.text("Make host"))
                   .font(.caption.weight(.medium))
                   .padding(.horizontal, 10).padding(.vertical, 5)
                   .background(

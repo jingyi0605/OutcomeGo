@@ -45,7 +45,7 @@ struct OutcomeGoBotIntent: OpenIntent {
   static var parameterSummary: some ParameterSummary { Summary("Open \(\.$target)") }
   @Dependency var store: AppStore
   @MainActor func perform() async throws -> some IntentResult {
-    guard SystemEntityID(target.id)?.kind == .bot else { throw APIError("Choose a Bot to open.") }
+    guard SystemEntityID(target.id)?.kind == .bot else { throw APIError(L10n.text("Choose a Bot to open.")) }
     try await store.openSystemItem(target.id)
     return .result()
   }

@@ -85,7 +85,7 @@ struct ModelSignInProgress: View {
           .accessibilityLabel("Sign-in code \(code.userCode)")
           .accessibilityIdentifier("model-device-code")
         HStack(spacing: 10) {
-          Button(copied ? "Copied" : "Copy code") {
+          Button(copied ? L10n.text("Copied") : L10n.text("Copy code")) {
             UIPasteboard.general.string = code.userCode
             NativeHaptics.play(.light, source: "model.copy-code")
             copied = true
@@ -162,7 +162,7 @@ struct ModelSignInProgress: View {
       submit(prompt)
     } label: {
       HStack(spacing: 6) {
-        if busy { PrimaryLoadingOrb(label: "Working") }
+        if busy { PrimaryLoadingOrb(label: L10n.text("Working")) }
         Text("Continue")
       }
     }.buttonStyle(ModelCapsuleButtonStyle(primary: true))
@@ -259,8 +259,8 @@ struct ProviderWebSignInSheet: View {
         onCapture: onCapture
       )
       .ignoresSafeArea(edges: .bottom)
-      .overlay { if loading { LoadingOrb(label: "Loading") } }
-      .navigationTitle(host.isEmpty ? "Sign in" : host).navigationBarTitleDisplayMode(.inline)
+      .overlay { if loading { LoadingOrb(label: L10n.text("Loading")) } }
+      .navigationTitle(host.isEmpty ? L10n.text("Sign in") : host).navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { dismiss() }.accessibilityIdentifier("web-sign-in-cancel")
@@ -362,7 +362,7 @@ struct ModelSettingsView: View {
       if let setup {
         ModelSettingsForm(setup: setup)
       } else {
-        NativeForm { LoadingOrbLabel(title: "Loading…") }
+        NativeForm { LoadingOrbLabel(title: L10n.text("Loading…")) }
       }
     }
     .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
@@ -413,7 +413,7 @@ private struct ModelSettingsForm: View {
           HStack {
             Text("Provider").foregroundStyle(NativePalette.text)
             Spacer(minLength: 8)
-            Text(provider?.displayName ?? "Choose a provider").foregroundStyle(NativePalette.muted)
+            Text(provider?.displayName ?? L10n.text("Choose a provider")).foregroundStyle(NativePalette.muted)
             Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
               .foregroundStyle(NativePalette.muted)
           }.contentShape(Rectangle())
@@ -426,7 +426,7 @@ private struct ModelSettingsForm: View {
             .transition(.opacity.combined(with: .scale(scale: 0.8)))
           VStack(alignment: .leading, spacing: 2) {
             Text("Connection")
-            Text(provider?.connectionSummary ?? "Not connected.").font(.footnote)
+            Text(provider?.connectionSummary ?? L10n.text("Not connected.")).font(.footnote)
               .foregroundStyle(NativePalette.muted)
               .accessibilityIdentifier("model-connection-summary")
           }
@@ -434,7 +434,7 @@ private struct ModelSettingsForm: View {
           if setup.busy == .connect || setup.busy == .provider || setup.busy == .disconnect
             || setup.busy == .remove
           {
-            LoadingOrb(label: "Working")
+            LoadingOrb(label: L10n.text("Working"))
           } else if provider?.connected == true {
             if provider?.custom == true {
               Button("Remove") { confirmingRemove = true }
@@ -523,7 +523,7 @@ private struct ModelSettingsForm: View {
             Task { await setup.apply() }
           } label: {
             HStack(spacing: 6) {
-              if setup.busy == .save { LoadingOrb(size: 16, label: "Saving") }
+              if setup.busy == .save { LoadingOrb(size: 16, label: L10n.text("Saving")) }
               Text("Apply")
             }.frame(maxWidth: .infinity)
           }.buttonStyle(ModelCapsuleButtonStyle(primary: true))
@@ -543,7 +543,7 @@ private struct ModelSettingsForm: View {
       }
     }
     .disabled(setup.busy == .load)
-    .overlay { if setup.busy == .load { LoadingOrb(label: "Loading") } }
+    .overlay { if setup.busy == .load { LoadingOrb(label: L10n.text("Loading")) } }
     .sheet(item: $setup.webSignIn) { signIn in
       ProviderWebSignInSheet(signIn: signIn) { url in
         Task { await setup.captured(url, for: signIn) }

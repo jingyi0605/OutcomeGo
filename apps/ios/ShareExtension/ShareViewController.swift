@@ -46,7 +46,7 @@ struct SharedFile: Identifiable {
   /// Mirrors the server: the file name, not the declared MIME type, decides the video allowance.
   var limit: Int { (isVideo ? 200 : 25) * 1024 * 1024 }
   var problem: String? {
-    byteSize > limit ? "Too large · max \(limit / 1024 / 1024) MB" : nil
+    byteSize > limit ? L10n.text("Too large · max \(limit / 1024 / 1024) MB") : nil
   }
   var symbol: String {
     if type.conforms(to: .pdf) { return "doc.richtext" }
@@ -67,6 +67,9 @@ struct SharedFile: Identifiable {
   enum Phase { case loading, ready, signedOut, failed(String) }
   /// Matches Draft.maxAttachments and the share extension's activation limits.
   static let maximumFiles = 20
+  private static var fileLimitMessage: String {
+    L10n.text("You can share up to \(maximumFiles) files at once. The first \(maximumFiles) were kept.")
+  }
 
   @Published var phase = Phase.loading
   @Published var targets: [ShareTarget] = []
@@ -86,7 +89,7 @@ struct SharedFile: Identifiable {
 
   private func validateOwner(_ expected: SessionRecord) throws {
     guard let current = try SecureSession.read(), current.sameCredentials(as: expected) else {
-      throw APIError("Your OutcomeGo account changed. Choose the conversation again.")
+      throw APIError(L10n.text("Your OutcomeGo account changed. Choose the conversation again."))
     }
   }
   private var itemsLoaded = false
@@ -114,14 +117,19 @@ struct SharedFile: Identifiable {
   var prompt: String {
     let chosen = selected.compactMap { id in targets.first { $0.id == id } }
     switch chosen.count {
-    case 0: return "Add a message"
-    case 1: return (chosen[0].bot == nil ? "Message " : "Ask ") + chosen[0].name
-    default: return chosen.allSatisfy { $0.bot != nil } ? "Message \(chosen.count) Bots" : "Message \(chosen.count) chats"
+    case 0: return L10n.text("Add a message")
+    case 1:
+      let target = chosen[0]
+      return target.bot == nil ? L10n.text("Message \(target.name)") : L10n.text("Ask \(target.name)")
+    default:
+      return chosen.allSatisfy { $0.bot != nil }
+        ? L10n.text("Message \(chosen.count) Bots") : L10n.text("Message \(chosen.count) chats")
     }
   }
   var sendLabel: String {
     let names = selected.compactMap { id in targets.first { $0.id == id }?.name }
-    return names.isEmpty ? "Send" : "Send to " + names.formatted(.list(type: .and))
+    let formatted = names.formatted(.list(type: .and).locale(AppLanguage.current.locale))
+    return names.isEmpty ? L10n.text("Send") : L10n.text("Send to \(formatted)")
   }
 
   func load() async {
@@ -157,13 +165,14 @@ struct SharedFile: Identifiable {
     } catch let failure as APIError where failure.unauthorized {
       phase = .signedOut
     } catch {
-      phase = .failed(error.localizedDescription)
+      phase = .failed(UserFacingError.message(error))
     }
   }
 
   /// Most recent first (see ShareDirectory), with a role or "Group" and how long ago.
   static func targets(_ bootstrap: Bootstrap) -> [ShareTarget] {
     let relative = RelativeDateTimeFormatter()
+    relative.locale = AppLanguage.current.locale
     relative.unitsStyle = .short
     var robots: [String: UIImage] = [:]
     func robot(_ bot: Bot) -> UIImage? {
@@ -175,7 +184,7 @@ struct SharedFile: Identifiable {
     return ShareDirectory.destinations(bootstrap).map { destination in
       let when = destination.lastActivity.map { relative.localizedString(for: $0, relativeTo: Date()) }
       let role = destination.bot?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      let label = destination.bot == nil ? "Group" : (role.isEmpty ? nil : role)
+      let label = destination.bot == nil ? L10n.text("Group") : (role.isEmpty ? nil : role)
       return ShareTarget(
         destination: destination,
         subtitle: [label, when].compactMap { $0 }.joined(separator: " · "),
@@ -191,7 +200,7 @@ struct SharedFile: Identifiable {
   func remove(_ file: SharedFile) {
     files.removeAll { $0.id == file.id }
     uploaded[file.id] = nil
-    if files.count <= Self.maximumFiles, error?.contains("files at once") == true { error = nil }
+    if files.count <= Self.maximumFiles, error == Self.fileLimitMessage { error = nil }
   }
 
   func cancel() {
@@ -244,7 +253,7 @@ struct SharedFile: Identifiable {
       context?.completeRequest(returningItems: nil)
     } catch {
       UINotificationFeedbackGenerator().notificationOccurred(.error)
-      self.error = error.localizedDescription
+      self.error = UserFacingError.message(error)
     }
   }
 
@@ -270,7 +279,7 @@ struct SharedFile: Identifiable {
       let json = (try? JSONDecoder().decode(JSON.self, from: data)) ?? .null
       let message = [json["error"]["message"].string, json["message"].string].first { !$0.isEmpty }
       throw APIError(
-        message ?? "Couldn’t upload \(file.fileName).",
+        message ?? L10n.text("Couldn’t upload \(file.fileName)."),
         status: (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
     return try JSONDecoder().decode(Asset.self, from: data)
@@ -314,7 +323,7 @@ struct SharedFile: Identifiable {
     }
     if files.count > Self.maximumFiles {
       files = Array(files.prefix(Self.maximumFiles))
-      error = "You can share up to \(Self.maximumFiles) files at once. The first \(Self.maximumFiles) were kept."
+      error = Self.fileLimitMessage
     }
     text = lines.joined(separator: "\n")
     for index in files.indices where files[index].isVisual || files[index].type.conforms(to: .pdf) {
@@ -424,7 +433,7 @@ struct ShareView: View {
                 .listRowBackground(NativePalette.background)
             }
           } header: {
-            Text(model.query.isEmpty ? "Recent" : "Results")
+            Text(model.query.isEmpty ? LocalizedStringKey("Recent") : "Results")
               .font(.system(size: 14)).foregroundStyle(NativePalette.faint).textCase(nil)
               .padding(.leading, 4)  // Align with the 20-point row inset.
           }
