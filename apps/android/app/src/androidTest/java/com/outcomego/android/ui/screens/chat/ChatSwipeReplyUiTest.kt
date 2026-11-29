@@ -20,7 +20,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import com.outcomego.android.data.ChatMessage
 import com.outcomego.android.data.Delivery
-import com.outcomego.android.ui.designsystem.SpatialTheme
+import com.outcomego.android.ui.OutcomeGoTheme
 import com.outcomego.features.Attachment
 import com.outcomego.features.AttachmentState
 import com.outcomego.features.FeatureOperationState
@@ -45,7 +45,7 @@ class ChatSwipeReplyUiTest {
         onBack: () -> Unit = {},
     ) {
         composeRule.setContent {
-            SpatialTheme {
+            OutcomeGoTheme {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -74,7 +74,7 @@ class ChatSwipeReplyUiTest {
                         message = message,
                         onRetry = {},
                         isTarget = false,
-                        operation = FeatureOperationState(),
+                        operation = FeatureOperationState.Idle,
                         onDownload = { _, _ -> },
                         onSaveAttachment = { _, _ -> },
                         onShareAttachment = {},
@@ -179,14 +179,14 @@ class ChatSwipeReplyUiTest {
         )
         var openedOriginalId: String? = null
         composeRule.setContent {
-            SpatialTheme {
+            OutcomeGoTheme {
                 Column {
                     ReplyPreviewBar(target = original, onCancel = {})
                     MessageBubble(
                         message = reply,
                         onRetry = {},
                         isTarget = false,
-                        operation = FeatureOperationState(),
+                        operation = FeatureOperationState.Idle,
                         onDownload = { _, _ -> },
                         onSaveAttachment = { _, _ -> },
                         onShareAttachment = {},
