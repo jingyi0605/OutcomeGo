@@ -102,7 +102,7 @@ class ChatSwipeReplyUiTest {
         renderBubble(message, onReply = { repliedId = it }, onBack = { backTriggered = true })
 
         composeRule.onNodeWithTag("message-row-${message.body.hashCode()}").performTouchInput {
-            swipeLeft(startX = right - 10f, endX = left + 10f)
+            swipeLeft(startX = centerX, endX = centerX - 350f)
         }
         composeRule.waitForIdle()
         assertEquals("bot-1", repliedId)
@@ -117,7 +117,7 @@ class ChatSwipeReplyUiTest {
         renderBubble(message, onReply = { repliedId = it }, onBack = { backTriggered = true })
 
         composeRule.onNodeWithTag("message-row-${message.body.hashCode()}").performTouchInput {
-            swipeLeft(startX = right - 10f, endX = left + 10f)
+            swipeLeft(startX = centerX, endX = centerX - 350f)
         }
         composeRule.waitForIdle()
         assertEquals("mine-1", repliedId)
@@ -131,7 +131,7 @@ class ChatSwipeReplyUiTest {
         renderBubble(sending, onReply = { repliedId = it })
 
         composeRule.onNodeWithTag("message-row-${sending.body.hashCode()}").performTouchInput {
-            swipeLeft(startX = right - 10f, endX = left + 10f)
+            swipeLeft(startX = centerX, endX = centerX - 350f)
         }
         composeRule.waitForIdle()
         assertEquals(null, repliedId)

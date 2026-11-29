@@ -256,7 +256,6 @@ internal fun MessageBubble(
         Row(
             Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(swipeOffsetPx.roundToInt(), 0) }
                 .then(
                     if (!canSwipeReply) Modifier else Modifier.pointerInput(message.id, replyThresholdPx, maxSwipePx) {
                         awaitEachGesture {
@@ -275,8 +274,9 @@ internal fun MessageBubble(
                             }
                             if (start != null) {
                                 horizontalDrag(start.id) { change ->
+                                    val deltaX = change.positionChange().x
                                     change.consume()
-                                    if (tracker.onDrag(change.positionChange().x)) currentHaptics.play(HapticEffect.Light)
+                                    if (tracker.onDrag(deltaX)) currentHaptics.play(HapticEffect.Light)
                                     swipeOffsetPx = tracker.offsetPx
                                 }
                                 if (tracker.crossedThreshold) currentOnReply(message.id)
@@ -292,7 +292,8 @@ internal fun MessageBubble(
                             }
                         }
                     },
-                ),
+                )
+                .offset { IntOffset(swipeOffsetPx.roundToInt(), 0) },
             horizontalArrangement = if (message.isMine) Arrangement.End else Arrangement.Start,
         ) {
             Column(
