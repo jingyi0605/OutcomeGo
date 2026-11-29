@@ -129,7 +129,7 @@ describe("the unified In progress area", () => {
     });
     const cards = [...section("In progress")!.querySelectorAll(".outcome-activity-card")];
     expect(cards).toHaveLength(1);
-    expect(cards[0]!.textContent).toContain("Subtask — Duplicate goal");
+    expect(cards[0]!.getAttribute("title")).toContain("Subtask — Duplicate goal");
   });
 
   test("an item that is already on the owner's list is not drawn in In progress", async () => {

@@ -6,6 +6,7 @@ import {
   ACTIVITY_STATE_STYLE,
   activityBucket,
   activityPresentation,
+  activityAge,
   completedActivityItems,
   groupActivityByBot,
   mergeInProgressItems,
@@ -84,6 +85,12 @@ describe("merging bot activity and in-progress goals", () => {
       updatedAt: "2026-11-25T11:00:00.000Z", prereviewStatus: null, ...overrides,
     }) as unknown as OutcomeSummary;
 
+  test("a goal without an activity row takes its condensed wording from the response", () => {
+    const digest = { title: "Short", brief: "" };
+    expect(mergeInProgressItems([], [outcome("g1", "running"), outcome("g2", "paused")], [], { g1: digest })
+      .map((entry) => [entry.link.id, entry.digest]).sort()).toEqual([["g1", digest], ["g2", undefined]]);
+  });
+
   test("deduplicates a running goal already covered by a live goal_task activity item", () => {
     const task = item({ id: "goal_task:1", type: "goal_task", state: "running", title: "Step 1 — Goal g1", link: { type: "outcome", id: "g1" } });
     const merged = mergeInProgressItems([task], [outcome("g1", "running"), outcome("g2", "planning")], []);
@@ -146,4 +153,13 @@ describe("how a state is shown", () => {
   test("every label has a Chinese translation", () => {
     expect(missingKeys([...Object.values(ACTIVITY_STATE_STYLE).map((style) => style.label), "Recently completed", "Expand", "Collapse"])).toEqual([]);
   });
+});
+
+describe("card wording", () => {
+  test("an age counts whole minutes, hours or days in the interface language", () => {
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const ago = (seconds: number) => activityAge(new Date(now - seconds * 1000).toISOString(), now, "zh-CN");
+    expect([ago(-30), ago(59), ago(60), ago(3_599), ago(7_200), ago(200_000)]).toEqual([null, null, "1分钟前", "59分钟前", "2小时前", "2天前"]);
+  });
+
 });

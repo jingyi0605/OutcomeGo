@@ -2373,13 +2373,25 @@ button.outcome-chat-card-main:hover {
   font-size: 0.75rem;
   color: var(--foreground-secondary);
 }
-.outcome-activity-group > h3 {
+/* Bot groups sit side by side; a group takes a new line only when it does not fit beside the previous one. */
+.outcome-activity-groups {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
+  align-items: flex-start;
+  gap: 0.75rem 1.25rem;
+}
+.outcome-activity-group {
+  min-width: 0;
+  max-width: 100%;
+}
+.outcome-activity-group > h3,
+.outcome-activity-bot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
   margin: 0 0 0.375rem;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 .outcome-activity-summary {
@@ -2388,61 +2400,89 @@ button.outcome-chat-card-main:hover {
   color: var(--foreground-secondary);
 }
 .outcome-activity-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
+.outcome-activity-card-item {
+  position: relative;
+  width: 18rem;
+  max-width: 100%;
+}
 .outcome-activity-card {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   gap: 0.25rem;
   width: 100%;
   height: 100%;
-  padding: 0.625rem 0.75rem;
+  padding: 0.5rem 0.625rem 0.625rem;
   text-align: left;
   font-size: 0.75rem;
+  line-height: 1.45;
   color: var(--foreground);
   background: var(--background);
   border: 0.5px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 button.outcome-activity-card {
   cursor: pointer;
 }
 button.outcome-activity-card:hover {
   background: var(--hover);
+  border-color: color-mix(in srgb, var(--foreground) 18%, var(--border));
 }
 button.outcome-activity-card:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--ring) 40%, transparent);
   outline-offset: 1px;
 }
-.outcome-activity-card-item {
-  position: relative;
+.outcome-activity-head {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  min-height: 1.25rem;
 }
-.outcome-activity-card-item > .outcome-activity-card {
-  padding-top: 0.625rem;
+/* Keeps the header clear of the trash icon laid over its right end. */
+.outcome-activity-card-item[data-removable] .outcome-activity-card > .outcome-activity-head {
+  padding-right: 1.5rem;
+}
+.outcome-activity-time {
+  font-size: 0.6875rem;
+  color: var(--foreground-secondary);
+  white-space: nowrap;
+}
+.outcome-activity-by {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--foreground-tertiary);
 }
 .outcome-activity-remove {
   position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
+  top: 0.375rem;
+  right: 0.375rem;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border: 0.5px solid var(--border);
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
   border-radius: 6px;
-  background: var(--background);
-  color: var(--foreground-secondary);
-  font-size: 0.6875rem;
-  line-height: 1.4;
+  background: transparent;
+  color: var(--foreground-tertiary);
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .outcome-activity-remove:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--foreground);
+  background: color-mix(in srgb, var(--tone-fail) 12%, transparent);
+  color: var(--tone-fail);
+}
+.outcome-activity-remove:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ring) 40%, transparent);
 }
 .outcome-activity-remove:disabled {
   opacity: 0.5;
@@ -2455,23 +2495,32 @@ button.outcome-activity-card:focus-visible {
   white-space: nowrap;
   text-align: right;
 }
+/* One line of title and three of content, whatever their length. */
+.outcome-activity-title,
+.outcome-activity-brief {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .outcome-activity-title {
+  font-size: 0.8125rem;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  word-break: break-all;
 }
-.outcome-activity-doing,
-.outcome-activity-reason {
-  overflow-wrap: anywhere;
-}
-.outcome-activity-reason {
+.outcome-activity-brief {
+  -webkit-line-clamp: 3;
   color: var(--foreground-secondary);
 }
-.outcome-activity-by,
-.outcome-activity-times,
-.outcome-activity-progress,
-.outcome-activity-workers {
+.outcome-activity-extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  margin-top: auto;
   font-size: 0.6875rem;
-  color: var(--foreground-secondary);
+  color: var(--foreground-tertiary);
+  overflow-wrap: anywhere;
 }
 .outcome-activity [data-tone="action"] { --status-tone: var(--tone-action); }
 .outcome-activity [data-tone="review"] { --status-tone: var(--tone-review); }
@@ -2483,7 +2532,13 @@ button.outcome-activity-card:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+  padding: 0 0.4375rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--status-tone, var(--foreground)) 11%, transparent);
+  font-size: 0.6875rem;
   font-weight: 600;
+  line-height: 1.8;
+  white-space: nowrap;
   color: var(--status-tone, var(--foreground));
 }
 .outcome-activity-icon {

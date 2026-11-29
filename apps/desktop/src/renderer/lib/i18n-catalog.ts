@@ -3518,6 +3518,8 @@ export const sourceTranslations: Record<string, string> = {
   Expand: "展开",
   Collapse: "收起",
   "Written by the bot": "由 bot 填写",
+  "Written by the bot, condensed by AI": "由 bot 填写，AI 精简",
+  "Condensed by AI": "AI 精简",
   "Open conversation": "打开对话",
   Request: "请求",
   "What your bots are doing right now.": "你的 bot 现在在做什么。",

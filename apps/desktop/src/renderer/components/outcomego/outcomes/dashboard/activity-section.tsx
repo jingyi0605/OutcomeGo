@@ -1,8 +1,10 @@
 import type { ActivityItem } from "@outcomego/contracts/task-overview";
-import { ChevronDown, ChevronRight, ChevronUp, Target, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, ChevronUp, Sparkles, Target, Trash2 } from "lucide-react";
 import { Fragment, type ReactNode, type RefObject } from "react";
 import { useI18n } from "../../../../lib/i18n";
 import {
+  activityAge,
+  activityCardText,
   activityPresentation,
   groupActivityByBot,
   styleForActivity,
@@ -12,12 +14,15 @@ import {
 
 /**
  * Unified "In progress" / bot activity view. Cards while the list is short, one table past the owner's limit;
- * grouped by bot with a count of what is working, waiting and blocked. Anything a bot wrote is shown as plain text
- * and labelled as the bot's: React escapes it, and nothing here parses markup or links.
+ * grouped by bot with a count of what is working, waiting and blocked. Bot groups sit side by side and wrap.
+ * Cards carry short wording only. Anything a bot wrote is shown as plain text and marked as the bot's: React
+ * escapes it, and nothing here parses markup or links.
  */
 export interface ActivitySectionProps {
   items: readonly ActivityItem[];
   botName: (botId: string) => string;
+  /** The picture shown before a bot's name. Nothing for work that has no bot. */
+  botAvatar?: (botId: string) => ReactNode;
   /** The owner's limit for cards; past it the area is a table. */
   cardMaxItems: number;
   showAll: boolean;
@@ -60,30 +65,44 @@ function StateBadge({ state }: { state: string }) {
   );
 }
 
-/** The time line of one item: when it last moved, and when it next starts or is next checked. */
-function useTimes() {
-  const { t } = useI18n();
-  const when = (value: string) => new Date(value).toLocaleString();
-  return {
-    last: (item: ActivityItem) => `${t("Last activity")}: ${when(item.lastActivityAt)}`,
-    next: (item: ActivityItem) =>
-      item.nextCheckAt
-        ? item.state === "scheduled" || item.state === "deferred"
-          ? t("Starts {time}", { time: when(item.nextCheckAt) })
-          : `${t("Next check")}: ${when(item.nextCheckAt)}`
-        : null,
-  };
+/** When it last moved, as an age; the exact time is in the hover tip. */
+function Age({ at }: { at: string }) {
+  const { t, locale } = useI18n();
+  return (
+    <time className="outcome-activity-time" dateTime={at} title={`${t("Last activity")}: ${new Date(at).toLocaleString()}`}>
+      {activityAge(at, Date.now(), locale) ?? t("Just now")}
+    </time>
+  );
 }
 
-function Facts({ item }: { item: ActivityItem }) {
+/** A date and time short enough for a card. */
+function useShortTime() {
+  const { locale } = useI18n();
+  const format = new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return (value: string) => format.format(new Date(value));
+}
+
+/** An icon in place of a line of text; its words are for the hover tip and assistive technology. */
+function Origin({ item }: { item: ActivityItem }) {
   const { t } = useI18n();
   const botWritten = item.type !== "routine" && Boolean(item.doing || item.reason);
+  if (!botWritten && !item.digest) return null;
+  const label = t(!item.digest ? "Written by the bot" : botWritten ? "Written by the bot, condensed by AI" : "Condensed by AI");
+  const Icon = item.digest ? Sparkles : Bot;
   return (
-    <>
-      <span className="outcome-activity-title">{item.title}</span>
-      {item.doing && <span className="outcome-activity-doing">{item.doing}</span>}
-      {item.reason && item.reason !== item.doing && <span className="outcome-activity-reason">{item.reason}</span>}
-      {botWritten && <span className="outcome-activity-by">{t("Written by the bot")}</span>}
+    <span className="outcome-activity-by" title={label}>
+      <Icon aria-hidden="true" className="size-3" strokeWidth={1.6} />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/** Progress and helpers; nothing when the item has neither (and no upcoming time, on a card). */
+function Extras({ item, next }: { item: ActivityItem; next?: string | null }) {
+  const { t } = useI18n();
+  if (!item.progress && !item.workerCount && !next) return null;
+  return (
+    <span className="outcome-activity-extras">
       {item.progress && (
         <span className="outcome-activity-progress">
           {t("{done} of {total} parts done", { done: item.progress.done, total: item.progress.total })}
@@ -91,7 +110,8 @@ function Facts({ item }: { item: ActivityItem }) {
         </span>
       )}
       {item.workerCount ? <span className="outcome-activity-workers">{t("{count} helpers working", { count: item.workerCount })}</span> : null}
-    </>
+      {next && <span className="outcome-activity-next">{next}</span>}
+    </span>
   );
 }
 
@@ -108,6 +128,7 @@ function Summary({ group }: { group: ActivityGroup }) {
 export function ActivitySection({
   items,
   botName,
+  botAvatar,
   cardMaxItems,
   showAll,
   onToggleAll,
@@ -127,7 +148,26 @@ export function ActivitySection({
   sectionRef,
 }: ActivitySectionProps) {
   const { t } = useI18n();
-  const times = useTimes();
+  const shortTime = useShortTime();
+  const nextLine = (item: ActivityItem) => {
+    if (!item.nextCheckAt) return null;
+    const time = shortTime(item.nextCheckAt);
+    return item.state === "scheduled" || item.state === "deferred" ? t("Starts {time}", { time }) : `${t("Next check")}: ${time}`;
+  };
+  const removeButton = (item: ActivityItem, inline?: boolean) => (
+    <button
+      type="button"
+      data-dash=""
+      className={inline ? "outcome-activity-remove outcome-activity-remove-inline" : "outcome-activity-remove"}
+      data-activity-remove={item.id}
+      disabled={Boolean(removingIds?.has(item.id))}
+      aria-label={removeTitle(item)}
+      title={removeTitle(item)}
+      onClick={() => onRemove?.(item)}
+    >
+      <Trash2 aria-hidden="true" className="size-3.5" strokeWidth={1.7} />
+    </button>
+  );
   const visible = visibleActivity(items);
   const groups = groupActivityByBot(visible, botName);
   const presentation = activityPresentation(visible.length, cardMaxItems);
@@ -177,56 +217,49 @@ export function ActivitySection({
         </div>
       )}
 
-      {!isCollapsed && presentation === "cards" &&
-        groups.map((group) => (
-          <div key={group.botId} className="outcome-activity-group">
-            <h3>
-              {group.name}
-              <Summary group={group} />
-            </h3>
-            <ul className="outcome-activity-cards">
-              {group.items.map((item) => {
-                const showRemove = removable(item);
-                const removing = Boolean(removingIds?.has(item.id));
-                const body = (
-                  <>
-                    <StateBadge state={item.state} />
-                    <Facts item={item} />
-                    <span className="outcome-activity-times">
-                      {times.last(item)}
-                      {times.next(item) ? ` · ${times.next(item)}` : ""}
-                    </span>
-                  </>
-                );
-                return (
-                  <li key={item.id} className={showRemove ? "outcome-activity-card-item" : undefined}>
-                    {canOpen(item) ? (
-                      <button type="button" className="outcome-activity-card" onClick={() => onOpen(item)}>
-                        {body}
-                      </button>
-                    ) : (
-                      <div className="outcome-activity-card">{body}</div>
-                    )}
-                    {showRemove && (
-                      <button
-                        type="button"
-                        className="outcome-activity-remove"
-                        data-activity-remove={item.id}
-                        disabled={removing}
-                        aria-label={removeTitle(item)}
-                        title={removeTitle(item)}
-                        onClick={() => onRemove?.(item)}
-                      >
-                        <X aria-hidden="true" className="size-3" />
-                        <span>{t("Remove")}</span>
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+      {!isCollapsed && presentation === "cards" && groups.length > 0 && (
+        <div className="outcome-activity-groups">
+          {groups.map((group) => (
+            <div key={group.botId} className="outcome-activity-group">
+              <h3>
+                {group.botId && botAvatar?.(group.botId)}
+                {group.name}
+                <Summary group={group} />
+              </h3>
+              <ul className="outcome-activity-cards">
+                {group.items.map((item) => {
+                  const showRemove = removable(item);
+                  const text = activityCardText(item);
+                  const body = (
+                    <>
+                      <span className="outcome-activity-head">
+                        <StateBadge state={item.state} />
+                        <Age at={item.lastActivityAt} />
+                        <Origin item={item} />
+                      </span>
+                      <span className="outcome-activity-title">{text.title}</span>
+                      {text.brief && <span className="outcome-activity-brief">{text.brief}</span>}
+                      <Extras item={item} next={nextLine(item)} />
+                    </>
+                  );
+                  return (
+                    <li key={item.id} className="outcome-activity-card-item" data-removable={showRemove || undefined}>
+                      {canOpen(item) ? (
+                        <button type="button" data-dash="" className="outcome-activity-card" title={text.full} onClick={() => onOpen(item)}>
+                          {body}
+                        </button>
+                      ) : (
+                        <div className="outcome-activity-card" title={text.full}>{body}</div>
+                      )}
+                      {showRemove && removeButton(item)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
 
       {!isCollapsed && presentation === "table" && (
         <table className="outcome-activity-table">
@@ -243,45 +276,42 @@ export function ActivitySection({
             <tbody key={group.botId}>
               <tr className="outcome-activity-grouprow">
                 <th scope="rowgroup" colSpan={hasRemovable ? 5 : 4}>
-                  {group.name}
-                  <Summary group={group} />
+                  <span className="outcome-activity-bot">
+                    {group.botId && botAvatar?.(group.botId)}
+                    {group.name}
+                    <Summary group={group} />
+                  </span>
                 </th>
               </tr>
               {group.items.map((item) => {
-                const showRemove = removable(item);
-                const removing = Boolean(removingIds?.has(item.id));
+                const text = activityCardText(item);
+                const facts = (
+                  <>
+                    <span className="outcome-activity-head">
+                      <span className="outcome-activity-title">{text.title}</span>
+                      <Origin item={item} />
+                    </span>
+                    {text.brief && <span className="outcome-activity-brief">{text.brief}</span>}
+                    <Extras item={item} />
+                  </>
+                );
                 return (
                   <Fragment key={item.id}>
                     <tr>
-                      <td>
+                      <td title={text.full}>
                         {canOpen(item) ? (
-                          <button type="button" className="outcome-activity-link" onClick={() => onOpen(item)}>
-                            <Facts item={item} />
+                          <button type="button" data-dash="" className="outcome-activity-link" onClick={() => onOpen(item)}>
+                            {facts}
                           </button>
                         ) : (
-                          <Facts item={item} />
+                          facts
                         )}
                       </td>
                       <td><StateBadge state={item.state} /></td>
-                      <td>{new Date(item.lastActivityAt).toLocaleString()}</td>
-                      <td>{item.nextCheckAt ? new Date(item.nextCheckAt).toLocaleString() : "—"}</td>
+                      <td><Age at={item.lastActivityAt} /></td>
+                      <td>{item.nextCheckAt ? shortTime(item.nextCheckAt) : "—"}</td>
                       {hasRemovable && (
-                        <td className="outcome-activity-table-act">
-                          {showRemove && (
-                            <button
-                              type="button"
-                              className="outcome-activity-remove outcome-activity-remove-inline"
-                              data-activity-remove={item.id}
-                              disabled={removing}
-                              aria-label={removeTitle(item)}
-                              title={removeTitle(item)}
-                              onClick={() => onRemove?.(item)}
-                            >
-                              <X aria-hidden="true" className="size-3" />
-                              <span>{t("Remove")}</span>
-                            </button>
-                          )}
-                        </td>
+                        <td className="outcome-activity-table-act">{removable(item) && removeButton(item, true)}</td>
                       )}
                     </tr>
                   </Fragment>
