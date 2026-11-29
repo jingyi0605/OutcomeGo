@@ -869,6 +869,28 @@
   - 对应需求：`requirements.md` 需求 A6.1 至 A6.4
   - 对应设计：`design.md` §3.5、§8.11
 
+- [ ] 4.8 活动卡片精简展示
+  - 状态：IN_REVIEW
+  - 当前进展（2026-11-29）：服务端、桌面端和单元测试已完成，用组件静态渲染截图核对过宽窄两种布局。
+  - 未验证：新表未在真实数据库上执行过结构同步和读写；未用真实模型检查生成质量；未在运行中的桌面应用里走查。
+  - 这一步到底做什么：缩短"进行中"和"最近完成"卡片的文字，提高单屏信息密度。
+  - 做完你能看到什么：一行标题、最多三行内容的紧凑卡片，多个 bot 并排。
+  - 先依赖什么：4.3
+  - 开始前先看：
+    - `requirements.md` 需求 A13
+    - `design.md` §3.12
+  - 主要改哪里：
+    - `packages/contracts/src/task-overview.ts`
+    - `apps/server/src/services/activity-digest-service.ts`
+    - `apps/desktop/src/renderer/components/outcomego/outcomes/dashboard/`
+  - 这一步先不做什么：不改移动端，不改"需要我"区。
+  - 怎么算完成：
+    1. 需求 A13 的验收标准逐条通过。
+  - 怎么验证：
+    - `apps/server/test/activity-digest-service.test.ts`、`apps/desktop/test/activity-section.test.tsx`、`apps/desktop/test/activity-state.test.ts`；人工走查。
+  - 对应需求：`requirements.md` 需求 A13.1 至 A13.7
+  - 对应设计：`design.md` §3.12
+
 ### 阶段检查
 
 - [ ] 4.7 阶段 4 检查点
