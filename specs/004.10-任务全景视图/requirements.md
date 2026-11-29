@@ -480,6 +480,7 @@
 3. WHEN 规划角色希望建议截止日 THEN System SHALL 只允许它写进计划说明，由所有者决定是否设置。
 4. WHEN 目标是 tracked 目标 THEN System SHALL 同样允许设置截止日。
 5. WHEN 截止日变化 THEN System SHALL 写入审计事件，记录修改者和旧值。
+6. WHEN 所有者打开非待办目标的详情 THEN System SHALL 只在目标未结束且截止日不足 24 小时或已逾期时在顶部显示一行提示；完整的截止日和修改入口放在“更多详情”中。待办仍在顶部显示。
 
 ### 需求 C8：所有者调整排期
 
