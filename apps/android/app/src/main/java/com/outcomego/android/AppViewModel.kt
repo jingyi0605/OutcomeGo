@@ -215,7 +215,7 @@ class AppViewModel @JvmOverloads constructor(
     private val androidUpdateManager = AndroidUpdateManager(application)
     val androidUpdateState: StateFlow<AndroidUpdateState> = androidUpdateManager.state
 
-    val androidUpdateChannel: String get() = androidUpdateManager.channel
+    val androidUpdateChannel: StateFlow<String> = androidUpdateManager.channel
 
     fun checkForAndroidUpdateIfDue() = androidUpdateManager.checkIfDue()
 

@@ -36,23 +36,18 @@ sealed interface AndroidUpdateState {
     data class NeedsInstallPermission(val manifest: AndroidUpdateManifest, val apk: File) : AndroidUpdateState
     data class Installing(val manifest: AndroidUpdateManifest) : AndroidUpdateState
     data class UpToDate(val currentVersion: String) : AndroidUpdateState
+    data object NoRelease : AndroidUpdateState
     data class Error(val message: String) : AndroidUpdateState
 }
 
 class AndroidUpdateManager(context: Context) {
     companion object {
-        private const val UPDATE_MANIFEST_URL_STABLE =
-            "https://github.com/jingyi0605/OutcomeGo/releases/latest/download/android-update.json"
-        /** Beta channel — points to the latest pre-release manifest when one is published. */
-        private const val UPDATE_MANIFEST_URL_BETA =
-            "https://github.com/jingyi0605/OutcomeGo/releases/latest/download/android-update-beta.json"
         private const val PREFERENCES = "outcomego-android-update"
         private const val LAST_CHECK_AT = "last-check-at"
         private const val INSTALL_STATUS = "install-status"
         private const val INSTALL_MESSAGE = "install-message"
         private const val UPDATE_CHANNEL = "update-channel"
         private const val CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000L
-        private const val MAX_MANIFEST_BYTES = 256 * 1024L
         private const val MAX_APK_BYTES = 512L * 1024L * 1024L
         private const val ACTION_INSTALL_COMMIT = "com.outcomego.android.UPDATE_INSTALL_COMMIT"
         private const val EXTRA_FILE_PATH = "outcomego.update.file"
@@ -67,8 +62,8 @@ class AndroidUpdateManager(context: Context) {
     private val _state = MutableStateFlow<AndroidUpdateState>(AndroidUpdateState.Idle)
     val state: StateFlow<AndroidUpdateState> = _state.asStateFlow()
 
-    val channel: String
-        get() = preferences.getString(UPDATE_CHANNEL, CHANNEL_STABLE) ?: CHANNEL_STABLE
+    private val _channel = MutableStateFlow(preferences.getString(UPDATE_CHANNEL, CHANNEL_STABLE) ?: CHANNEL_STABLE)
+    val channel: StateFlow<String> = _channel.asStateFlow()
 
     fun setChannel(newChannel: String) {
         require(newChannel == CHANNEL_STABLE || newChannel == CHANNEL_BETA) {
@@ -76,11 +71,9 @@ class AndroidUpdateManager(context: Context) {
         }
         // Reset last-check timestamp so the next checkIfDue() triggers immediately.
         preferences.edit().putString(UPDATE_CHANNEL, newChannel).putLong(LAST_CHECK_AT, 0L).apply()
+        _channel.value = newChannel
         _state.value = AndroidUpdateState.Idle
     }
-
-    private val manifestUrl: String
-        get() = if (channel == CHANNEL_BETA) UPDATE_MANIFEST_URL_BETA else UPDATE_MANIFEST_URL_STABLE
 
     fun checkIfDue() {
         val lastCheck = preferences.getLong(LAST_CHECK_AT, 0L)
@@ -90,11 +83,19 @@ class AndroidUpdateManager(context: Context) {
 
     fun checkNow() {
         if (!running.compareAndSet(false, true)) return
+        val checkedChannel = channel.value
         _state.value = AndroidUpdateState.Checking
         scope.launch {
             try {
-                val manifest = withContext(Dispatchers.IO) { fetchManifest() }
+                val manifest = withContext(Dispatchers.IO) {
+                    AndroidUpdateFeed.fetch(checkedChannel == CHANNEL_BETA, appContext.packageName, ::readUpdateText)
+                }
+                if (checkedChannel != channel.value) return@launch
                 preferences.edit().putLong(LAST_CHECK_AT, System.currentTimeMillis()).apply()
+                if (manifest == null) {
+                    _state.value = AndroidUpdateState.NoRelease
+                    return@launch
+                }
                 val current = currentPackageInfo()
                 val currentVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     current.longVersionCode
@@ -108,7 +109,9 @@ class AndroidUpdateManager(context: Context) {
                     AndroidUpdateState.UpToDate(current.versionName.orEmpty())
                 }
             } catch (error: Throwable) {
-                _state.value = AndroidUpdateState.Error(error.message ?: "Could not check for updates.")
+                if (checkedChannel == channel.value) {
+                    _state.value = AndroidUpdateState.Error(error.message ?: "Could not check for updates.")
+                }
             } finally {
                 running.set(false)
             }
@@ -122,9 +125,12 @@ class AndroidUpdateManager(context: Context) {
         scope.launch {
             try {
                 val apk = withContext(Dispatchers.IO) { downloadAndVerify(manifest) }
-                _state.value = AndroidUpdateState.Ready(manifest, apk)
+                updateDownloadState(manifest, AndroidUpdateState.Ready(manifest, apk))
             } catch (error: Throwable) {
-                _state.value = AndroidUpdateState.Error(error.message ?: "Could not download the update.")
+                updateDownloadState(
+                    manifest,
+                    AndroidUpdateState.Error(error.message ?: "Could not download the update."),
+                )
             } finally {
                 running.set(false)
             }
@@ -171,13 +177,13 @@ class AndroidUpdateManager(context: Context) {
         scope.coroutineContext[Job]?.cancel()
     }
 
-    private fun fetchManifest(): AndroidUpdateManifest {
-        val connection = openConnection(manifestUrl)
+    private fun readUpdateText(url: String, maxBytes: Long): String {
+        val connection = openConnection(url)
         return try {
-            require(connection.contentLengthLong in -1L..MAX_MANIFEST_BYTES) {
-                "The update manifest is too large."
+            require(connection.contentLengthLong in -1L..maxBytes) {
+                "The update response is too large."
             }
-            val raw = connection.inputStream.use { stream ->
+            connection.inputStream.use { stream ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                 var total = 0L
@@ -185,15 +191,19 @@ class AndroidUpdateManager(context: Context) {
                     val read = stream.read(buffer)
                     if (read < 0) break
                     total += read
-                    require(total <= MAX_MANIFEST_BYTES) { "The update manifest is too large." }
+                    require(total <= maxBytes) { "The update response is too large." }
                     output.write(buffer, 0, read)
                 }
                 output.toString(Charsets.UTF_8.name())
             }
-            AndroidUpdateManifestVerifier.parseAndVerify(raw, appContext.packageName)
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun updateDownloadState(manifest: AndroidUpdateManifest, next: AndroidUpdateState) {
+        val current = _state.value as? AndroidUpdateState.Downloading ?: return
+        if (current.manifest == manifest) _state.compareAndSet(current, next)
     }
 
     private fun downloadAndVerify(manifest: AndroidUpdateManifest): File {
@@ -218,7 +228,7 @@ class AndroidUpdateManager(context: Context) {
                         output.write(buffer, 0, read)
                         if (manifest.sizeBytes > 0) {
                             val progress = ((total * 100) / manifest.sizeBytes).toInt().coerceIn(0, 100)
-                            _state.value = AndroidUpdateState.Downloading(manifest, progress)
+                            updateDownloadState(manifest, AndroidUpdateState.Downloading(manifest, progress))
                         }
                     }
                 }
@@ -331,9 +341,13 @@ class AndroidUpdateManager(context: Context) {
             "User-Agent",
             "OutcomeGo-Android/${currentPackageInfo().versionName.orEmpty()}",
         )
-        require(connection.responseCode in 200..299) {
-            "Update service returned HTTP ${connection.responseCode}."
+        try {
+            val status = connection.responseCode
+            require(status in 200..299) { "Update service returned HTTP $status." }
+            return connection
+        } catch (error: Exception) {
+            connection.disconnect()
+            throw error
         }
-        return connection
     }
 }

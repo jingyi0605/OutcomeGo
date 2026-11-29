@@ -499,6 +499,13 @@ private fun AndroidUpdateRow(
             true,
             onCheck,
         )
+        AndroidUpdateState.NoRelease -> UpdateRowContent(
+            text("No release available", "暂无可用版本"),
+            text("No Android release is available for this channel yet.", "此通道暂未发布 Android 版本。"),
+            text("Check again", "再次检查"),
+            true,
+            onCheck,
+        )
         is AndroidUpdateState.Error -> UpdateRowContent(
             text("Update check failed", "更新检查失败"),
             state.message,
