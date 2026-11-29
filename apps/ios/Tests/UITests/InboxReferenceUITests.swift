@@ -91,6 +91,7 @@ import XCTest
     let pinned = app.buttons["pinned-inbox-0"]
     XCTAssertTrue(pinned.waitForExistence(timeout: 8))
     if !pinned.isHittable { app.scrollViews["inbox-scroll"].swipeDown() }
+    XCTAssertEqual(pinned.frame.midX, app.scrollViews["inbox-scroll"].frame.midX, accuracy: 2)
     pinned.press(forDuration: 0.8)
     XCTAssertTrue(app.buttons["Unpin"].waitForExistence(timeout: 5))
     app.buttons["Unpin"].tap()

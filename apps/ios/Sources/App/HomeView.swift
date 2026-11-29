@@ -427,11 +427,11 @@ struct HomeView: View {
                   settings = SettingsSheet(route: .model)
                 }.padding(.top, 4).padding(.bottom, 8)
               }
-              if !store.pins.isEmpty {
+              if !pinnedChannels.isEmpty {
                 Color.clear.frame(height: 1).id("inbox-pinned-start").accessibilityHidden(true)
                 ScrollView(.horizontal) {
                   HStack(alignment: .top, spacing: 20) {
-                    ForEach(store.pins.compactMap { id in visible.first { $0.id == id } }) { channel in
+                    ForEach(pinnedChannels) { channel in
                       ConversationLink(id: channel.id, highlightsSelection: false) {
                         VStack(spacing: 7) {
                           ChannelAvatar(channel: channel, size: 80, showsInboxActivity: true)
@@ -447,7 +447,8 @@ struct HomeView: View {
                         }
                     }
                   }.padding(.vertical, 15)
-                }.scrollIndicators(.hidden)
+                }.defaultScrollAnchor(.center, for: .alignment)
+                  .scrollIndicators(.hidden)
                   .onScrollVisibilityChange(threshold: 0.001) { pinnedStripVisible = $0 }
               }
               ForEach(sections, id: \.self) { section in
@@ -501,8 +502,7 @@ struct HomeView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
             .padding(.trailing, !isSidebar && sizeClass == .compact && barRegions.hasHinge && barRegions.sideEdge != nil && barRegions.sideEdge != .trailing
               ? SideChrome.rightColumnWidth : 0)
-            .fadingTopBar(canvas: isSidebar ? SidebarFooterFade.canvas : NativePalette.background,
-              showsFade: portraitLayout || !barRegions.hasHinge) {
+            .fadingTopBar(showsFade: false) {
               if splitAvailable && (portraitLayout || !barRegions.hasHinge) { inboxHeader(isSidebar: isSidebar) }
             }
             .mask {

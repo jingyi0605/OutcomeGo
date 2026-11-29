@@ -320,8 +320,6 @@ private struct FloatingTopBar<Bar: View>: ViewModifier {
   }
 }
 
-/// GrokBot's conversation list uses the chat's fade beneath its header. The
-/// system soft scroll edge hides rows much sooner, so it is disabled here.
 private struct FadingTopBar<Bar: View>: ViewModifier {
   var bar: Bar
   var canvas: Color? = nil
@@ -332,10 +330,11 @@ private struct FadingTopBar<Bar: View>: ViewModifier {
       GeometryReader { viewport in
         content
           .overlay(alignment: .top) {
-            // Match the chat's fade, measured from the top of the screen.
-            ChromeFade(edge: .top, canvasOverride: canvas).opacity(showsFade ? 1 : 0)
-              .frame(height: viewport.safeAreaInsets.top + 104)
-              .offset(y: -viewport.safeAreaInsets.top - barHeight)
+            if showsFade {
+              ChromeFade(edge: .top, canvasOverride: canvas)
+                .frame(height: viewport.safeAreaInsets.top + 104)
+                .offset(y: -viewport.safeAreaInsets.top - barHeight)
+            }
           }
           .modifier(FloatingTopBar(bar:
             bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }))
