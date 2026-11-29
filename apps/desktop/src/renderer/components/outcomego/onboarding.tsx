@@ -84,6 +84,7 @@ type Screen =
   | "method"
   | "connect"
   | "key"
+  | "select-model"
   | "test"
   | "search"
   | "voice"
@@ -98,6 +99,7 @@ const STAGE: Record<Screen, number> = {
   method: 1,
   connect: 1,
   key: 1,
+  "select-model": 1,
   test: 1,
   search: 2,
   voice: 3,
@@ -332,7 +334,9 @@ export function Onboarding({
   // A passing test closes the model steps, so Back from here returns to the model choice.
   const afterModel = () =>
     go(searchConfigured ? (voiceConfigured ? "bot" : "voice") : "search", () =>
-      setHistory((previous) => previous.filter((entry) => entry !== "key" && entry !== "method"))
+      setHistory((previous) =>
+        previous.filter((entry) => entry !== "key" && entry !== "method" && entry !== "select-model")
+      )
     );
   const connectWith = (providerId: string, authType: AuthType, offer?: FreeModelOffer) =>
     go(authType === "api_key" ? "key" : "connect", () => {
@@ -357,7 +361,7 @@ export function Onboarding({
         frame={frame}
         onChoose={connectWith}
         onChoosePlan={(next) => go("method", () => setPlan(next))}
-        onProviderAdded={() => go("test", () => setFreeOffer(undefined))}
+        onProviderAdded={() => go("select-model", () => setFreeOffer(undefined))}
         onKeep={afterModel}
         onSignInAgain={(providerId) => go("connect", () => setProviderChoice(providerId))}
         onSkip={onFinish}
@@ -379,18 +383,26 @@ export function Onboarding({
     );
   }
   if (screen === "key") {
+    const chooseModel =
+      !freeOffer &&
+      (providerChoice === "opencode" ||
+        Boolean(setup.data?.providers.some((provider) => provider.id === providerChoice && provider.custom)));
     return (
       <KeyScreen
+        chooseModel={chooseModel}
         frame={frame}
         freeOffer={freeOffer}
         onConnected={(key) => {
           openAIKey.current = providerChoice === "openai" ? key : null;
-          go("test");
+          go(chooseModel ? "select-model" : "test");
         }}
         providerId={providerChoice}
         setup={setup}
       />
     );
+  }
+  if (screen === "select-model") {
+    return <SelectModelScreen frame={frame} onTest={() => go("test")} setup={setup} />;
   }
   if (screen === "test") {
     return (
@@ -401,6 +413,7 @@ export function Onboarding({
         onContinue={afterModel}
         onSignInAgain={() => go("connect", () => setProviderChoice(setup.providerId))}
         setup={setup}
+        showPicker={history.at(-1) !== "select-model"}
       />
     );
   }
@@ -1202,12 +1215,14 @@ function ConnectScreen({
 }
 
 function KeyScreen({
+  chooseModel,
   frame,
   freeOffer,
   setup,
   providerId,
   onConnected,
 }: {
+  chooseModel: boolean;
   frame: Frame;
   freeOffer?: FreeModelOffer;
   setup: ModelSetup;
@@ -1277,17 +1292,18 @@ function KeyScreen({
       if (!current()) return;
       if ("error" in loaded) return refuse(loaded.error);
       if (freeOffer) return connectedRef.current(request.key);
+      const row = loaded.data.providers.find((provider) => provider.id === providerId);
+      const message = row?.modelMessage ?? "";
+      if (chooseModel && !/\b(401|403)\b/.test(message)) return connectedRef.current(request.key);
       if (!loaded.data.models.length || !loaded.selection.modelId) {
-        const row = loaded.data.providers.find((provider) => provider.id === providerId);
         // A key the provider refused isn't left saved on the server.
         void api.disconnectInferenceProvider(providerId).catch(() => {});
-        return refuse(keyCheckMessage(row?.modelMessage ?? "", label));
+        return refuse(keyCheckMessage(message, label));
       }
       setStep("testing");
       const outcome = await setup.apply(loaded.selection);
       if (!current()) return;
       if (outcome.status === "failed" && outcome.rejected) {
-        if (providerId === "opencode") void api.disconnectInferenceProvider(providerId).catch(() => {});
         return refuse(keyCheckMessage("401", label));
       }
       // Passed, or failed for a reason the next screen offers to try again.
@@ -1402,6 +1418,72 @@ function KeyScreen({
   );
 }
 
+function SelectModelScreen({
+  frame,
+  onTest,
+  setup,
+}: {
+  frame: Frame;
+  onTest: () => void;
+  setup: ModelSetup;
+}) {
+  const { t } = useI18n();
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const name = providerTitle(setup.providerId, setup);
+  const models = setup.data?.models ?? [];
+  const catalogError = models.length ? null : t(
+    setup.provider?.modelMessage ?? "This account doesn't offer any chat models."
+  );
+  const error = loadError ?? catalogError;
+  const busy = Boolean(setup.busy);
+  const refresh = async () => {
+    if (busy) return;
+    setLoadError(null);
+    const result = await setup.loadProvider(setup.providerId);
+    if ("error" in result) setLoadError(result.error);
+  };
+  const test = () => {
+    if (busy || error || !setup.selectedModel) return;
+    setup.selectModel(setup.selectedModel.modelId);
+    onTest();
+  };
+
+  return (
+    <SetupLayout
+      {...frame}
+      body={busy ? t("Loading models from {provider}…", { provider: name }) : error ?? name}
+      footer={
+        error ? (
+          <SetupPrimary busy={busy}>{t("Try again")}</SetupPrimary>
+        ) : (
+          <>
+            <SetupPrimary busy={busy} disabled={!setup.selectedModel}>
+              {t("Test model")}
+            </SetupPrimary>
+            <SetupLink disabled={busy} onClick={() => void refresh()}>
+              {t("Refresh models")}
+            </SetupLink>
+          </>
+        )
+      }
+      onSubmit={error ? () => void refresh() : test}
+      title={!busy && error ? t("Couldn't load models") : t("Choose a model")}
+      tone={!busy && error ? "error" : undefined}
+      visual={<ProvidersVisual />}
+    >
+      {!error ? (
+        <ModelPicker
+          disabled={busy}
+          models={models}
+          onChange={setup.selectModel}
+          providerName={name}
+          value={setup.selectedModel?.modelId ?? ""}
+        />
+      ) : null}
+    </SetupLayout>
+  );
+}
+
 function TestScreen({
   frame,
   freeOffer,
@@ -1409,6 +1491,7 @@ function TestScreen({
   onContinue,
   onChooseAnother,
   onSignInAgain,
+  showPicker,
 }: {
   frame: Frame;
   freeOffer?: FreeModelOffer;
@@ -1416,6 +1499,7 @@ function TestScreen({
   onContinue: () => void;
   onChooseAnother: () => void;
   onSignInAgain: () => void;
+  showPicker: boolean;
 }) {
   const { t } = useI18n();
   const offeredModel =
@@ -1450,7 +1534,7 @@ function TestScreen({
   const noModels = !modelId && !setup.busy && Boolean(setup.data);
   // Picking a model tests it; after a failed test, picking another is the usual fix.
   const picker =
-    !freeOffer && setup.data && setup.data.models.length > 1 ? (
+    showPicker && !freeOffer && setup.data && setup.data.models.length > 1 ? (
       <>
         <span className="setup-label">{t("Model")}</span>
         <ModelPicker
