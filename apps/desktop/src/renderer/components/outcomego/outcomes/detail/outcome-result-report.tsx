@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ContractRevisionView, OutcomeResultSummary } from "@outcomego/contracts/outcomes";
 import type { OutcomeClient } from "../../../../client/outcome-api";
 import { translateCurrent } from "../../../../lib/i18n-catalog";
@@ -16,10 +16,13 @@ export function OutcomeResultReport({
   refreshOnOutcomeChange = false,
   useCache = false,
   onReady,
+  emptyContent,
 }: {
   outcomeId: string;
   revision: Pick<ContractRevisionView, "id" | "revision">;
   load: NonNullable<OutcomeClient["resultSummary"]>;
+  /** Shown instead of the empty notice when there is no report but the caller has saved records to list. */
+  emptyContent?: ReactNode;
   hideWhenEmpty?: boolean;
   refreshOnOutcomeChange?: boolean;
   useCache?: boolean;
@@ -100,6 +103,7 @@ export function OutcomeResultReport({
     );
   }
   if (!report) {
+    if (report === null && emptyContent) return emptyContent;
     if (report === null && hideWhenEmpty) return null;
     return (
       <p role="status">

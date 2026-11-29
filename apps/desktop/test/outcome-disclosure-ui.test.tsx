@@ -2528,3 +2528,42 @@ test("OutcomeChatCardView waits until initial data is ready before expanding and
     api.outcomes.resultSummary = originalResultSummary;
   }
 });
+
+test("without a review conclusion the acceptance summary lists the saved reports and criterion checks", async () => {
+  const criterion = outcomeFixture.currentRevisionView!.criteria[0]!;
+  const check = {
+    ...outcomeFixture.evidence[0]!,
+    sourceType: "prereview" as const,
+    credibility: "ai_prereview" as const,
+    capturedBy: "system:outcome-prereview",
+  };
+  const checked = {
+    ...outcomeFixture,
+    currentRevisionView: {
+      ...outcomeFixture.currentRevisionView!,
+      criteria: [criterion, { ...criterion, id: "criterion-2", ordinal: 2, statement: "Compare restore time" }],
+    },
+    evidence: [
+      ...outcomeFixture.evidence,
+      { ...check, id: "check-1", contentSummary: "likely_pass: Costs are listed per plan." },
+      { ...check, id: "check-old", criterionId: "criterion-2", contentSummary: "likely_pass: Saved before the report.",
+        capturedAt: "2026-11-16T00:00:00.000Z" },
+    ],
+  };
+  await mount(
+    <OutcomeDetail
+      outcomeId={checked.id}
+      initialOutcome={checked}
+      client={{ ...client, get: async () => checked, resultSummary: async () => null }}
+    />
+  );
+  const review = host.querySelector('[data-outcome-section="review"]')!;
+  const summary = review.querySelector(".outcome-result-report")!;
+  expect(summary.textContent).toContain("Results summary · not reviewed");
+  expect(summary.textContent).toContain("1 of 2 criteria are likely to pass");
+  expect(summary.textContent).toContain("Compare restore timeNo preliminary check was saved for this criterion.");
+  expect(summary.textContent).toContain("Costs are listed per plan.");
+  expect(summary.textContent).toContain("Plan A restores faster");
+  expect(summary.textContent).not.toContain("Saved before the report.");
+  expect(review.textContent).not.toContain("No written results are available to summarize.");
+});

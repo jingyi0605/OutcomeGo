@@ -90,7 +90,8 @@ export function summarizeOutputContent(
         .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
         .replace(/^\|+|\|+$/g, "")
         .replace(/\s*\|\s*/g, " · ")
-        .replace(/[`*_~]/g, "")
+        // Underscores inside a word belong to file names and identifiers, not to emphasis.
+        .replace(/[`*~]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
         .trim()
     )
     .filter((line) => line.length > 0)
@@ -235,6 +236,96 @@ function EvidenceChecklist({
         );
       })}
     </ul>
+  );
+}
+
+type CriterionCheck = {
+  criterion: ContractRevisionView["criteria"][number];
+  check: ReturnType<typeof parsePrereviewSummary> | null;
+};
+
+/**
+ * The acceptance summary when no reviewer conclusion exists: the executors' final reports and the per-criterion
+ * preliminary checks exactly as saved. Nothing is rewritten or judged here.
+ */
+function SavedResults({
+  reports,
+  checks,
+  suggestReviewer,
+}: {
+  reports: OutputView[];
+  checks: CriterionCheck[];
+  suggestReviewer: boolean;
+}) {
+  const passed = checks.filter(({ check }) => check?.suggestion === "likely_pass");
+  const open = checks.filter(({ check }) => check?.suggestion !== "likely_pass");
+  const renderChecks = (items: CriterionCheck[]) => (
+    <ul className="outcome-brief-list">
+      {items.map(({ criterion, check }) => (
+        <li key={criterion.id}>
+          <strong className="outcome-criterion-title">{criterion.statement}</strong>
+          <p className="outcome-prereview-note">
+            {check?.suggestion ? (
+              <span className="outcome-prereview-badge" data-suggestion={check.suggestion}>
+                {translateCurrent(PREREVIEW_LABELS[check.suggestion])}
+              </span>
+            ) : null}
+            {check ? check.reason : translateCurrent("No preliminary check was saved for this criterion.")}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <div className="outcome-result-report space-y-3">
+      <p className="outcome-now-eyebrow" data-tone="muted">{translateCurrent("Results summary · not reviewed")}</p>
+      <p className="text-xs text-foreground-secondary">
+        {translateCurrent("There is no review conclusion for these results. Saved reports and checks are listed as recorded.")}
+        {suggestReviewer && ` ${translateCurrent("To get an overall conclusion, choose a reviewer bot in the goal role settings.")}`}
+      </p>
+      {checks.some(({ check }) => check) && (
+        <section aria-label={translateCurrent("Criterion checks · advisory")} className="space-y-2">
+          <p className="font-medium">
+            {translateCurrent("{passed} of {total} criteria are likely to pass", {
+              passed: passed.length,
+              total: checks.length,
+            })}
+          </p>
+          {open.length > 0 && renderChecks(open)}
+          {passed.length > 0 && (
+            <details className="outcome-technical">
+              <summary>
+                {translateCurrent("Likely-pass criteria and reasons")} ·{" "}
+                {translateCurrent("{count} items", { count: passed.length })}
+              </summary>
+              {renderChecks(passed)}
+            </details>
+          )}
+        </section>
+      )}
+      {reports.length > 0 && (
+        <section aria-label={translateCurrent("Execution reports · advisory")} className="space-y-2">
+          <p className="font-medium">{translateCurrent("Execution reports · advisory")}</p>
+          <ul className="outcome-brief-list">
+            {reports.map((report) => {
+              const excerpt = summarizeOutputContent(report.content);
+              return (
+                <li key={report.id}>
+                  <strong className="outcome-criterion-title">{report.title}</strong>
+                  <p>{excerpt.preview}</p>
+                  {excerpt.truncated && (
+                    <details className="outcome-technical">
+                      <summary>{translateCurrent("Read result")}</summary>
+                      <MessageResponse textOnly>{report.content!}</MessageResponse>
+                    </details>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -407,6 +498,20 @@ export function ReviewPanel({
   const canReworkAny = criteria.some((c) => ["FAIL", "UNVERIFIED"].includes(c.latestResult ?? ""));
   const update = (id: string, changes: Partial<ReviewEntry>) =>
     setEntries((prev) => ({ ...prev, [id]: { ...prev[id]!, ...changes } }));
+  const finalReports = revisionOutputs.filter((output) => output.kind === "final_result" && output.content?.trim());
+  // A check saved before the newest output did not see it; once a holistic review exists, older checks are void.
+  const latestOutputAt = Math.max(0, ...revisionOutputs.map((output) => Date.parse(output.createdAt)));
+  const savedChecks: CriterionCheck[] = criteria.map((criterion) => {
+    const latest = reviewStatus
+      ? undefined
+      : [...revisionEvidence].reverse().find((e) =>
+          e.criterionId === criterion.id && e.credibility === "ai_prereview" &&
+          e.capturedBy === "system:outcome-prereview" && Date.parse(e.capturedAt) >= latestOutputAt);
+    return { criterion, check: latest ? parsePrereviewSummary(latest.contentSummary) : null };
+  });
+  const savedResults = finalReports.length > 0 || savedChecks.some(({ check }) => check) ? (
+    <SavedResults reports={finalReports} checks={savedChecks} suggestReviewer={!reviewStatus} />
+  ) : null;
   return (
     <section
       ref={attention.ref}
@@ -434,8 +539,10 @@ export function ReviewPanel({
         {reviewStatus === "stale" && <p role="status">{translateCurrent("The results changed. Suggestions from the previous review can no longer be adopted.")}</p>}
         {reviewStatus === "unreviewed" && <p role="status">{translateCurrent("The reviewer did not finish. You can still review the results yourself.")}</p>}
         {currentReview?.report ? <OutcomeResultReportContent report={currentReview.report} /> :
-          !currentReview && reviewStatus !== "pending" && revision && loadResultSummary ? (
-            <OutcomeResultReport outcomeId={outcome.id} revision={revision} load={loadResultSummary} useCache={useCache} onReady={onReady} hideWhenEmpty={reviewStatus === "stale"} />
+          !currentReview && reviewStatus !== "pending" && revision ? (
+            loadResultSummary ? (
+              <OutcomeResultReport outcomeId={outcome.id} revision={revision} load={loadResultSummary} useCache={useCache} onReady={onReady} hideWhenEmpty={reviewStatus === "stale"} emptyContent={savedResults} />
+            ) : savedResults
           ) : null}
         {outcome.prereview && revision && (() => {
           const isStalePrereview = outcome.prereview.revision !== revision.revision;
