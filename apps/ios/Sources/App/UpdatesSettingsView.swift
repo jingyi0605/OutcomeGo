@@ -246,20 +246,21 @@ struct UpdatesSettingsView: View {
       }
 
       Section("App") {
-        Link(destination: MobileRelease.testFlightURL) {
-          HStack {
-            VStack(alignment: .leading, spacing: 3) {
-              Text("iOS app")
-              Text("Version \(model.clientVersion) · TestFlight").font(.caption).foregroundStyle(
-                .secondary)
-            }
-            Spacer()
-            Image(systemName: "arrow.up.right").font(.subheadline).foregroundStyle(.secondary)
+        Group {
+          if let downloadURL = MobileRelease.downloadURL {
+            Link(destination: downloadURL) {
+              HStack {
+                appVersionLabel
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.subheadline).foregroundStyle(.secondary)
+              }
+            }.foregroundStyle(.primary)
+              .accessibilityLabel("Open TestFlight")
+              .accessibilityHint("Check for an iOS app update")
+          } else {
+            appVersionLabel.accessibilityElement(children: .combine)
           }
-        }.foregroundStyle(.primary).accessibilityIdentifier("ios-app-update").accessibilityLabel(
-          "Open TestFlight"
-        )
-        .accessibilityHint("Check for an iOS app update")
+        }.accessibilityIdentifier("ios-app-update")
 
         if !model.updating && !model.loading {
           Picker("Update channel", selection: Binding(
@@ -326,6 +327,13 @@ struct UpdatesSettingsView: View {
       }
     }
     .refreshable { await model.refresh(store) }
+  }
+
+  private var appVersionLabel: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      Text("iOS app")
+      Text("Version \(model.clientVersion)").font(.caption).foregroundStyle(.secondary)
+    }
   }
 
   @ViewBuilder private var serverActions: some View {
