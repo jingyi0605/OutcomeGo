@@ -100,6 +100,42 @@ async function canContinueRequest(
 }
 
 /**
+ * A turn that carries no request context would open its own record. While another request in this conversation waits
+ * on the owner, that turn may well be the answer to it, so the agent has to say which request it is working on.
+ */
+async function assertRequestChosen(
+  tx: Prisma.TransactionClient,
+  root: { id: string; botId: string; channelId: string | null; requestProgress: unknown },
+  runId: string,
+  requestedId: string | undefined
+) {
+  if (requestedId || root.id !== runId || root.requestProgress) return;
+  const waiting = await tx.run.findMany({
+    where: activeRequestRunWhere(
+      { id: { not: root.id }, botId: root.botId, channelId: root.channelId },
+      { requestProgress: { path: ["state"], equals: "blocked" } },
+      {
+        OR: OWNER_RESOLVABLE_BLOCKS.map((source) => ({
+          requestProgress: { path: ["blockSource"], equals: source as string },
+        })),
+      },
+    ),
+    orderBy: { createdAt: "asc" },
+    take: 10,
+    select: { id: true, requestProgress: true },
+  });
+  if (!waiting.length) return;
+  const choices = waiting
+    .map((run) => `${run.id} (${taskProgress(run.requestProgress)?.summary ?? "no summary"})`)
+    .join("; ");
+  throw new ApiError(
+    409,
+    "request_choice_required",
+    `Requests in this conversation are waiting on the user: ${choices}. One outcome keeps one record. If this turn continues one of them (a reply, approval, supplied credential, follow-up or result), repeat the call with that request_run_id. Only if it is separate new work, repeat the call with request_run_id ${runId}.`
+  );
+}
+
+/**
  * The unfinished request that `sourceRunId` worked on, for a wake that continues that work: a card response, a reply
  * nudge or a redelivery. Without it the continuation opens a second record and the first never moves again.
  * Undefined when there is nothing to continue, so a stopped or finished request never swallows the wake.
@@ -226,6 +262,7 @@ export async function ensureRequestForTask(
   await lock(tx, botId);
   const root = await requestForRun(tx, botId, runId, requestedId);
   if (!root) return null;
+  await assertRequestChosen(tx, root, runId, requestedId);
   const prior = taskProgress(root.requestProgress);
   if (prior?.state === "complete")
     throw new ApiError(
@@ -360,6 +397,7 @@ export async function reportRequestProgress(
         "request_progress_unavailable",
         "Saved automations use their own durable task context"
       );
+    await assertRequestChosen(tx, root, context.runId, input.request_run_id);
     const { request_run_id: _, ...reported } = input;
     const { outcomeId, ...milestone } = reported;
     const scope = `request-progress:${root.id}`;

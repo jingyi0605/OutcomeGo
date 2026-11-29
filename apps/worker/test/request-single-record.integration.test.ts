@@ -138,6 +138,31 @@ test.skipIf(!databaseUrl)("a question, a reply nudge and a form all stay on one 
   expect(tracked.filter((run: any) => run.requestProgress).map((run: any) => run.id)).toEqual([original]);
 }), 60_000);
 
+test.skipIf(!databaseUrl)("a typed reply cannot open a second record without saying whether it is the same request", () => fixture(async (f) => {
+  const original = await f.wake("user.message", "user", "Check the storage usage");
+  await f.claim(original);
+  await f.report(original, blocked);
+  await f.finish(original);
+
+  const reply = await f.wake("user.message", "user", "Use the browser to sign in");
+  await f.claim(reply);
+  const refusal = { code: "request_choice_required", message: expect.stringContaining(original) };
+  await expect(f.report(reply, { key: "resume", state: "working", summary: "Signing in" })).rejects.toMatchObject(refusal);
+  await expect(f.db.$transaction((tx: any) => ensureRequestForTask(tx, f.botId, reply))).rejects.toMatchObject(refusal);
+  await f.report(reply, { request_run_id: original, key: "resume", state: "working", summary: "Signing in" });
+  expect((await f.records()).activity).toEqual([[`request:${original}`, "in_progress"]]);
+  await f.finish(reply);
+
+  // Separate work stays possible, as an explicit choice.
+  await f.claim(original);
+  await f.report(original, { ...blocked, key: "blocked-again" });
+  await f.finish(original);
+  const other = await f.wake("user.message", "user", "Unrelated work");
+  await f.claim(other);
+  await f.report(other, { request_run_id: other, key: "start", state: "working", summary: "Unrelated work" });
+  expect((await f.records()).activity.map(([id]) => id).sort()).toEqual([`request:${original}`, `request:${other}`].sort());
+}), 60_000);
+
 test.skipIf(!databaseUrl)("a card response never gets swallowed by a finished or stopped request", () => fixture(async (f) => {
   const answer = async (sourceRunId: string) => {
     const question = await f.card(sourceRunId, f.widget);
