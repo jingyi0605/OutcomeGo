@@ -241,8 +241,9 @@ function FocusStep({
   const { t } = useI18n();
   // Two lines at most: what to do, then what is in the way. Everything else lives in the details.
   const lines = [
-    { text: row.next || row.completed, tone: undefined },
-    { text: row.problem, tone: "problem" },
+    // Server-written facts are fixed English; translate the whole sentence before it is shortened.
+    { text: t(row.next || row.completed), tone: undefined },
+    { text: t(row.problem), tone: "problem" },
   ].filter((line) => line.text.trim());
   const facts = lines.length > 0 && (
     <div className="outcome-dash-facts">
@@ -563,7 +564,7 @@ export function OutcomeDashboard({
                       <span className="outcome-row-title">{entry.row.title}</span>
                       <span className="outcome-row-meta">
                         <CategoryTag category={entry.row.category} />
-                        {entry.row.next ? ` · ${brief(entry.row.next)}` : ""}
+                        {entry.row.next ? ` · ${brief(t(entry.row.next))}` : ""}
                       </span>
                     </span>
                     <Waiting since={entry.row.since} />

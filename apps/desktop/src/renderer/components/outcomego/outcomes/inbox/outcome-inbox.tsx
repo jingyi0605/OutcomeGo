@@ -175,15 +175,15 @@ export function OutcomeInbox({
                     </span>
                     <span className="block text-xs text-foreground-secondary">
                       <span className="text-foreground">{t("Completed")}: </span>
-                      {item.completed}
+                      {t(item.completed)}
                     </span>
                     <span className="block text-xs text-foreground-secondary">
                       <span className="text-foreground">{t("Current problem")}: </span>
-                      {item.problem || t("No unresolved problem.")}
+                      {t(item.problem || "No unresolved problem.")}
                     </span>
                     <span className="block text-xs text-foreground-secondary">
                       <span className="text-foreground">{t("Next step")}: </span>
-                      {item.next}
+                      {t(item.next)}
                     </span>
                   </span>
                   <ChevronRight
