@@ -2595,3 +2595,21 @@ test("acceptance offers no analysis button, while execution still does", async (
   await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={running} client={{ ...planClient, get: async () => running }} />);
   expect(analyze()).toBeDefined();
 });
+
+test("a goal's deadline stays in More details unless it is close or missed", async () => {
+  const hours = (count: number) => new Date(Date.now() + count * 3_600_000).toISOString();
+  const show = async (dueAt: string, status: "running" | "accepted" = "running") => {
+    if (root) await act(async () => root!.unmount());
+    host?.remove();
+    const goal = { ...outcomeFixture, status, dueAt };
+    await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={goal} client={{ ...client, get: async () => goal, setDue: unexpected }} />);
+    return host.querySelector("[data-goal-due-notice]")?.textContent;
+  };
+  expect(await show(hours(72))).toBeUndefined();
+  expect(host.querySelector("[data-goal-due]")).toBeNull();
+  await click("More details");
+  expect(host.querySelector("[data-goal-due]")?.textContent).toContain("Change due date");
+  expect(await show(hours(2))).toStartWith("Due: ");
+  expect(await show(hours(-2))).toStartWith("Overdue: ");
+  expect(await show(hours(-2), "accepted")).toBeUndefined();
+});

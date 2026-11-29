@@ -48,6 +48,8 @@ export const evidenceCredibilityLabels = {
   agent_report: "Agent report · advisory",
   ai_prereview: "AI prereview · advisory",
 } as const;
+/** A deadline is worth the top of the page only once it is this close, or already missed. */
+const DUE_NOTICE_MS = 24 * 60 * 60 * 1000;
 export function OutcomeDetail({
   outcomeId,
   client,
@@ -461,6 +463,9 @@ export function OutcomeDetail({
   const goalDetailsOpen = !reviewOpen || sections.get("goal-details") === true;
   // Acceptance shows the results and the owner's decision; controls that belong to earlier stages stay away.
   const accepting = reviewOpen || outcome.status === "review_pending";
+  const dueTime = outcome.dueAt ? Date.parse(outcome.dueAt) : Number.NaN;
+  // A to-do is organised around its date and shows it itself. Other goals only mention a close or missed one.
+  const dueNotice = outcome.kind !== "todo" && !terminal && dueTime - Date.now() <= DUE_NOTICE_MS;
   const receiptReview = outcome.workItems.some(
     (item) =>
       item.executorType === "human" &&
@@ -541,6 +546,18 @@ export function OutcomeDetail({
       setPlanBusy(false);
     }
   };
+  const goalDue = typeof client.setDue === "function" ? (
+    <GoalDue
+      title={outcome.title}
+      dueAt={outcome.dueAt}
+      editable={!terminal}
+      onSave={(change) =>
+        changeDates("due", change, (clientRequestId) =>
+          client.setDue!(outcomeId, { dueAt: change.dueAt ?? null, clientRequestId })
+        )
+      }
+    />
+  ) : null;
   return (
     <article aria-label="Outcome details" aria-busy={busy} className={inChat ? "outcome-detail space-y-2.5" : "outcome-detail space-y-5"}>
       <header className="flex items-center justify-between gap-3">
@@ -559,17 +576,11 @@ export function OutcomeDetail({
               {outcome.closeSummary ? ` · ${outcome.closeSummary}` : ""}
             </p>
           ) : null}
-          {!inChat && typeof client.setDue === "function" && (
-            <GoalDue
-              title={outcome.title}
-              dueAt={outcome.dueAt}
-              editable={!terminal}
-              onSave={(change) =>
-                changeDates("due", change, (clientRequestId) =>
-                  client.setDue!(outcomeId, { dueAt: change.dueAt ?? null, clientRequestId })
-                )
-              }
-            />
+          {!inChat && outcome.kind === "todo" && goalDue}
+          {!inChat && dueNotice && (
+            <p className="mt-2 text-[12px] text-foreground-secondary" data-goal-due-notice>
+              {translateCurrent(dueTime < Date.now() ? "Overdue" : "Due")}: {new Date(dueTime).toLocaleString()}
+            </p>
           )}
           {prereviewPending && (
             <p role="status" className="mt-2 text-[12px] text-foreground-secondary">
@@ -1015,6 +1026,7 @@ export function OutcomeDetail({
             aria-label={translateCurrent("Supporting records")}
             className="space-y-5"
           >
+            {outcome.kind !== "todo" && goalDue}
             {revision && (
               <div className="outcome-saved-plan">
                 <span>{translateCurrent("Saved plan")}</span>
