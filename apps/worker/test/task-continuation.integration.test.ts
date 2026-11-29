@@ -141,6 +141,7 @@ test.skipIf(!db)(
             }
           } else if (input.content.includes("START_EXPORT")) {
             await call("Task", {
+              request_run_id: input.runId,
               description: "Export reconciliation",
               prompt:
                 "EXPORT_WORKFLOW: Generate the approved export once. Verify its receipt; do not publish it elsewhere or incur fees.",
@@ -152,12 +153,14 @@ test.skipIf(!db)(
               resume: `sand-subagent-${pending.id}`, prompt: "PARTIAL_RESOLVED: The user supplied the new outside decision. Verify it within the original scope; do not add fees." });
           } else if (input.content.includes("START_PARTIAL")) {
             await call("Task", {
+              request_run_id: input.runId,
               description: "Unfinished request",
               prompt: "PARTIAL_WORKFLOW: Complete the approved request and its outside decision without adding fees.",
               subagent_type: "computerUse",
             });
           } else if (input.content.includes("START_DOCUMENT")) {
             await call("Task", {
+              request_run_id: input.runId,
               description: "Document acceptance",
               prompt:
                 "DOCUMENT_WORKFLOW: Finish the approved request, including its later document question. Do not accept any additional fee.",

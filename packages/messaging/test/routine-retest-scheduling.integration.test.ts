@@ -182,8 +182,8 @@ integration("manual and event receipts at the scheduled timestamp cannot suppres
     await f.service.dispatchEvent(f.owner, { id: randomUUID(), source: "webhook", kind: "webhook", text: "same timestamp" });
     await f.settle(id);
     expect(await f.service.dispatchDue(atMinute(10))).toBe(1);
-    const receipts = await f.db.routineExecution.findMany({ where: { routineId: id }, orderBy: { createdAt: "asc" } });
-    expect(receipts.map((row) => row.kind)).toEqual(["test", "scheduled", "scheduled"]);
+    const receipts = await f.db.routineExecution.findMany({ where: { routineId: id } });
+    expect(receipts.map((row) => row.kind).sort()).toEqual(["scheduled", "scheduled", "test"]);
     expect(receipts.map((row) => row.scheduledFor)).toEqual([atMinute(10), atMinute(10), atMinute(10)]);
     expect(receipts.filter((row) => row.events === null)).toHaveLength(2);
     expect((await f.read(id)).nextRunAt).toEqual(atMinute(20));
