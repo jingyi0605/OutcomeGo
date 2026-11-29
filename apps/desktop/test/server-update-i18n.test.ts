@@ -157,6 +157,11 @@ test("translates every update milestone so the progress panel never falls back t
     const title = serverUpdateProgress(phase).title;
     expect(translate("zh-CN", title)).not.toBe(title);
   }
+  const preparation = serverUpdateProgress(
+    "updating-cli",
+    `Downloading and verifying OutcomeGo ${VERSION} command-line tools`
+  );
+  expect(translate("zh-CN", preparation.title)).toBe("正在准备命令行工具");
 });
 
 test("translates the desktop updater's own status text", () => {

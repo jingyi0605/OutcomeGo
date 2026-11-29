@@ -2847,6 +2847,7 @@ export const sourceTranslations: Record<string, string> = {
   "Restart services": "重启服务",
   "Verify update": "校验更新",
   "Preparing update": "正在准备更新",
+  "Preparing command-line tools": "正在准备命令行工具",
   "Verifying the release": "正在校验发布包",
   "Protecting your data": "正在保护你的数据",
   "Restarting services": "正在重启服务",

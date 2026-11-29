@@ -24,7 +24,8 @@ export function ServerUpdateProgressPanel({
   observedAt: number | null;
 }) {
   const { t } = useI18n();
-  const progress = serverUpdateProgress(phase);
+  const progress = serverUpdateProgress(phase, message);
+  const title = t(progress.title);
   const now = useVisibleNow(1_000, startedAt !== null);
   const elapsed = startedAt === null ? null : Math.max(0, Math.floor((now - startedAt) / 1000));
   return (
@@ -86,12 +87,12 @@ export function ServerUpdateProgressPanel({
             progress.rollingBack ? "text-amber-600" : "text-blue-500"
           )}
         />
-        {reconnecting ? t("Reconnecting to the server…") : t(progress.title)}
+        {reconnecting ? t("Reconnecting to the server…") : title}
       </div>
       {reconnecting || message ? (
         <p className="mt-1 text-[12px] leading-4 text-foreground-secondary">
           {reconnecting
-            ? t("Last seen: {title}", { title: progress.title })
+            ? t("Last seen: {title}", { title })
             : localizeServerUpdateMessage(message)}
         </p>
       ) : null}
