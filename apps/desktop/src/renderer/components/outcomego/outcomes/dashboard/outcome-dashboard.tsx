@@ -19,7 +19,7 @@ import { subscribeOutcomeListRefresh } from "../../../../lib/outcome-events";
 import { useI18n } from "../../../../lib/i18n";
 import { GOAL_OUTCOME_KINDS } from "../../../../lib/outcome-kinds";
 import type { InboxClient } from "../inbox/inbox-api";
-import type { OutcomeExecutionBot } from "../outcome-execution-card";
+import { ExecutionAvatar, type OutcomeExecutionBot } from "../outcome-execution-card";
 import { OutcomeButton } from "../outcome-ui";
 import {
   attentionCategoryLabels,
@@ -48,6 +48,7 @@ interface Loaded {
   moreSteps: boolean;
   /** Null when the area is not wanted or this server has no activity call: the area is then left out. */
   activity: ActivityItem[] | null;
+  outcomeDigests: NonNullable<import("@outcomego/contracts/task-overview").ActivityResponse["outcomeDigests"]>;
   upcoming: NonNullable<import("@outcomego/contracts/task-overview").ActivityResponse["upcoming"]>;
   /** Requests waiting on the owner. Empty when this server has no such call or it failed: the steps still show. */
   requests: NeedsMeItem[];
@@ -240,8 +241,9 @@ function FocusStep({
   const { t } = useI18n();
   // Two lines at most: what to do, then what is in the way. Everything else lives in the details.
   const lines = [
-    { text: row.next || row.completed, tone: undefined },
-    { text: row.problem, tone: "problem" },
+    // Server-written facts are fixed English; translate the whole sentence before it is shortened.
+    { text: t(row.next || row.completed), tone: undefined },
+    { text: t(row.problem), tone: "problem" },
   ].filter((line) => line.text.trim());
   const facts = lines.length > 0 && (
     <div className="outcome-dash-facts">
@@ -351,6 +353,7 @@ export function OutcomeDashboard({
       if (generation.current !== request) return;
       setData({ outcomes: goals.items, steps: steps.items, moreSteps: steps.nextCursor !== null,
         activity: activity?.items ?? null, upcoming: activity?.upcoming ?? [],
+        outcomeDigests: activity?.outcomeDigests ?? {},
         requests: needsMe?.items ?? [], todos: needsMe?.todos ?? [], todoDigest: needsMe?.todoDigest ?? null });
     } catch {
       if (generation.current === request) setError(true);
@@ -389,7 +392,7 @@ export function OutcomeDashboard({
   const queue = focus ? entries.slice(1) : entries;
   const rowLimit = DASHBOARD_ROW_LIMIT - 1;
   const visibleQueue = allQueue ? queue : queue.slice(0, rowLimit);
-  const inProgressItems = mergeInProgressItems(data?.activity, goals, attention);
+  const inProgressItems = mergeInProgressItems(data?.activity, goals, attention, data?.outcomeDigests);
   const completedItems = completedActivityItems(data?.activity);
   const toggleShowAll = () => {
     const next = !showAll;
@@ -457,6 +460,7 @@ export function OutcomeDashboard({
     else if (item.link.type === "channel") channelOpener(item)?.(item.link.id);
     else if (item.link.type === "routine") onOpenRoutine?.(item.link.id, item.botId);
   };
+  const botAvatar = (botId: string) => <ExecutionAvatar bot={bots.find((bot) => bot.id === botId)} />;
   const jumpToInProgress = () => {
     if (inProgressItems.length > 0 && inProgressRef.current?.scrollIntoView) {
       inProgressRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -560,7 +564,7 @@ export function OutcomeDashboard({
                       <span className="outcome-row-title">{entry.row.title}</span>
                       <span className="outcome-row-meta">
                         <CategoryTag category={entry.row.category} />
-                        {entry.row.next ? ` · ${brief(entry.row.next)}` : ""}
+                        {entry.row.next ? ` · ${brief(t(entry.row.next))}` : ""}
                       </span>
                     </span>
                     <Waiting since={entry.row.since} />
@@ -583,6 +587,7 @@ export function OutcomeDashboard({
         emptyLabel="No goals in progress."
         items={inProgressItems}
         botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
+        botAvatar={botAvatar}
         cardMaxItems={cardMaxItems}
         showAll={showAll}
         showAllToggle={data?.activity != null}
@@ -620,6 +625,7 @@ export function OutcomeDashboard({
           description={null}
           items={completedItems}
           botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
+          botAvatar={botAvatar}
           cardMaxItems={cardMaxItems}
           showAll={false}
           showAllToggle={false}

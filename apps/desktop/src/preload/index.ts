@@ -3,6 +3,7 @@ import { parseNotificationTarget } from "../main/notifications";
 import type { DesktopNotificationTarget } from "@outcomego/contracts/notification-content";
 import type { ApplicationMenuAction } from "../main/application-menu";
 import { parseDesktopOutcomeTarget } from "../renderer/lib/outcome-target";
+import type { AssetApplicationCatalog, AssetFileRequest, AssetOpenAction } from "../renderer/lib/open-asset";
 
 const appVersionArgument = process.argv.find((argument) =>
   argument.startsWith("--outcomego-app-version=")
@@ -290,6 +291,9 @@ contextBridge.exposeInMainWorld("outcomego", {
   files: {
     downloadAll: (files: Array<{ fileName: string; url: string }>) =>
       ipcRenderer.invoke("outcomego:files:download-all", downloadRequests(files)),
+    applications: request<[fileName: string], AssetApplicationCatalog>("files:applications"),
+    openWith: (file: AssetFileRequest, action: AssetOpenAction) =>
+      ipcRenderer.invoke("outcomego:files:open-with", downloadRequests([file])[0], action),
     stageDelivery: (request: { stagingId: string; bytes: ArrayBuffer }) =>
       ipcRenderer.invoke("outcomego:files:stage-delivery", deliveryStageRequest(request)),
     readDeliveryStage: (id: string) =>

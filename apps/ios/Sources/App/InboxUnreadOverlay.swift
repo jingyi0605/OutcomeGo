@@ -46,7 +46,7 @@ struct InboxUnreadOverlay: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("\(count) unread \(above ? "above" : "below")")
+    .accessibilityLabel(above ? L10n.text("\(count) unread above") : L10n.text("\(count) unread below"))
     .accessibilityHint("Scroll to the nearest unread conversation")
     .accessibilityIdentifier(above ? "inbox-unread-above" : "inbox-unread-below")
   }

@@ -427,11 +427,11 @@ struct HomeView: View {
                   settings = SettingsSheet(route: .model)
                 }.padding(.top, 4).padding(.bottom, 8)
               }
-              if !store.pins.isEmpty {
+              if !pinnedChannels.isEmpty {
                 Color.clear.frame(height: 1).id("inbox-pinned-start").accessibilityHidden(true)
                 ScrollView(.horizontal) {
                   HStack(alignment: .top, spacing: 20) {
-                    ForEach(store.pins.compactMap { id in visible.first { $0.id == id } }) { channel in
+                    ForEach(pinnedChannels) { channel in
                       ConversationLink(id: channel.id, highlightsSelection: false) {
                         VStack(spacing: 7) {
                           ChannelAvatar(channel: channel, size: 80, showsInboxActivity: true)
@@ -447,7 +447,8 @@ struct HomeView: View {
                         }
                     }
                   }.padding(.vertical, 15)
-                }.scrollIndicators(.hidden)
+                }.defaultScrollAnchor(.center, for: .alignment)
+                  .scrollIndicators(.hidden)
                   .onScrollVisibilityChange(threshold: 0.001) { pinnedStripVisible = $0 }
               }
               ForEach(sections, id: \.self) { section in
@@ -456,7 +457,7 @@ struct HomeView: View {
                   collapsed: section["collapsed"].bool, isSidebar: isSidebar)
               }
               sectionView(
-                id: "", name: "Unassigned",
+                id: "", name: L10n.text("Unassigned"),
                 collapsed: !sections.isEmpty && store.sidebar["unassignedCollapsed"].bool,
                 showsHeading: !sections.isEmpty, isSidebar: isSidebar)
               if visible.isEmpty && store.bots.isEmpty && store.state.bootstrap != nil {
@@ -501,8 +502,7 @@ struct HomeView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
             .padding(.trailing, !isSidebar && sizeClass == .compact && barRegions.hasHinge && barRegions.sideEdge != nil && barRegions.sideEdge != .trailing
               ? SideChrome.rightColumnWidth : 0)
-            .fadingTopBar(canvas: isSidebar ? SidebarFooterFade.canvas : NativePalette.background,
-              showsFade: portraitLayout || !barRegions.hasHinge) {
+            .fadingTopBar(showsFade: false) {
               if splitAvailable && (portraitLayout || !barRegions.hasHinge) { inboxHeader(isSidebar: isSidebar) }
             }
             .mask {
@@ -625,7 +625,7 @@ struct HomeView: View {
     }
   }
   private var sidebarToggle: some View {
-    InboxChromeButton(title: listHidden ? "Show sidebar" : "Hide sidebar", symbol: "sidebar.left") {
+    InboxChromeButton(title: listHidden ? L10n.text("Show sidebar") : L10n.text("Hide sidebar"), symbol: "sidebar.left") {
       withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { listHidden.toggle() }
     }.accessibilityIdentifier("sidebar-toggle")
   }
@@ -807,7 +807,7 @@ struct HomeView: View {
           Task { await toggleSection(id) }
         } label: {
           HStack(spacing: 7) {
-            Text(collapsed ? "\(name) \(sorted.count)" : name).font(.system(size: 14))
+            Text(collapsed ? L10n.text("\(name) \(sorted.count)") : name).font(.system(size: 14))
             Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(
               .system(size: 11, weight: .medium)
             ).foregroundStyle(NativePalette.faint)
@@ -886,7 +886,7 @@ struct HomeView: View {
     Button("Mark unread", systemImage: "bubble.left") {
       Task { await markUnread(channel.id) }
     }
-    Button(store.pins.contains(channel.id) ? "Unpin" : "Pin", systemImage: "pin") {
+    Button(store.pins.contains(channel.id) ? L10n.text("Unpin") : L10n.text("Pin"), systemImage: "pin") {
       Task { await store.togglePin(channel.id) }
     }.accessibilityIdentifier("conversation-context-pin")
     Menu("Move to", systemImage: "folder") {
@@ -1565,7 +1565,7 @@ struct CreateConversationView: View {
         }.padding(.horizontal, 16)
       }
       if !group || namingGroup {
-        Button(saving ? "Creating…" : "Create") { Task { await save() } }
+        Button(saving ? L10n.text("Creating…") : L10n.text("Create")) { Task { await save() } }
           .buttonStyle(PrimaryActionStyle()).disabled(
             saving || store.syncingState || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
               || (group && (selected.isEmpty || selected.count > 6 || name.count > 80))
@@ -1814,7 +1814,7 @@ private struct ConversationSwipeRow<Content: View>: View {
   @State private var tension = InboxSwipeTensionFeedback()
   @State private var width: CGFloat = 320
   private var motion: Animation? { reduceMotion ? nil : .interactiveSpring(response: 0.34, dampingFraction: 0.86) }
-  private var unreadTitle: String { unread ? "Mark read" : "Mark unread" }
+  private var unreadTitle: String { unread ? L10n.text("Mark read") : L10n.text("Mark unread") }
   var body: some View {
     ZStack {
       HStack {
@@ -1824,7 +1824,7 @@ private struct ConversationSwipeRow<Content: View>: View {
         }
         Spacer(minLength: 0)
         if offset < 0 {
-          actionButton(pinned ? "Unpin" : "Pin", pinned ? "pin.slash" : "pin",
+          actionButton(pinned ? L10n.text("Unpin") : L10n.text("Pin"), pinned ? "pin.slash" : "pin",
             .orange, leading: false, action: pin)
         }
       }.padding(.horizontal, 8)

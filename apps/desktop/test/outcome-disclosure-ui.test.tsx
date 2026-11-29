@@ -2528,3 +2528,88 @@ test("OutcomeChatCardView waits until initial data is ready before expanding and
     api.outcomes.resultSummary = originalResultSummary;
   }
 });
+
+test("acceptance hides the planning panel, also after the review is collapsed; execution keeps it", async () => {
+  const planClient = { ...client, plan: unexpected, resultSummary: async () => null };
+  await mount(<OutcomeDetail outcomeId={outcomeFixture.id} initialOutcome={outcomeFixture} client={planClient} />);
+  const planPanel = () => host.querySelector('section[aria-label="Plan"]');
+  expect(host.textContent).toContain("Acceptance summary");
+  expect(planPanel()).toBeNull();
+  await click("Hide review");
+  expect(planPanel()).toBeNull();
+  await act(async () => root!.unmount());
+  host.remove();
+  const running = { ...outcomeFixture, status: "running" as const };
+  await mount(<OutcomeDetail outcomeId={running.id} initialOutcome={running} client={{ ...planClient, get: async () => running }} />);
+  expect(planPanel()).not.toBeNull();
+});
+
+test("without a review conclusion the acceptance summary lists the saved reports and criterion checks", async () => {
+  const criterion = outcomeFixture.currentRevisionView!.criteria[0]!;
+  const check = {
+    ...outcomeFixture.evidence[0]!,
+    sourceType: "prereview" as const,
+    credibility: "ai_prereview" as const,
+    capturedBy: "system:outcome-prereview",
+  };
+  const checked = {
+    ...outcomeFixture,
+    currentRevisionView: {
+      ...outcomeFixture.currentRevisionView!,
+      criteria: [criterion, { ...criterion, id: "criterion-2", ordinal: 2, statement: "Compare restore time" }],
+    },
+    evidence: [
+      ...outcomeFixture.evidence,
+      { ...check, id: "check-1", contentSummary: "likely_pass: Costs are listed per plan." },
+      { ...check, id: "check-old", criterionId: "criterion-2", contentSummary: "likely_pass: Saved before the report.",
+        capturedAt: "2026-11-16T00:00:00.000Z" },
+    ],
+  };
+  await mount(
+    <OutcomeDetail
+      outcomeId={checked.id}
+      initialOutcome={checked}
+      client={{ ...client, get: async () => checked, resultSummary: async () => null }}
+    />
+  );
+  const review = host.querySelector('[data-outcome-section="review"]')!;
+  const summary = review.querySelector(".outcome-result-report")!;
+  expect(summary.textContent).toContain("Results summary · not reviewed");
+  expect(summary.textContent).toContain("1 of 2 criteria are likely to pass");
+  expect(summary.textContent).toContain("Compare restore timeNo preliminary check was saved for this criterion.");
+  expect(summary.textContent).toContain("Costs are listed per plan.");
+  expect(summary.textContent).toContain("Plan A restores faster");
+  expect(summary.textContent).not.toContain("Saved before the report.");
+  expect(review.textContent).not.toContain("No written results are available to summarize.");
+});
+
+test("acceptance offers no analysis button, while execution still does", async () => {
+  const goal = { ...outcomeFixture, inspectionEnabled: true };
+  const planClient = { ...client, get: async () => goal, plan: unexpected, resultSummary: async () => null };
+  const analyze = () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Analyze now");
+  await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={goal} client={planClient} />);
+  expect(analyze()).toBeUndefined();
+  await act(async () => root!.unmount());
+  host.remove();
+  const running = { ...goal, status: "running" as const };
+  await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={running} client={{ ...planClient, get: async () => running }} />);
+  expect(analyze()).toBeDefined();
+});
+
+test("a goal's deadline stays in More details unless it is close or missed", async () => {
+  const hours = (count: number) => new Date(Date.now() + count * 3_600_000).toISOString();
+  const show = async (dueAt: string, status: "running" | "accepted" = "running") => {
+    if (root) await act(async () => root!.unmount());
+    host?.remove();
+    const goal = { ...outcomeFixture, status, dueAt };
+    await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={goal} client={{ ...client, get: async () => goal, setDue: unexpected }} />);
+    return host.querySelector("[data-goal-due-notice]")?.textContent;
+  };
+  expect(await show(hours(72))).toBeUndefined();
+  expect(host.querySelector("[data-goal-due]")).toBeNull();
+  await click("More details");
+  expect(host.querySelector("[data-goal-due]")?.textContent).toContain("Change due date");
+  expect(await show(hours(2))).toStartWith("Due: ");
+  expect(await show(hours(-2))).toStartWith("Overdue: ");
+  expect(await show(hours(-2), "accepted")).toBeUndefined();
+});

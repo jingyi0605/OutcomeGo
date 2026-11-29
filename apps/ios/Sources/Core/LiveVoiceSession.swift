@@ -131,13 +131,13 @@ public final class LiveVoiceSession: NSObject, ObservableObject {
         let id = ticket["id"].string
         let path = ticket["path"].string
         let protocols = ticket["protocols"].array.map(\.string)
-        guard !id.isEmpty, !path.isEmpty, protocols.count == 2 else { throw APIError("The server returned an invalid voice ticket.") }
+        guard !id.isEmpty, !path.isEmpty, protocols.count == 2 else { throw APIError(L10n.text("The server returned an invalid voice ticket.")) }
         self.snapshot.sessionID = id
         let base = api.baseURL
         var components = URLComponents(url: base, resolvingAgainstBaseURL: false)!
         components.scheme = base.scheme == "https" ? "wss" : "ws"
         components.percentEncodedPath = components.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path
-        guard let url = components.url else { throw APIError("The voice socket URL is invalid.") }
+        guard let url = components.url else { throw APIError(L10n.text("The voice socket URL is invalid.")) }
         self.connect(url: url, protocols: protocols)
         try self.audio.start(
           onInput: { [weak self] opus in
@@ -260,7 +260,7 @@ public final class LiveVoiceSession: NSObject, ObservableObject {
       snapshot.state = .speaking
       snapshot.speakerBotID = (object["speakerBotId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     case "ended": snapshot = reduceLiveVoice(snapshot, command: .ended)
-    case "error": snapshot = reduceLiveVoice(snapshot, command: .failed(object["message"] as? String ?? "Voice session failed"))
+    case "error": snapshot = reduceLiveVoice(snapshot, command: .failed(object["message"] as? String ?? L10n.text("Voice session failed")))
     default: break
     }
   }
@@ -286,8 +286,13 @@ public final class LiveVoiceSession: NSObject, ObservableObject {
   }
 
   private func sendInputOpus(_ opus: Data) {
-    guard socket != nil, serverReady, !microphoneMuted else { return }
-    socket?.send(.data(encodeFrame(kind: 1, generation: 0, sequence: inputSequence, timestamp: UInt32(Date().timeIntervalSince1970 * 1000), payload: opus))) { _ in }
+    guard let socket, serverReady, !microphoneMuted else { return }
+    let milliseconds = Int64(Date().timeIntervalSince1970 * 1_000)
+    let frame = encodeFrame(
+      kind: 1, generation: 0, sequence: inputSequence,
+      timestamp: UInt32(truncatingIfNeeded: milliseconds), payload: opus
+    )
+    socket.send(.data(frame)) { _ in }
     inputSequence &+= 1
   }
 

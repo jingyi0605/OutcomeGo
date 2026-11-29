@@ -27,7 +27,7 @@ object AndroidUpdateManifestVerifier {
         "3059301306072a8648ce3d020106082a8648ce3d030107034200040bfa9b6a881b16bf2ac52482ef6a246588adfbabc17bb474d8f384a345bbbdeb39f51ae61ad3bd09592242e185e7c8b8d1e7c22e3df1631bcbfa2ca237ff25ca"
     private val json = Json { ignoreUnknownKeys = false }
     private val sha256Pattern = Regex("^[0-9a-fA-F]{64}$")
-    private val versionPattern = Regex("^\\d+\\.\\d+\\.\\d+(?:-[A-Za-z]+\\.\\d+)?$")
+    internal val versionPattern = Regex("^\\d+\\.\\d+\\.\\d+(?:-[A-Za-z]+\\.\\d+)?$")
 
     fun parseAndVerify(raw: String, expectedApplicationId: String): AndroidUpdateManifest {
         val manifest = json.decodeFromString<AndroidUpdateManifest>(raw)

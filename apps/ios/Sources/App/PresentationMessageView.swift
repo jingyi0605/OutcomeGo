@@ -333,7 +333,7 @@ private struct PlaceDetails: View {
     VStack(alignment: .leading, spacing: 3) {
       Text(place.name).font(.subheadline.weight(.semibold)).foregroundStyle(NativePalette.text).lineLimit(2)
       PlaceMeta(place: place)
-      if let open = place.isOpen { Text(open ? "Open" : "Closed").font(.caption.weight(.medium)).foregroundStyle(open ? Color.green : Color.red) }
+      if let open = place.isOpen { Text(open ? L10n.text("Open") : L10n.text("Closed")).font(.caption.weight(.medium)).foregroundStyle(open ? Color.green : Color.red) }
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }
@@ -755,7 +755,7 @@ private struct PlaceInlineDetail: View {
     if place.isOpen != nil || place.rating != nil {
       HStack(alignment: .top, spacing: 0) {
         if let open = place.isOpen {
-          statColumn("Hours") { Text(open ? "Open" : "Closed").foregroundStyle(open ? Color.green : Color.red) }
+          statColumn("Hours") { Text(open ? L10n.text("Open") : L10n.text("Closed")).foregroundStyle(open ? Color.green : Color.red) }
         }
         if let rating = place.rating {
           statColumn(ratingHeader) {
@@ -1070,7 +1070,7 @@ private struct PlaceMapPreview: View {
   private var itineraryContent: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text("\(places.count) \(places.count == 1 ? "PLACE" : "PLACES")").font(.caption.weight(.semibold)).tracking(0.4).foregroundStyle(.secondary)
-      Text(block.title ?? "Your places").font(.title3.weight(.semibold)).padding(.top, 6)
+      Text(block.title ?? L10n.text("Your places")).font(.title3.weight(.semibold)).padding(.top, 6)
       if let route = block.route {
         // Chips wrap to a column at large text sizes instead of clipping.
         ViewThatFits(in: .horizontal) {
@@ -1113,7 +1113,7 @@ private struct PlaceMapPreview: View {
       }
       VStack(alignment: .leading, spacing: 8) {
         if block.route != nil {
-          Text(index == 0 ? "Start here" : index == places.count - 1 ? "Destination" : "Stop \(index + 1)").font(.caption).foregroundStyle(.secondary).frame(height: 24)
+          Text(index == 0 ? L10n.text("Start here") : index == places.count - 1 ? L10n.text("Destination") : L10n.text("Stop \(index + 1)")).font(.caption).foregroundStyle(.secondary).frame(height: 24)
         }
         Button { show(place) } label: {
           HStack(spacing: 12) { PlaceThumbnail(source: place.imageUrl, name: place.name, icon: place.icon); PlaceDetails(place: place) }
@@ -1156,7 +1156,7 @@ private struct PresentationMediaView: View {
             if let description = item.description { Text(description).font(.subheadline).foregroundStyle(NativePalette.text.opacity(0.82)).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }
             if let source = presentationURL(item.sourceUrl) {
               Link(destination: source) {
-                Label(item.sourceLabel ?? "Source", systemImage: "arrow.up.right").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Label(item.sourceLabel ?? L10n.text("Source"), systemImage: "arrow.up.right").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                   .lineLimit(1).truncationMode(.tail)
                   .padding(.horizontal, 9).padding(.vertical, 4).liquidGlass(Capsule(), interactive: true)
               }.padding(.top, 3)

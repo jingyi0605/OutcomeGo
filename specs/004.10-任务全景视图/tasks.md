@@ -469,6 +469,7 @@
     - 服务端集成测试。
   - 对应需求：`requirements.md` 需求 C7.1 至 C7.5、C8.1 至 C8.5
   - 对应设计：`design.md` §5.5、§5.11
+  - 补充（2026-11-29，需求 C7.6、设计 §5.5 第 8 条）：目标详情的截止日按需显示。验证：桌面端 `outcome-disclosure-ui.test.tsx` 覆盖远期、临近、逾期和已验收四种情况。
 
 - [ ] 2.7 人工任务日期
   - 状态：IN_REVIEW
@@ -868,6 +869,28 @@
     - 单元测试（各状态推导）；集成测试（自愈到转 `blocked`）。
   - 对应需求：`requirements.md` 需求 A6.1 至 A6.4
   - 对应设计：`design.md` §3.5、§8.11
+
+- [ ] 4.8 活动卡片精简展示
+  - 状态：IN_REVIEW
+  - 当前进展（2026-11-29）：服务端、桌面端和单元测试已完成，用组件静态渲染截图核对过宽窄两种布局。
+  - 未验证：新表未在真实数据库上执行过结构同步和读写；未用真实模型检查生成质量；未在运行中的桌面应用里走查。
+  - 这一步到底做什么：缩短"进行中"和"最近完成"卡片的文字，提高单屏信息密度。
+  - 做完你能看到什么：一行标题、最多三行内容的紧凑卡片，多个 bot 并排。
+  - 先依赖什么：4.3
+  - 开始前先看：
+    - `requirements.md` 需求 A13
+    - `design.md` §3.12
+  - 主要改哪里：
+    - `packages/contracts/src/task-overview.ts`
+    - `apps/server/src/services/activity-digest-service.ts`
+    - `apps/desktop/src/renderer/components/outcomego/outcomes/dashboard/`
+  - 这一步先不做什么：不改移动端，不改"需要我"区。
+  - 怎么算完成：
+    1. 需求 A13 的验收标准逐条通过。
+  - 怎么验证：
+    - `apps/server/test/activity-digest-service.test.ts`、`apps/desktop/test/activity-section.test.tsx`、`apps/desktop/test/activity-state.test.ts`；人工走查。
+  - 对应需求：`requirements.md` 需求 A13.1 至 A13.7
+  - 对应设计：`design.md` §3.12
 
 ### 阶段检查
 
@@ -1368,6 +1391,16 @@
   - 对应设计：`design.md` §3.11、§2.6、§2.7
 
 ---
+
+- [ ] 7.10 同一件事只保留一条请求记录
+  - 状态：IN_REVIEW
+  - 这一步到底做什么：卡片回应与运行时续跑归到原请求，回应后立即离开"需要我"，新建记录前要求 agent 对受阻请求作出选择。
+  - 先依赖什么：4.1
+  - 主要改哪里：`packages/messaging/src/request-progress.ts`、`apps/server/src/services/rich-message-service.ts` 及其他发出续跑唤醒的服务、`apps/worker/src/worker.ts`。
+  - 怎么算完成：问题卡片、催发回复、表单到完成的整条链路只有一条记录；已完成或已停止的请求不吞掉回应。
+  - 怎么验证：`apps/worker/test/request-single-record.integration.test.ts`，以及实机走一遍需要登录凭据的任务。
+  - 对应需求：`requirements.md` 需求 A14.1 至 A14.5
+  - 对应设计：`design.md` §3.13
 
 ## 阶段 8：ICS 订阅与外部日历叠加
 

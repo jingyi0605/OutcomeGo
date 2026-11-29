@@ -514,7 +514,7 @@ struct KeyArt: View {
       HStack(spacing: 12) {
         ProviderMark(kind: .key, size: 40, style: .icon)
           .symbolEffect(.bounce, value: typed)
-        Text(typed ? "sk-••••••••••••" : "Your API key")
+        Text(typed ? "sk-••••••••••••" : L10n.text("Your API key"))
           .font(.system(size: 16, weight: .medium, design: typed ? .monospaced : .default))
           .foregroundStyle(typed ? .primary : .secondary)
           .contentTransition(.interpolate)
@@ -537,7 +537,7 @@ struct KeyArt: View {
           VStack(alignment: .leading, spacing: 2) {
             Text(APIKeyProviders.option(provider)?.title ?? provider)
               .font(.system(size: 17, weight: .semibold)).foregroundStyle(.primary)
-            Text(APIKeyProviders.option(provider)?.tagline ?? "Billed per use")
+            Text(APIKeyProviders.option(provider)?.tagline ?? L10n.text("Billed per use"))
               .font(.system(size: 12, weight: .medium))
               .foregroundStyle(.secondary)
           }
@@ -716,7 +716,7 @@ struct BotPreviewArt: View {
             }
           }
           .shadow(color: .black.opacity(0.12), radius: 12, y: 8)
-        Text(name.isEmpty ? "Your bot" : name).font(.system(size: 17, weight: .semibold))
+        Text(name.isEmpty ? L10n.text("Your bot") : name).font(.system(size: 17, weight: .semibold))
           .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
           .frame(maxWidth: 110)
           .contentTransition(.interpolate)

@@ -3,6 +3,7 @@ import SwiftUI
 struct PluginListView: View {
   @Environment(AppStore.self) private var store
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.locale) private var locale
   @State private var settings: JSON = .null
   @State private var verticalBar = false
   @State private var query = ""
@@ -17,6 +18,18 @@ struct PluginListView: View {
   ]
   @State private var failure: String?
   @State private var loading = true
+  private var localization: PluginLocalization { .init(locale: locale) }
+
+  private func pluginText(_ plugin: JSON, field: String) -> String {
+    let source = plugin[field].string
+    return localization.text(source.isEmpty ? plugin["catalog"][field].string : source, pluginKey: key(plugin))
+  }
+
+  private func categoryLabel(_ name: String) -> String {
+    let canonical = categories.first { normalizedCategory($0) == normalizedCategory(name) } ?? name
+    return localization.text(canonical)
+  }
+
   private func key(_ plugin: JSON) -> String {
     plugin["pluginKey"].string.isEmpty ? plugin["key"].string : plugin["pluginKey"].string
   }
@@ -57,11 +70,11 @@ struct PluginListView: View {
       .floatingBar(edge: .top) { searchBar }
       .overlay {
         if loading && settings == .null {
-          LoadingOrb(label: "Loading plugins…")
+          LoadingOrb(label: localization.text("Loading plugins") + "…")
             .accessibilityIdentifier("plugins-loading")
         }
       }
-      .navigationTitle("Plugins").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
       .navigationBarBackButtonHidden()
       .navigationDestination(item: $selected) { plugin in
         PluginDetailView(plugin: plugin, installed: installed(plugin) != nil, onChange: load)
@@ -104,13 +117,13 @@ struct PluginListView: View {
           }.accessibilityIdentifier("installed-plugins")
         }
         }
-  private var title: String { installedOnly ? "Installed" : "Plugins" }
+  private var title: String { localization.text(installedOnly ? "Installed" : "Plugins") }
   private func back() {
     if installedOnly { installedOnly = false } else { dismiss() }
   }
   private var catalogHeading: some View {
     HStack(spacing: 14) {
-      ChromeButton(title: "Back", symbol: "chevron.left", action: back)
+      ChromeButton(title: L10n.text("Back"), symbol: "chevron.left", action: back)
         .accessibilityIdentifier("marketplace-back")
       Text(title)
         .font(.system(size: 17, weight: .medium)).fixedSize()
@@ -128,7 +141,7 @@ struct PluginListView: View {
           let group = groups[index]
           if !group.plugins.isEmpty {
             HStack {
-              Text(group.name).font(.system(size: 13)).foregroundStyle(NativePalette.faint)
+              Text(categoryLabel(group.name)).font(.system(size: 13)).foregroundStyle(NativePalette.faint)
               Spacer()
               if !installedOnly, query.isEmpty, category == "All" {
                 Button("View all") { category = group.name }
@@ -141,10 +154,9 @@ struct PluginListView: View {
           }
         }
         if !loading, failure == nil, groups.allSatisfy({ $0.plugins.isEmpty }) {
-          Text(
-            !query.isEmpty || category != "All"
-              ? "No plugins match this filter."
-              : installedOnly ? "No plugins installed yet." : "No plugins available.")
+          Text(!query.isEmpty || category != "All"
+            ? L10n.text("No plugins match this filter.")
+            : installedOnly ? localization.text("No plugins installed yet.") : L10n.text("No plugins available."))
             .foregroundStyle(NativePalette.muted).padding(.vertical, 24)
         }
         if !loading {
@@ -156,7 +168,7 @@ struct PluginListView: View {
   private func pluginButton(_ plugin: JSON) -> some View {
     Button { selected = installed(plugin) ?? plugin } label: { pluginRow(plugin) }
       .buttonStyle(.plain).accessibilityElement(children: .combine)
-      .accessibilityLabel(plugin["name"].string + ", " + plugin["description"].string)
+      .accessibilityLabel("\(pluginText(plugin, field: "name")), \(pluginText(plugin, field: "description")), \(localization.text(actionLabel(plugin)))")
   }
   private var searchBar: some View {
     HStack(spacing: 8) {
@@ -172,18 +184,20 @@ struct PluginListView: View {
       }.padding(.horizontal, 12).frame(height: 40).nativeGlass()
       Menu {
         Picker("Filter plugins", selection: $category.hapticSelection("plugin.category")) {
-          ForEach(availableCategories, id: \.self) { Text($0).tag($0) }
+          ForEach(availableCategories, id: \.self) { Text(categoryLabel($0)).tag($0) }
         }
       } label: {
         Image(systemName: "line.3.horizontal.decrease").font(.system(size: 18))
           .frame(width: 42, height: 42).nativeGlass()
-      }.accessibilityLabel("Filter plugins: " + category).accessibilityIdentifier("plugin-category")
+      }.accessibilityLabel(Text("Filter plugins: \(categoryLabel(category))")).accessibilityIdentifier("plugin-category")
     }.padding(.horizontal, 18).padding(.top, 2).padding(.bottom, 8)
   }
   func filtered(_ values: [JSON], usingCategory: Bool = false) -> [JSON] {
     values.filter { plugin in
       let textMatches = query.isEmpty || ["name", "description", "publisher", "category"].contains {
         plugin[$0].string.localizedCaseInsensitiveContains(query)
+          || pluginText(plugin, field: $0).localizedCaseInsensitiveContains(query)
+          || ($0 == "category" && categoryLabel(plugin[$0].string).localizedCaseInsensitiveContains(query))
       }
       guard textMatches, usingCategory else { return textMatches }
       return matches(plugin, category: category)
@@ -213,12 +227,12 @@ struct PluginListView: View {
     HStack(spacing: 16) {
       PluginCatalogMark(plugin: plugin, fallback: nil, size: 40)
       VStack(alignment: .leading, spacing: 3) {
-        Text(plugin["name"].string).font(.system(size: 17)).foregroundStyle(NativePalette.text)
-        Text(plugin["description"].string).font(.system(size: 14))
+        Text(pluginText(plugin, field: "name")).font(.system(size: 17)).foregroundStyle(NativePalette.text)
+        Text(pluginText(plugin, field: "description")).font(.system(size: 14))
           .foregroundStyle(NativePalette.muted).lineLimit(2)
       }.frame(maxWidth: .infinity, alignment: .leading)
       let label = actionLabel(plugin)
-      Text(label).font(.system(size: 14, weight: label == "Authorize" ? .medium : .regular))
+      Text(localization.text(label)).font(.system(size: 14, weight: label == "Authorize" ? .medium : .regular))
         .foregroundStyle(label == "Authorize" ? Color.white : NativePalette.text)
         .padding(.horizontal, 13).frame(height: 32)
         .background(label == "Authorize" ? NativePalette.link : NativePalette.selection, in: Capsule())
@@ -318,6 +332,7 @@ struct PluginCatalogMark: View {
 struct PluginDetailView: View {
   @Environment(AppStore.self) private var store
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.locale) private var locale
   @State var plugin: JSON
   let installed: Bool
   let onChange: () async -> Void
@@ -335,11 +350,14 @@ struct PluginDetailView: View {
   private var key: String {
     plugin["pluginKey"].string.isEmpty ? plugin["key"].string : plugin["pluginKey"].string
   }
+  private var localization: PluginLocalization { .init(locale: locale) }
+  private func pluginText(_ value: String) -> String { localization.text(value, pluginKey: key) }
+
   var body: some View {
     NativeForm {
       if !isInstalled { FormStatus(operation: operation) }
       Section {
-        Text(plugin["description"].string)
+        Text(pluginText(plugin["description"].string))
         LabeledContent("Publisher", value: plugin["publisher"].string)
         LabeledContent("Version", value: plugin["version"].string)
       }
@@ -347,15 +365,15 @@ struct PluginDetailView: View {
       if !isInstalled, !catalog["installationSteps"].array.isEmpty {
         Section("Installation steps") {
           ForEach(Array(catalog["installationSteps"].array.enumerated()), id: \.offset) { index, step in
-            Text("\(index + 1). " + step.string)
+            Text("\(index + 1). " + pluginText(step.string))
           }
         }
       }
       if !isInstalled, !catalog["setup"]["title"].string.isEmpty {
         Section("Provider setup") {
-          Text(catalog["setup"]["description"].string)
+          Text(pluginText(catalog["setup"]["description"].string))
           ForEach(Array(catalog["setup"]["steps"].array.enumerated()), id: \.offset) { index, step in
-            Text("\(index + 1). " + step.string)
+            Text("\(index + 1). " + pluginText(step.string))
           }
           if let url = URL(string: catalog["setup"]["documentationUrl"].string) { Link("Provider setup guide", destination: url) }
         }
@@ -363,7 +381,7 @@ struct PluginDetailView: View {
       if isInstalled {
         ForEach(plugin["connections"].array.map { $0["id"].string }, id: \.self) { id in
           let connection = connectionBinding(id)
-          Section(connection.wrappedValue["alias"].string.isEmpty ? connection.wrappedValue["name"].string : connection.wrappedValue["alias"].string) {
+          Section(connection.wrappedValue["alias"].string.isEmpty ? pluginText(connection.wrappedValue["name"].string) : connection.wrappedValue["alias"].string) {
             NavigationLink("Connection settings") {
               PluginConnectionView(connection: connection.wrappedValue, onChange: {
                 if let latest = try? await latestInstallation() { plugin = latest }
@@ -391,14 +409,14 @@ struct PluginDetailView: View {
             ForEach(plugin["setupFields"].array, id: \.self) { field in
               let id = field["key"].string.isEmpty ? field["id"].string : field["key"].string
               PluginFieldInput(
-                field: field,
+                field: localization.field(field, pluginKey: key),
                 value: Binding(get: { setup[id] ?? field["default"] }, set: { setup[id] = $0 }))
             }
           }
         }
         Button("Install plugin") { Task { await install() } }.disabled(operation.busy)
       }
-    }.scrollDismissesKeyboard(.interactively).navigationTitle(plugin["name"].string)
+    }.scrollDismissesKeyboard(.interactively).navigationTitle(pluginText(plugin["name"].string))
       .navigationBarTitleDisplayMode(.inline)
       .task(id: botQuery) {
         guard isInstalled else { return }
@@ -433,7 +451,7 @@ struct PluginDetailView: View {
           body: .object(["pluginKey": .string(key), "values": .object(setup)]))
       } catch { responseError = error }
       guard let latest = try await latestInstallation() else {
-        throw responseError ?? APIError("Installation could not be confirmed. Try again.")
+        throw responseError ?? APIError(L10n.text("Installation could not be confirmed. Try again."))
       }
       let needsSetup = !plugin["setupFields"].array.isEmpty || plugin["setup"]["kind"].string == "oauth_client"
         || plugin["setup"]["fields"].array.contains { $0["required"].bool }
@@ -457,7 +475,7 @@ struct PluginDetailView: View {
       } catch { responseError = error }
       // An acknowledged deletion and a lost response both reconcile against the server.
       guard try await latestInstallation() == nil else {
-        throw responseError ?? APIError("The plugin is still installed. Try again.")
+        throw responseError ?? APIError(L10n.text("The plugin is still installed. Try again."))
       }
     }) {
       dismiss()
@@ -479,13 +497,13 @@ struct PluginDetailView: View {
       guard let actual = access["bots"].array.first(where: { $0["id"] == bot["id"] }),
         accessFailure == nil
       else {
-        throw responseError ?? APIError("Refresh bot access to confirm this change.")
+        throw responseError ?? APIError(L10n.text("Refresh bot access to confirm this change."))
       }
       let actualValue =
         account.map { actual["grantedConnectionIds"].array.contains(.string($0)) }
         ?? actual["skillsEnabled"].bool
       if actualValue != enabled {
-        throw responseError ?? APIError("Access was not updated. Try again.")
+        throw responseError ?? APIError(L10n.text("Access was not updated. Try again."))
       }
     }
   }
@@ -540,7 +558,7 @@ struct PluginFieldInput: View {
   }
   var body: some View {
     if field["secret"].bool {
-      SecureField(field["label"].string, text: text)
+      SecureField(field["label"].string, text: text, prompt: prompt)
     } else if field["type"].string == "boolean" {
       Toggle(field["label"].string, isOn: Binding(get: { value.bool }, set: { value = .bool($0) }))
     } else if !field["enum"].array.isEmpty {
@@ -552,7 +570,7 @@ struct PluginFieldInput: View {
       }
     } else {
       LabeledContent(field["label"].string) {
-        TextField(field["label"].string, text: text).multilineTextAlignment(.trailing)
+        TextField(field["label"].string, text: text, prompt: prompt).multilineTextAlignment(.trailing)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled().keyboardType(
             field["format"].string == "mcp-url" ? .URL :
@@ -560,5 +578,9 @@ struct PluginFieldInput: View {
           )
       }
     }
+  }
+  private var prompt: Text? {
+    let placeholder = field["placeholder"].string
+    return placeholder.isEmpty ? nil : Text(verbatim: placeholder)
   }
 }

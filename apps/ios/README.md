@@ -11,14 +11,20 @@ signing team are configured in `release.json`.
 
 ## Build and run
 
-Use macOS with Xcode 27.3 beta or later and Swift 6; the deployment target is iOS 18. Open
-`OutcomeGoNative.xcodeproj`, select the `OutcomeGoNative` scheme and an iOS simulator,
-and Run. Connect to your OutcomeGo server using its reachable HTTP or HTTPS address.
-The native target has no Expo, React Native or CocoaPods runtime dependency. Its only
-packages are `ThinkingOrbsKit` and `VoiceGlowKit` from
-[Libraries.dev](https://github.com/Jakubantalik/Libraries.dev) (MIT), pinned to one
-revision in `scripts/generate-project.py`. VoiceGlowKit compiles a Metal shader, so
-install Xcode's Metal toolchain once: `xcodebuild -downloadComponent MetalToolchain`.
+常规调试和发布使用 Xcode 27.2 与 Swift 6，最低系统版本为 iOS 18。若命令行默认指向
+Command Line Tools，可在当前终端执行 `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`。
+在 Xcode 的组件设置中安装 iOS 模拟器运行时，打开 `OutcomeGoNative.xcodeproj`，选择
+`OutcomeGoNative` scheme 和模拟器后运行。连接测试服务器时，使用设备可访问的 HTTP 或 HTTPS 地址。
+
+真机调试需要已配对、启用开发者模式并已登记到 Apple 开发团队的 iPhone。Debug 使用自动签名，
+默认团队来自 `release.json`。使用另一开发团队时，可在命令行传入 `OUTCOMEGO_DEBUG_TEAM=<TEAM_ID>`。
+开发团队需能为 `dev.outcomego.mobile.swift` 及其 `.notifications`、`.share` 扩展创建开发描述文件，
+主应用需要 Push Notifications 和 Communication Notifications 能力。
+
+原生目标不依赖 Expo、React Native 或 CocoaPods。`ThinkingOrbsKit` 与 `VoiceGlowKit` 来自
+[Libraries.dev](https://github.com/Jakubantalik/Libraries.dev)（MIT），依赖版本固定在
+`scripts/generate-project.py` 中。`VoiceGlowKit` 需要 Metal 工具链，可执行
+`xcodebuild -downloadComponent MetalToolchain` 安装。
 
 From the repository root:
 
@@ -41,11 +47,9 @@ Ordinary messages, chat navigation, composer and state are native Swift views.
 
 ## Siri AI preview and app skills
 
-Build with Xcode 27.3 beta or later. Existing Shortcuts (including a saved Bot
-assigned to Back Tap) still use the same intent identifiers and support iOS 18+.
-The new custom Siri tools become available on iOS 27.3; the Messages domain
-schemas are available on iOS 27. `ToolIntent` conformances are availability-scoped
-extensions so introducing Siri tools does not remove older saved actions.
+常规构建保留既有快捷指令和 iOS 27 的 Messages domain schema。自定义 Siri 工具与 App Skills
+默认关闭。使用包含 `ToolIntent` 的 Xcode 27.3 SDK 构建预览版时，在 `xcodebuild` 命令中加入
+`OUTCOMEGO_SIRI_PREVIEW_FLAGS=OUTCOMEGO_SIRI_AI_PREVIEW EXCLUDED_SOURCE_FILE_NAMES=`。
 
 `Resources/Skills.skillsbundle` contains three Apple app skills: delegate a task,
 review a conversation, and run an existing routine once. Xcode compiles them to
@@ -70,7 +74,7 @@ Simulator can verify actions and indexing, but cannot validate Siri's live
 reasoning or app-skill selection. See Apple's [preview requirements](https://developer.apple.com/documentation/appintents/siri-ai-developer-preview)
 and [app skills guide](https://developer.apple.com/documentation/appintents/orchestrating-complex-actions-with-app-skills).
 
-After building, verify compiler output with:
+构建 Siri 预览版后，使用下列命令检查编译产物。
 
 ```sh
 python3 apps/ios/scripts/check-siri-skills.py <path-to-OutcomeGoNative.app>
@@ -173,20 +177,14 @@ repository `output/`; they are not bundled with the app.
 
 ## Release
 
-Increment `release.json`'s build number before each TestFlight upload, keep its
-version in sync with this workspace's `package.json`, then regenerate the project.
-The v0.0.15 release candidate selects build 65 after the parent's read-only App Store
-Connect check of builds and build uploads on November 7, 2026 at 23:19 UTC.
-The separate public-group verification at 23:20:54 UTC confirmed 0.0.14 (64) is valid,
-unexpired, approved and in external beta testing in the public TestFlight group;
-the update feed targets that build. Build 65 is not advertised. Recheck before
-uploading: source metadata does not reserve a build number or establish TestFlight
-availability. Release archives and exports are built locally
-with Xcode on macOS. Follow [Releasing OutcomeGo](../../.github/RELEASING.md) for
-release preparation and publication boundaries; tag pushes do not build releases.
-`ci-testflight.sh` is for an ephemeral CI runner, not a developer's personal keychain.
-Besides the app and notification profiles, it needs `IOS_SHARE_PROFILE_BASE64`.
-Uploading an archive does not establish Apple processing or tester availability.
+每次上传前在 App Store Connect 确认当前版本的构建记录，填写可用的递增构建号到
+`release.json`，并执行 `python3 apps/ios/scripts/generate-project.py`。市场版本需与
+`package.json` 的数字版本一致。
+
+本机使用 Xcode Organizer 的 **Distribute App → App Store Connect** 上传构建。若开发团队支持自动签名，
+可由 Xcode 管理描述文件及分发签名。Apple 处理构建后，可直接在 App Store Connect 选中该构建并提交审核。
+GitHub 发布工作流也支持上传，需设置 `RELEASE_IOS=true` 并使用发布标签，具体凭据见
+[发布指南](../../.github/RELEASING.md#ios)。`ci-testflight.sh` 仅供临时 CI runner 使用。
 
 ### In-app update notice
 

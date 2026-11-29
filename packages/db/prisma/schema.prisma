@@ -2110,6 +2110,17 @@ model OutcomeBrief {
   @@map("outcomego_outcome_brief")
 }
 
+/// Short card wording of one activity item. Presentation only; a changed source replaces the row.
+model ActivityDigest {
+  itemId String @id
+  sourceHash String
+  title String
+  brief String
+  updatedAt DateTime @updatedAt
+
+  @@map("outcomego_activity_digest")
+}
+
 enum OutcomeThreadRole {
   planner
   reviewer

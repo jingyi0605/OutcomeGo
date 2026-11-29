@@ -418,10 +418,18 @@ const singleClick = (handler: () => void) => (event: MouseEvent) => {
   if (event.detail <= 1) handler();
 };
 
-export function SetupLink({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+export function SetupLink({
+  children,
+  disabled,
+  onClick,
+}: {
+  children: ReactNode;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
   const { t } = useI18n();
   return (
-    <button className="setup-link" onClick={singleClick(onClick)} type="button">
+    <button className="setup-link" disabled={disabled} onClick={singleClick(onClick)} type="button">
       {typeof children === "string" ? t(children) : children}
     </button>
   );

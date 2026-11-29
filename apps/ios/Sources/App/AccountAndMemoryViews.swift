@@ -13,7 +13,7 @@ struct AccountConnectionView: View {
           .textSelection(.enabled).accessibilityIdentifier("account-server")
         LabeledContent("Connection", value: store.online ? "Connected" : "Offline")
           .accessibilityElement(children: .ignore).accessibilityLabel("Connection")
-          .accessibilityValue(store.online ? "Connected" : "Offline").accessibilityIdentifier(
+          .accessibilityValue(store.online ? L10n.text("Connected") : L10n.text("Offline")).accessibilityIdentifier(
             "account-connection-status")
       }
       Section {
@@ -83,7 +83,7 @@ struct RobotIdentityPicker: View {
               ).contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityLabel(shape.rawValue)
             .accessibilityIdentifier("profile-robot-" + shape.rawValue)
-            .accessibilityValue(icon == shape.rawValue ? "Selected" : "")
+            .accessibilityValue(icon == shape.rawValue ? L10n.text("Selected") : "")
             .accessibilityAddTraits(icon == shape.rawValue ? .isSelected : [])
         }
       }

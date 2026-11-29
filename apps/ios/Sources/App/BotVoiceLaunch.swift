@@ -41,7 +41,7 @@ final class BotVoiceLaunch {
   func canOpen(_ channel: String) throws -> Bool {
     guard let memo, memo.phase != .idle else { return true }
     guard channelID == channel, composerKey == channel else {
-      throw APIError("Send or discard your current voice note before opening another Bot.")
+      throw APIError(L10n.text("Send or discard your current voice note before opening another Bot."))
     }
     return false
   }

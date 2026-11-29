@@ -208,7 +208,7 @@ struct OutcomeDetailView: View {
         }
       }
     }
-    .navigationTitle(detail?.title ?? String(localized: "Outcome"))
+    .navigationTitle(detail?.title ?? L10n.text("Outcome"))
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await load() }
     .task(id: store.api?.resourceGeneration) { detail = nil; await load() }

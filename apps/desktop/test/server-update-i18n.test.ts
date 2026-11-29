@@ -36,6 +36,10 @@ const serverMessages: ReadonlyArray<readonly [string, string]> = [
     "已接受更新；关闭此窗口后更新仍会继续",
   ],
   ["Checking the latest OutcomeGo release", "正在检查最新的 OutcomeGo 版本"],
+  [
+    `Downloading and verifying OutcomeGo ${VERSION} command-line tools`,
+    `正在下载并校验 OutcomeGo ${VERSION} 命令行工具`,
+  ],
   [`Downloading and verifying OutcomeGo ${VERSION}`, `正在下载并校验 OutcomeGo ${VERSION}`],
   [`Pulling OutcomeGo ${VERSION} container images`, `正在拉取 OutcomeGo ${VERSION} 容器镜像`],
   [
@@ -157,6 +161,11 @@ test("translates every update milestone so the progress panel never falls back t
     const title = serverUpdateProgress(phase).title;
     expect(translate("zh-CN", title)).not.toBe(title);
   }
+  const preparation = serverUpdateProgress(
+    "updating-cli",
+    `Downloading and verifying OutcomeGo ${VERSION} command-line tools`
+  );
+  expect(translate("zh-CN", preparation.title)).toBe("正在准备命令行工具");
 });
 
 test("translates the desktop updater's own status text", () => {

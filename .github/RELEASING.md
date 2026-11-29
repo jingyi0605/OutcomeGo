@@ -47,7 +47,7 @@ non-pre-release releases.
 | `desktop` | Linux AppImage and Windows installer, with `latest*.yml` |
 | `macos` | Signed and notarized DMG and ZIP (needs `RELEASE_MACOS=true`) |
 | `android` | Signed `OutcomeGo-<version>-android.apk` (needs `RELEASE_ANDROID=true`) |
-| `ios` | TestFlight upload, no file on the release (needs `RELEASE_IOS=true`) |
+| `ios` | 上传构建至 App Store Connect（需设置 `RELEASE_IOS=true`） |
 | `publish` | GitHub Release with `SHA256SUMS` and `DESKTOP_SHA256SUMS` |
 
 ## First-release checklist
@@ -100,18 +100,20 @@ before releases signed by it can be installed.
 
 ## iOS
 
-`apps/ios/release.json` still carries the upstream bundle identifier and team. The `ios` job
-refuses to run until `bundleIdentifier` and `teamIdentifier` are this fork's, so a build cannot
-be uploaded under upstream's app. Before enabling it:
-
-1. Register the bundle identifier and its `.notifications` and `.share` variants, and the App
-   Store Connect app record.
-2. Create an Apple Distribution certificate and three App Store provisioning profiles.
-3. Update `release.json`, run `python3 apps/ios/scripts/generate-project.py`, set
-   `OUTCOMEGO_APNS_TOPIC` in `deploy/compose.yaml` to the new bundle identifier, and create the
-   APNs key.
-
-The workflow stamps `buildNumber` with the run number, so it never collides with an earlier upload.
+1. 在 `apps/ios/release.json` 所配置的 Apple 团队下确认 `dev.outcomego.mobile` 的 App Store Connect
+   应用记录，并登记主应用以及 `.notifications`、`.share` 两个扩展的显式 App ID。主应用需启用
+   Push Notifications 和 Communication Notifications，共享扩展的描述文件须支持访问主应用的 Keychain。
+2. 准备包含私钥的 Apple Distribution `.p12` 和密码、与该证书匹配且未过期的三个 App Store Connect
+   描述文件，以及有上传权限的 App Store Connect 团队 API 密钥（Key ID、Issuer ID、`.p8` 原文）。
+   将这些材料填入上表中的 GitHub Actions Secrets。
+3. 在 App Store Connect 核对已上传的构建号，将可用的递增数字填入 `release.json`，再执行
+   `python3 apps/ios/scripts/generate-project.py`。工作流直接使用提交中的构建号。若 Apple 已接受某次上传，
+   后续候选构建须使用新构建号。
+4. 启用 `RELEASE_IOS=true` 后在发布标签上运行。默认使用 GitHub 托管的 `xcode-27` runner 和
+   `Xcode_27.2.app`。可通过 `IOS_RUNNER` 和 `IOS_XCODE` 选择其他兼容环境。普通分支的手动运行不会上传 Apple。
+5. Apple 处理完成后，在 App Store Connect 的分发页面打开目标 iOS 版本，选择构建并保存。填写商店资料、
+   隐私信息及审核联系信息，提供能访问测试服务器的审核账号和登录说明。选择发布方式后，依次点击
+   **Add for Review** 和 **Submit for Review**。如需验证推送，为测试服务器配置相同 bundle ID 的生产 APNs 凭据。
 
 ## Desktop notes
 

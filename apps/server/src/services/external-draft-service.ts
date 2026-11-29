@@ -12,7 +12,7 @@ import {
   type ExternalDraftVerification,
 } from "@outcomego/contracts";
 import { type Prisma, type PrismaClient } from "@outcomego/db";
-import { type AgentMessaging, type ToolContext, PRIORITY, lockAgentLifecycle } from "@outcomego/messaging";
+import { type AgentMessaging, type ToolContext, PRIORITY, continueRequest, lockAgentLifecycle } from "@outcomego/messaging";
 import { loadConnectionNamespaces } from "./plugin/namespaces";
 import type { PluginService } from "./plugin-service";
 import { definitionFromManifest } from "./plugin/values";
@@ -534,6 +534,9 @@ export class ExternalDraftService {
         ? await this.messaging.enqueueWake(tx, {
             botId: message.senderBotId!,
             channelId: message.channelId,
+            taskContextRunId: await continueRequest(tx, {
+              botId: message.senderBotId!, channelId: message.channelId, sourceRunId: message.sourceRunId, ownerReplyId: messageId,
+            }),
             origin: "user",
             type: "draft.response",
             content:

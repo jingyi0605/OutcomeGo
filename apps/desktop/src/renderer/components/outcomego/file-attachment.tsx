@@ -26,8 +26,11 @@ import {
   sanitizePreviewDocument,
 } from "./document-preview/progressive-dom";
 import { parseDocumentPreview } from "./document-preview/worker-client";
+import { OpenAttachmentButton } from "./open-attachment-button";
 
 const AttachmentStage = lazy(() => import("./attachment-stage").then((module) => ({ default: module.AttachmentStage })));
+const previewHeaderButton =
+  "grid size-8 shrink-0 place-items-center rounded-full text-foreground-secondary hover:bg-black/[0.05] dark:hover:bg-white/[0.07]";
 
 export const downloadAttachments = async (attachments: readonly AssetRef[]) => {
   const files = attachments.map((attachment) => ({
@@ -493,9 +496,10 @@ export function FileAttachmentCard({ attachment }: { attachment: AssetRef }) {
             <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">
               {attachment.fileName}
             </span>
+            <OpenAttachmentButton attachment={attachment} />
             <a
               aria-label={t("Download file")}
-              className="grid size-8 place-items-center rounded-full text-foreground-secondary hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+              className={previewHeaderButton}
               download={attachment.fileName}
               href={api.assetUrl(attachment, true)}
               onClick={(event) => {
@@ -512,7 +516,7 @@ export function FileAttachmentCard({ attachment }: { attachment: AssetRef }) {
                 aria-label={
                   kind === "video" ? t("Open video full screen") : t("Open preview full screen")
                 }
-                className="grid size-8 place-items-center rounded-full text-foreground-secondary hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+                className={previewHeaderButton}
                 onClick={() => document.documentElement.requestFullscreen?.()}
                 type="button"
               >
@@ -521,7 +525,7 @@ export function FileAttachmentCard({ attachment }: { attachment: AssetRef }) {
             )}
             <button
               aria-label={t("Close preview")}
-              className="grid size-8 place-items-center rounded-full text-foreground-secondary hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+              className={previewHeaderButton}
               onClick={() => setOpen(false)}
               type="button"
             >
@@ -573,6 +577,7 @@ export function FileAttachmentPreview({
           >
             <PreviewImage attachment={attachment} />
           </button>
+          <OpenAttachmentButton attachment={attachment} overlay />
         </DialogContent>
       </Dialog>
     );
@@ -580,30 +585,33 @@ export function FileAttachmentPreview({
   const kind = attachmentPreviewKind(attachment);
   return (
     <Suspense fallback={null}>
-    <AttachmentStage
-      dark={kind === "video"}
-      onOpenChange={onOpenChange}
-      open={open}
-      title={attachment.fileName}
-      actions={
-        <button
-          aria-label={t("Download file")}
-          className="desktop-elevated-control"
-          onClick={() =>
-            void downloadAttachments([attachment]).catch((error) =>
-              toast.error(clientErrorMessage(error, t("Couldn’t download file")))
-            )
-          }
-          type="button"
-        >
-          <Download className="size-4" strokeWidth={1.8} />
-        </button>
-      }
-    >
-      <div className="attachment-stage-document bot-scrollbar">
-        <LoadedDocumentPreview attachment={attachment} kind={kind} open={open} />
-      </div>
-    </AttachmentStage>
+      <AttachmentStage
+        dark={kind === "video"}
+        onOpenChange={onOpenChange}
+        open={open}
+        title={attachment.fileName}
+        actions={
+          <>
+            <OpenAttachmentButton attachment={attachment} />
+            <button
+              aria-label={t("Download file")}
+              className="desktop-elevated-control"
+              onClick={() =>
+                void downloadAttachments([attachment]).catch((error) =>
+                  toast.error(clientErrorMessage(error, t("Couldn’t download file")))
+                )
+              }
+              type="button"
+            >
+              <Download className="size-4" strokeWidth={1.8} />
+            </button>
+          </>
+        }
+      >
+        <div className="attachment-stage-document bot-scrollbar">
+          <LoadedDocumentPreview attachment={attachment} kind={kind} open={open} />
+        </div>
+      </AttachmentStage>
     </Suspense>
   );
 }

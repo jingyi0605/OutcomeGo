@@ -38,7 +38,7 @@ struct ModelDropdown: View {
     .disabled(disabled)
     .accessibilityElement(children: .combine)
     .accessibilityLabel("Model, \(current?.name ?? selected)")
-    .accessibilityHint(long ? "Search \(models.count) models" : "Choose from \(models.count) models")
+    .accessibilityHint(long ? L10n.text("Search \(models.count) models") : L10n.text("Choose from \(models.count) models"))
     .accessibilityIdentifier(accessibilityID)
   }
 

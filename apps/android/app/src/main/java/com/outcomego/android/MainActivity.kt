@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val updateState by viewModel.androidUpdateState.collectAsStateWithLifecycle()
+            val updateChannel by viewModel.androidUpdateChannel.collectAsStateWithLifecycle()
             OutcomeGoTheme(state.features.settings.appearance, state.features.settings.accent) {
                 LaunchSplash(restoring = state.restoringSession) {
                     OutcomeGoApp(
@@ -124,7 +125,7 @@ class MainActivity : ComponentActivity() {
                         onCheckForAndroidUpdate = viewModel::checkForAndroidUpdate,
                         onDownloadAndroidUpdate = viewModel::downloadAndroidUpdate,
                         onInstallAndroidUpdate = viewModel::installAndroidUpdate,
-                        androidUpdateChannel = viewModel.androidUpdateChannel,
+                        androidUpdateChannel = updateChannel,
                         onSetAndroidUpdateChannel = viewModel::setAndroidUpdateChannel,
                     )
                 }

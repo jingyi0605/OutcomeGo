@@ -12,7 +12,7 @@ for (const resume of [undefined, "restore-missing-worker"]) {
     const tx: any = {
       $executeRaw: async () => 1,
       bot: { create: async () => ({}), findUnique: async () => ({ status: "active" }) }, channel: { create: async () => ({}), findFirst: async () => ({ id: "parent-room" }) },
-      run: { findUnique: async () => ({ id: "parent-run", botId: "parent", channelId: "parent-room", origin: "user", status: "running", inboxEvents: [] }), update: async () => ({}) },
+      run: { findUnique: async () => ({ id: "parent-run", botId: "parent", channelId: "parent-room", origin: "user", status: "running", inboxEvents: [] }), findMany: async () => [], update: async () => ({}) },
       subagent: { create: async ({ data }: any) => { child = data; throw stop; } },
     };
     const db: any = {

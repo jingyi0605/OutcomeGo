@@ -45,7 +45,7 @@ iOS 更新设置页中显示"Update channel"选择器（Stable / Beta），触�
 
 ### REQ-07：Android 通道支持
 
-`AndroidUpdateManager` 维护通道偏好（持久化至 SharedPreferences）。beta 通道使用独立的 manifest URL（`android-update-beta.json`）。Android 设置页中显示通道切换行。
+`AndroidUpdateManager` 将通道偏好持久化至 SharedPreferences。开发版按 GitHub 发布列表顺序查找带有签名 `android-update.json` 的版本，涵盖预发布及正式版。稳定版排除预发布记录及带预发布后缀的版本。Android 设置页显示通道切换行，所选通道无可用发布时显示对应状态。
 
 ## 验收标准
 
@@ -57,3 +57,4 @@ iOS 更新设置页中显示"Update channel"选择器（Stable / Beta），触�
 | AC-04 | 桌面更新设置页展示通道切换控件，当前通道与服务端一致 |
 | AC-05 | iOS 更新设置页展示 Picker，切换后服务端通道同步变更 |
 | AC-06 | Android 设置页展示通道切换行，选择后 SharedPreferences 记录新通道 |
+| AC-07 | Android 开发版能识别只附带 `android-update.json` 的 Beta，稳定版会跳过该发布，即使 GitHub 未将它标记为预发布 |

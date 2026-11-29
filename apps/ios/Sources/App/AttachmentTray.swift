@@ -1198,7 +1198,7 @@ extension PHPickerResult {
         loading = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
           // The provider deletes its copy when this returns.
           guard let url else {
-            continuation.resume(throwing: error ?? APIError("This video could not be loaded."))
+            continuation.resume(throwing: error ?? APIError(L10n.text("This video could not be loaded.")))
             return
           }
           let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1212,7 +1212,7 @@ extension PHPickerResult {
       } else {
         loading = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
           if let data { continuation.resume(returning: .data(data, type)) }
-          else { continuation.resume(throwing: error ?? APIError("This photo could not be loaded.")) }
+          else { continuation.resume(throwing: error ?? APIError(L10n.text("This photo could not be loaded."))) }
         }
       }
     }

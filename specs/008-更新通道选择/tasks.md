@@ -105,7 +105,7 @@
 **文件**：`apps/android/app/src/main/kotlin/com/outcomego/platform/AndroidUpdateManager.kt`，`SettingsScreens.kt`，`OutcomeGoApp.kt`，`MainActivity.kt`，`AppViewModel.kt`
 
 变更摘要：
-- beta 常量 URL、`channel` 属性、`setChannel()`
+- `AndroidUpdateFeed` 按通道查找统一的签名发布清单，`channel` 属性和 `setChannel()` 持久化通道选择。
 - `SettingsScreen` 新增通道参数与 `UpdateChannelRow` composable
 
-验收：AC-06
+验收：AC-06、AC-07。`AndroidUpdateManifestTest` 覆盖 Beta 清单发现、稳定版过滤、跨页查找与发布标签校验。

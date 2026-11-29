@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "OutcomeGo 会在你拍照并将照片附加到消息时使用相机。";
+"NSPhotoLibraryAddUsageDescription" = "在照片查看器中选择保存时，OutcomeGo 会将照片存入你的照片图库。";
+"NSLocalNetworkUsageDescription" = "OutcomeGo 会连接到你在本地网络中选择的自托管服务器。";
+"NSLocationWhenInUseUsageDescription" = "启用共享位置后，OutcomeGo 可以随消息发送这部 iPhone 的位置。";
+"NSMicrophoneUsageDescription" = "选择麦克风时，OutcomeGo 会录制语音消息并发送到你的服务器进行转写。";

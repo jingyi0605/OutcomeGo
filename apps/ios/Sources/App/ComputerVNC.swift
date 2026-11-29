@@ -124,7 +124,7 @@ import WebKit
     }
   }
   func input(_ body: [String: JSON]) async throws {
-    guard connected, controlling else { throw APIError("Take control before using the computer.") }
+    guard connected, controlling else { throw APIError(L10n.text("Take control before using the computer.")) }
     let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(JSON.object(body)))
     try await script("return await window.computer.input(input);", arguments: ["input": object])
   }

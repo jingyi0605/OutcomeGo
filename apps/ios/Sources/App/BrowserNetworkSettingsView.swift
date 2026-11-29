@@ -47,13 +47,13 @@ struct BrowserNetworkSettingsView: View {
               HStack(spacing: 4) {
                 Circle().fill(view.working(id) ? Color.green : Color.secondary).frame(width: 5, height: 5)
                   .accessibilityHidden(true)
-                Text(activeID == id && live ? "In use" : view.working(id) ? "Working" : "Not working")
+                Text(activeID == id && live ? L10n.text("In use") : view.working(id) ? L10n.text("Working") : L10n.text("Not working"))
                   .font(.caption.weight(activeID == id && live ? .medium : .regular))
               }.foregroundStyle(activeID == id && live ? .primary : .secondary)
                 .padding(.horizontal, activeID == id && live ? 7 : 0)
                 .padding(.vertical, activeID == id && live ? 3 : 0)
                 .background(.primary.opacity(activeID == id && live ? 0.055 : 0), in: Capsule())
-                .accessibilityLabel(activeID == id && live ? "Working, In use" : view.working(id) ? "Working" : "Not working")
+                .accessibilityLabel(activeID == id && live ? L10n.text("Working, In use") : view.working(id) ? L10n.text("Working") : L10n.text("Not working"))
                 .accessibilityIdentifier("network-working-\(id)")
             }.moveDisabled(operation.busy)
               .contextMenu {
@@ -99,7 +99,7 @@ struct BrowserNetworkSettingsView: View {
             }.frame(maxWidth: .infinity, minHeight: 26).contentShape(Rectangle())
           }.buttonStyle(.plain).disabled(!live || testing)
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-            .accessibilityLabel(testing ? "Testing connection" : "Test active connection")
+            .accessibilityLabel(testing ? L10n.text("Testing connection") : L10n.text("Test active connection"))
             .accessibilityIdentifier("network-quality-test")
           if live, let quality, quality.epoch == view.runtime.routeEpoch {
             HStack {

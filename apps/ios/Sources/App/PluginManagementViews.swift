@@ -85,7 +85,7 @@ struct PluginSourceEditor: View {
           Button("Remove source", role: .destructive) { deleting = true }
         }
       }
-    }.navigationTitle(source == .null ? "New source" : "Source").navigationBarTitleDisplayMode(
+    }.navigationTitle(source == .null ? L10n.text("New source") : L10n.text("Source")).navigationBarTitleDisplayMode(
       .inline
     )
     .disabled(operation.busy).toolbar {
@@ -94,7 +94,7 @@ struct PluginSourceEditor: View {
           if await operation.run({
             guard let address = URL(string: url), ["http", "https"].contains(address.scheme),
               address.host != nil
-            else { throw APIError("Enter a valid HTTP or HTTPS source address.") }
+            else { throw APIError(L10n.text("Enter a valid HTTP or HTTPS source address.")) }
             _ = try await store.request(
               path, method: source == .null ? "POST" : "PUT",
               body: .object(["url": .string(url), "name": .string(name)]))
@@ -148,7 +148,7 @@ struct PrivateSkillEditor: View {
         }
       }
       if skill != .null { Button("Delete skill", role: .destructive) { deleting = true } }
-    }.navigationTitle(skill == .null ? "New skill" : "Edit skill").navigationBarTitleDisplayMode(
+    }.navigationTitle(skill == .null ? L10n.text("New skill") : L10n.text("Edit skill")).navigationBarTitleDisplayMode(
       .inline
     )
     .disabled(operation.busy).toolbar {
@@ -192,7 +192,7 @@ struct PrivateSkillEditor: View {
 
 struct JSONTextEditor: View {
   @Binding var text: String
-  let label: String
+  let label: LocalizedStringKey
   var body: some View {
     VStack(alignment: .leading) {
       Text(label).font(.caption).foregroundStyle(NativePalette.muted)
@@ -250,10 +250,10 @@ struct PluginImportView: View {
             let url = try result.get()
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let api = store.api else { throw APIError("Sign in to import a package.") }
+            guard let api = store.api else { throw APIError(L10n.text("Sign in to import a package.")) }
             let bytes = try Data(contentsOf: url)
             guard bytes.count <= 20 * 1024 * 1024 else {
-              throw APIError("Choose a ZIP archive no larger than 20 MB.")
+              throw APIError(L10n.text("Choose a ZIP archive no larger than 20 MB."))
             }
             let (data, _) = try await api.raw(
               "/api/v0/plugin-drafts/archive", method: "POST", data: bytes,
@@ -324,7 +324,7 @@ struct PluginDraftEditor: View {
 @MainActor private func exportPlugin(path: String, store: AppStore) async throws -> URL {
   let result = try await store.request(path + "/export")
   guard let bytes = Data(base64Encoded: result["base64"].string) else {
-    throw APIError("The server did not return a valid package archive.")
+    throw APIError(L10n.text("The server did not return a valid package archive."))
   }
   let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -336,6 +336,7 @@ struct PluginDraftEditor: View {
 
 struct InstalledPackageView: View {
   @Environment(AppStore.self) private var store
+  @Environment(\.locale) private var locale
   let key: String
   var onChange: () async -> Void = {}
   @State private var data: JSON = .null
@@ -362,8 +363,8 @@ struct InstalledPackageView: View {
               }
             })
         ) {
-          ForEach(["optional", "default", "required", "disabled"], id: \.self) {
-            Text($0.capitalized).tag($0)
+          ForEach(["optional", "default", "required", "disabled"], id: \.self) { mode in
+            Text(PluginLocalization(locale: locale).text(mode.capitalized)).tag(mode)
           }
         }
         LabeledContent("Skill sync", value: data["skillSyncStatus"].string)
@@ -453,7 +454,7 @@ struct CustomMCPView: View {
         DisclosureGroup("Advanced") {
           JSONTextEditor(
             text: transport == "http" ? $headers : $env,
-            label: transport == "http" ? "Headers" : "Environment")
+            label: transport == "http" ? LocalizedStringKey("Headers") : LocalizedStringKey("Environment"))
         }
       }
       Section { FormStatus(operation: operation) }
@@ -473,7 +474,7 @@ struct CustomMCPView: View {
                   if case .string = $0 { return true }
                   return false
                 })
-              else { throw APIError("Each argument must be text.") }
+              else { throw APIError(L10n.text("Each argument must be text.")) }
               body["command"] = .string(command)
               body["args"] = arguments
               body["cwd"] = .string(cwd)

@@ -286,7 +286,7 @@ struct BotActivityRow: View {
       .padding(.bottom, visible ? 12 : 0)
       .clipped()
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(text ?? (bot.name + (mode == .idle ? " needs input" : " is working")))
+      .accessibilityLabel(text ?? (mode == .idle ? L10n.text("\(bot.name) needs input") : L10n.text("\(bot.name) is working")))
       .accessibilityIdentifier("bot-activity").accessibilityHidden(!visible)
   }
 }

@@ -299,7 +299,7 @@ struct OutcomeHumanActionView: View {
         } else { Text("No human action card is available.") }
       }
     }
-    .navigationTitle(detail?.title ?? String(localized: "Human action"))
+    .navigationTitle(detail?.title ?? L10n.text("Human action"))
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await load() }
     .task { await load() }

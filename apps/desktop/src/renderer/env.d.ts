@@ -200,6 +200,11 @@ interface Window {
       downloadAll: (
         files: Array<{ fileName: string; url: string }>
       ) => Promise<{ canceled: boolean; saved: number; directory: string | null }>;
+      applications?: (fileName: string) => Promise<import("./lib/open-asset").AssetApplicationCatalog>;
+      openWith?: (
+        file: import("./lib/open-asset").AssetFileRequest,
+        action: import("./lib/open-asset").AssetOpenAction
+      ) => Promise<boolean>;
       stageDelivery: (request: { stagingId: string; bytes: ArrayBuffer }) => Promise<void>;
       readDeliveryStage: (stagingId: string) => Promise<Uint8Array>;
       discardDeliveryStages: (stagingIds: string[]) => Promise<void>;

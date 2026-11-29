@@ -4,6 +4,7 @@ struct PluginConnectionView: View {
   @Environment(AppStore.self) private var store
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
+  @Environment(\.locale) private var locale
   @State var connection: JSON
   @State private var configuration: JSON = .null
   @State private var values: [String: JSON] = [:]
@@ -27,13 +28,16 @@ struct PluginConnectionView: View {
   @State private var setupExpanded = false
   var onChange: () async -> Void = {}
   var path: String { "/api/v0/plugin-connections/\(API.segment(connection["id"].string))" }
+  private var pluginKey: String { connection["pluginKey"].string }
+  private var localization: PluginLocalization { .init(locale: locale) }
+  private func pluginText(_ source: String) -> String { localization.text(source, pluginKey: pluginKey) }
   private var providerSteps: [String] {
     MobilePluginAuthorization.providerSetupSteps(
       pluginKey: connection["pluginKey"].string,
       callbackMode: callbackMode == "auto"
         ? (configuration["callbackUrl"].string.hasPrefix("https://") ? "server" : "manual")
         : callbackMode,
-      steps: configuration["setup"]["steps"].array.map(\.string))
+      steps: configuration["setup"]["steps"].array.map { pluginText($0.string) })
   }
   var body: some View {
     NativeForm {
@@ -42,7 +46,7 @@ struct PluginConnectionView: View {
         if !loaded, !operation.busy { Button("Retry") { Task { await load() } } }
       }
       if loaded {
-        Section(connection["alias"].string.isEmpty ? "Account" : connection["alias"].string) {
+        Section(connection["alias"].string.isEmpty ? L10n.text("Account") : connection["alias"].string) {
           PluginConnectionActions(
             connection: $connection, beforeSignIn: { await save(feedback: false) }
           )
@@ -51,11 +55,11 @@ struct PluginConnectionView: View {
         if !configuration["setup"]["title"].string.isEmpty {
           Section {
             DisclosureGroup("Provider setup guide") {
-              Text(configuration["setup"]["title"].string).font(.headline)
+              Text(pluginText(configuration["setup"]["title"].string)).font(.headline)
               Text(
                 MobilePluginAuthorization.providerSetupDescription(
                   pluginKey: connection["pluginKey"].string,
-                  description: configuration["setup"]["description"].string))
+                  description: pluginText(configuration["setup"]["description"].string)))
               ForEach(Array(providerSteps.enumerated()), id: \.offset) {
                 index, step in
                 Text("\(index + 1). " + step)
@@ -68,7 +72,7 @@ struct PluginConnectionView: View {
         }
         Section {
           DisclosureGroup(
-            connection["auth"].string == "oauth" ? "Sign-in setup" : "Connection setup",
+            connection["auth"].string == "oauth" ? L10n.text("Sign-in setup") : L10n.text("Connection setup"),
             isExpanded: $setupExpanded
           ) {
             if connection["auth"].string == "oauth" {
@@ -111,24 +115,26 @@ struct PluginConnectionView: View {
             }
             ForEach(
               configuration["fields"].array.filter { $0["key"].string != "scope" }, id: \.self
-            ) { field in
+            ) { sourceField in
+              let field = localization.field(sourceField, pluginKey: pluginKey)
               let id = field["key"].string
+              let label = field["label"].string
+              let isSaved = configuration["configuredSecrets"].array.contains(.string(id))
               if field["secret"].bool {
                 SecureField(
-                  field["label"].string
-                    + (configuration["configuredSecrets"].array.contains(.string(id))
-                      ? " (saved)" : ""),
+                  isSaved ? L10n.text("\(label) (saved)") : label,
                   text: Binding(
                     get: { secrets[id] ?? "" },
                     set: {
                       secrets[id] = $0
                       cleared.remove(id)
-                    })
+                    }),
+                  prompt: isSaved || field["placeholder"].string.isEmpty ? nil : Text(verbatim: field["placeholder"].string)
                 )
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                if configuration["configuredSecrets"].array.contains(.string(id)) {
+                if isSaved {
                   Toggle(
-                    "Clear saved " + field["label"].string.lowercased(),
+                    L10n.text("Clear saved \(label.lowercased())"),
                     isOn: Binding(
                       get: { cleared.contains(id) },
                       set: {
@@ -154,7 +160,7 @@ struct PluginConnectionView: View {
                 configuration["fields"].array.filter { $0["key"].string == "scope" }, id: \.self
               ) { field in
                 PluginFieldInput(
-                  field: field,
+                  field: localization.field(field, pluginKey: pluginKey),
                   value: Binding(
                     get: { values["scope"] ?? field["default"] }, set: { values["scope"] = $0 }))
               }
@@ -180,19 +186,13 @@ struct PluginConnectionView: View {
               }
               JSONTextEditor(text: $headers, label: "Replacement headers")
                 .disabled(clearHeaders)
-              Text(
-                "Saved headers: "
-                  + configuration["headerNames"].array.map(\.string).joined(separator: ", ")
-              )
+              Text("Saved headers: \(configuration["headerNames"].array.map(\.string).joined(separator: ", "))")
               .font(.footnote).foregroundStyle(NativePalette.muted)
               Toggle("Clear all saved headers", isOn: $clearHeaders)
                 .accessibilityIdentifier("connection-clear-headers")
               JSONTextEditor(text: $env, label: "Replacement environment variables")
                 .disabled(clearEnvironment)
-              Text(
-                "Saved environment variables: "
-                  + configuration["environmentNames"].array.map(\.string).joined(separator: ", ")
-              )
+              Text("Saved environment variables: \(configuration["environmentNames"].array.map(\.string).joined(separator: ", "))")
               .font(.footnote).foregroundStyle(NativePalette.muted)
               Toggle("Clear all saved environment variables", isOn: $clearEnvironment)
                 .accessibilityIdentifier("connection-clear-environment")
@@ -210,7 +210,7 @@ struct PluginConnectionView: View {
               perform(
                 "/instructions", method: "PATCH",
                 body: .object(["instructions": .string(instructions)]),
-                success: "Instructions saved."
+                success: L10n.text("Instructions saved.")
               )
             }
           }
@@ -221,7 +221,7 @@ struct PluginConnectionView: View {
             Button("Rename account") {
               perform(
                 "/account", method: "PATCH", body: .object(["alias": .string(alias)]),
-                success: "Account renamed.")
+                success: L10n.text("Account renamed."))
             }.disabled(alias.count < 2 || alias.count > 80)
             TextField("New account name, e.g. Work", text: $newAlias)
             Button("Add another account") {
@@ -239,7 +239,7 @@ struct PluginConnectionView: View {
         Section {
           DisclosureGroup("Tools and troubleshooting") {
             NavigationLink("Test a tool") { PluginToolTestView(connection: connection) }
-            Button("Restart connection") { perform("/restart", success: "Connection restarted.") }
+            Button("Restart connection") { perform("/restart", success: L10n.text("Connection restarted.")) }
           }
         }
       }
@@ -320,7 +320,7 @@ struct PluginConnectionView: View {
     }
   }
   @discardableResult private func save(feedback: Bool = true) async -> Bool {
-    await operation.run(success: feedback ? "Configuration saved." : nil, feedback: feedback) {
+    await operation.run(success: feedback ? L10n.text("Configuration saved.") : nil, feedback: feedback) {
       var validation = values
       for (key, value) in secrets where !value.isEmpty { validation[key] = .string(value) }
       try FormValidation.fields(
@@ -353,7 +353,7 @@ struct PluginConnectionView: View {
             if case .string = $0 { return true }
             return false
           })
-        else { throw APIError("Each argument must be text.") }
+        else { throw APIError(L10n.text("Each argument must be text.")) }
         body["command"] = .string(command)
         body["args"] = parsed
         body["cwd"] = .string(cwd)
@@ -388,6 +388,7 @@ struct PluginConnectionView: View {
 
 struct PluginToolTestView: View {
   @Environment(AppStore.self) private var store
+  @Environment(\.locale) private var locale
   let connection: JSON
   @State private var tool = ""
   @State private var arguments = "{}"
@@ -398,8 +399,9 @@ struct PluginToolTestView: View {
       Section("Tool") {
         Picker("Tool", selection: $tool.hapticSelection("plugin.tool")) {
           Text("Choose…").tag("")
-          ForEach(connection["tools"].array, id: \.self) {
-            Text($0["name"].string).tag($0["name"].string)
+          ForEach(connection["tools"].array, id: \.self) { tool in
+            let name = tool["name"].string
+            Text(PluginLocalization(locale: locale).text(name, pluginKey: connection["pluginKey"].string)).tag(name)
           }
         }
       }

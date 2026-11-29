@@ -94,6 +94,10 @@ requireText(release, "apps/desktop/release/OutcomeGo-*", "OutcomeGo desktop rele
 requireText(desktop, '"artifactName": "OutcomeGo-${version}-${os}-${arch}.${ext}"', "OutcomeGo desktop artifact prefix");
 
 const releaseJobs = release.slice(release.indexOf("jobs:"));
+const ios = releaseJobs.slice(releaseJobs.indexOf("\n  ios:\n"), releaseJobs.indexOf("\n  publish:\n"));
+requireText(ios, "vars.RELEASE_IOS == 'true' && needs.meta.outputs.publish == 'true'", "iOS upload approval and tag gate");
+requireText(ios, "run: bash apps/ios/scripts/ci-testflight.sh", "App Store Connect upload script");
+if (ios.includes("github.run_number")) fail("iOS must use the build number reserved in release.json");
 const ciCall = releaseJobs.slice(releaseJobs.indexOf("  ci:"), releaseJobs.indexOf("  # ── Server images"));
 requireText(ciCall, "run_docker: false", "release CI Docker suppression");
 requireText(release, 'path: apps/cli/release/*', "versionless CLI build artifact upload");

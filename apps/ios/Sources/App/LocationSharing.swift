@@ -142,7 +142,7 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
     guard allowed else { return }
     let state = try await api(expected).get("/api/v0/location", as: LocationSharingState.self, timeout: 3)
     try ensureCurrent(expected, epoch)
-    guard UUID(uuidString: state.sharing.revision) != nil else { throw APIError("Invalid location sharing revision.") }
+    guard UUID(uuidString: state.sharing.revision) != nil else { throw APIError(L10n.text("Invalid location sharing revision.")) }
     _ = try await api(expected).request("/api/v0/location/sharing", method: "PUT", body: .object([
       "enabled": .bool(true), "expectedRevision": .string(state.sharing.revision),
     ]), timeout: 3)
@@ -169,7 +169,7 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
       store(false)
       throw CancellationError()
     }
-    guard UUID(uuidString: state.sharing.revision) != nil else { throw APIError("Invalid location sharing revision.") }
+    guard UUID(uuidString: state.sharing.revision) != nil else { throw APIError(L10n.text("Invalid location sharing revision.")) }
     if latest == nil || -(latest!.timestamp.timeIntervalSinceNow) >= 5 * 60 {
       let asked = answers
       manager.requestLocation()

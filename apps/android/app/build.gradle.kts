@@ -160,7 +160,30 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
+abstract class PluginTranslationsAssetTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val catalog: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copyCatalog() {
+        val source = catalog.get().asFile
+        source.copyTo(outputDir.file(source.name).get().asFile, overwrite = true)
+    }
+}
+
+val pluginTranslationsAsset = tasks.register<PluginTranslationsAssetTask>("packagePluginTranslations") {
+    catalog.set(rootProject.layout.projectDirectory.file("apps/ios/Sources/Core/Resources/PluginTranslations.json"))
+    outputDir.set(layout.buildDirectory.dir("generated/pluginTranslations"))
+}
+
 androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(pluginTranslationsAsset, PluginTranslationsAssetTask::outputDir)
+    }
     onVariants(selector().withBuildType("debug")) { variant ->
         val iconTask = tasks.register<DebugLauncherIconTask>("generate${variant.name.replaceFirstChar(Char::uppercase)}LauncherIcon") {
             sourceResDir.set(layout.projectDirectory.dir("src/main/res"))

@@ -71,7 +71,9 @@ public struct ServerUpdateStatus: Codable, Sendable {
 
 /// The host's milestones, matching contracts/server-updates.ts. No estimated percentages.
 public struct ServerUpdateProgress: Sendable {
-  public static let steps = ["Prepare", "Download", "Back up", "Restart", "Verify"]
+  public static var steps: [String] {
+    [L10n.text("Prepare"), L10n.text("Download"), L10n.text("Back up"), L10n.text("Restart"), L10n.text("Verify")]
+  }
   public let step: Int?
   public let title: String
   public let rollingBack: Bool
@@ -80,34 +82,34 @@ public struct ServerUpdateProgress: Sendable {
     switch phase {
     case "queued", "checking":
       step = 0
-      title = "Preparing update"
+      title = L10n.text("Preparing update")
     case "downloading":
       step = 1
-      title = "Verifying the release"
+      title = L10n.text("Verifying the release")
     case "pulling":
       step = 1
-      title = "Downloading update"
+      title = L10n.text("Downloading update")
     case "backing-up":
       step = 2
-      title = "Protecting your data"
+      title = L10n.text("Protecting your data")
     case "restarting":
       step = 3
-      title = "Restarting services"
+      title = L10n.text("Restarting services")
     case "verifying":
       step = 4
-      title = "Checking server health"
+      title = L10n.text("Checking server health")
     case "updating-cli":
       step = 4
-      title = "Finishing up"
+      title = L10n.text("Finishing up")
     case "complete":
       step = 5
-      title = "Update complete"
+      title = L10n.text("Update complete")
     case "rolling-back":
       step = nil
-      title = "Restoring the previous version"
+      title = L10n.text("Restoring the previous version")
     default:
       step = nil
-      title = "Update in progress"
+      title = L10n.text("Update in progress")
     }
   }
 }

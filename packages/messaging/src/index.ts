@@ -13,8 +13,8 @@ export {
   lockDraftNotifications,
   prepareDraftNotification,
 } from "./draft-notifications";
-export { INDEPENDENT_RUN_ORIGINS, OPEN_REQUEST_WORKER_STATUSES, ACTIVE_REQUEST_WORKER_WHERE, activeRequestRunWhere, ensureRequestForTask, reportRequestProgress, settleRequestProgress, recoverRequestProgress, dispatchRequestChecks, stopRequestProgress, requestProgressSnapshot, requestWakeAllowed, requestIsStopped } from "./request-progress";
-import { requestProgressSnapshot } from "./request-progress";
+export { INDEPENDENT_RUN_ORIGINS, OPEN_REQUEST_WORKER_STATUSES, ACTIVE_REQUEST_WORKER_WHERE, activeRequestRunWhere, ensureRequestForTask, reportRequestProgress, settleRequestProgress, recoverRequestProgress, dispatchRequestChecks, stopRequestProgress, requestProgressSnapshot, requestWakeAllowed, requestIsStopped, continueRequest, lockRequestClaim } from "./request-progress";
+import { continueRequest, requestProgressSnapshot } from "./request-progress";
 export { publishRequestNotification, notifyRequestsNeedingOwner } from "./request-notifications";
 export { assertBackgroundRequestDeliveryAllowed } from "./background-request-delivery";
 import { assertBackgroundRequestDeliveryAllowed } from "./background-request-delivery";
@@ -1245,9 +1245,13 @@ export class AgentMessaging {
         select: { runId: true },
       });
       if (existing) return existing.runId;
+      const taskContextRunId = await continueRequest(tx, {
+        botId: context.botId, channelId: context.channelId, sourceRunId: context.runId,
+      });
       const wake = await this.enqueueWake(tx, {
         botId: context.botId,
         channelId: context.channelId,
+        taskContextRunId,
         origin: "connector",
         type: "channel.delivery_failed",
         content: buildChannelDeliveryFailureWakePrompt({ channel, error: message }),

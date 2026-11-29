@@ -135,7 +135,7 @@ describe("what one item says", () => {
     const when = new Date(2026, 10, 30, 9, 0).toISOString();
     const scheduled = render([item({ type: "goal_task", state: "scheduled", nextCheckAt: when })]);
     expect(scheduled).toContain("Scheduled");
-    expect(scheduled).toContain(new Date(when).toLocaleString());
+    expect(scheduled).toContain("Starts 11/30, 09:00 AM");
     expect(scheduled).not.toContain("In progress");
   });
 
@@ -144,8 +144,60 @@ describe("what one item says", () => {
     const next = new Date(2026, 10, 26, 8, 0).toISOString();
     const html = render([item({ lastActivityAt: at, nextCheckAt: next, workerCount: 3, state: "waiting" })]);
     expect(html).toContain(new Date(at).toLocaleString());
-    expect(html).toContain(new Date(next).toLocaleString());
+    expect(html).toContain(new Intl.DateTimeFormat("en", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(next)));
     expect(html).toContain("3 helpers working");
+  });
+});
+
+describe("short cards", () => {
+  // The words an owner can read on the card: tags and hover tips removed.
+  const words = (html: string) => html.replace(/<[^>]*>/g, "\n");
+
+  test("the card holds the whole text and the stylesheet cuts it to one line of title and three of content", () => {
+    const title = "T".repeat(60);
+    const doing = "D".repeat(200);
+    const html = render([item({ title, doing })]);
+    expect(words(html)).toContain(`\n${title}\n`);
+    expect(words(html)).toContain(`\n${doing}\n`);
+    expect(html).toContain(`title="${title}\n${doing}"`);
+    const css = readFileSync(resolve(import.meta.dir, "../src/renderer/components/outcomego/outcomes/outcome-ui.css"), "utf8");
+    expect(css).toMatch(/\.outcome-activity-title,\s*\.outcome-activity-brief\s*\{[^}]*-webkit-line-clamp: 1;/);
+    expect(css).toMatch(/\.outcome-activity-brief\s*\{\s*-webkit-line-clamp: 3;/);
+  });
+
+  test("a bot's picture comes before its name, in cards and in the table; work without a bot has none", () => {
+    const items = [item({ botId: "bot-a" }), item({ botId: "" })];
+    for (const cardMaxItems of [5, 1]) {
+      const html = render(items, { cardMaxItems, botAvatar: (id) => createElement("img", { alt: "", "data-avatar": id }) });
+      expect(html).toMatch(/data-avatar="bot-a"\/>Alpha/);
+      expect(html.match(/data-avatar=/g)).toHaveLength(1);
+    }
+  });
+
+  test("card buttons opt out of the page-wide button box, which would resize them", () => {
+    const html = render([item({ state: "completed" })], { onRemove: () => undefined });
+    expect(html).toMatch(/<button type="button" data-dash="" class="outcome-activity-card"/);
+    expect(html).toMatch(/<button type="button" data-dash="" class="outcome-activity-remove"/);
+  });
+
+  test("the condensed wording replaces the item's own text and is marked as such", () => {
+    const html = render([item({ title: "The long original request", doing: "A long original summary", digest: { title: "Short name", brief: "Short result" } })]);
+    expect(words(html)).toContain("Short name");
+    expect(words(html)).toContain("Short result");
+    expect(words(html)).not.toContain("A long original summary");
+    expect(html).toContain("Written by the bot, condensed by AI");
+  });
+
+  test("the last activity is an age", () => {
+    const html = render([item({ lastActivityAt: new Date(Date.now() - 3 * 3_600_000 - 5_000).toISOString() })]);
+    expect(html).toContain(">3 hours ago</time>");
+    expect(render([item({ lastActivityAt: new Date().toISOString() })])).toContain(">Just now</time>");
+  });
+
+  test("removing is an icon button with its name for assistive technology and no visible word", () => {
+    const html = render([item({ state: "completed" })], { onRemove: () => undefined });
+    expect(html).toContain("lucide-trash");
+    expect(words(html)).not.toContain("Remove");
   });
 });
 

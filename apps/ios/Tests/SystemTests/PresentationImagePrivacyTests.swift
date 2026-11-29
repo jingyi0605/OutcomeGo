@@ -1,7 +1,7 @@
 import SwiftUI
 import XCTest
 import os
-@testable import OpenTeamNative
+@testable import OutcomeGoNative
 
 /// Baseline-compatible: the interceptor handles every synthetic target before
 /// connection. This test intentionally fails on the original direct loader.

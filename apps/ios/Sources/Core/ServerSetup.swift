@@ -9,7 +9,7 @@ public struct TranscriptionSettings: Codable, Sendable, Equatable {
     public var title: String {
       switch self {
       case .openai: return "OpenAI"
-      case .deepgram: return "Deepgram"
+      case .deepgram: return L10n.text("Deepgram")
       case .compatible: return "Custom / OpenAI-compatible"
       }
     }
@@ -102,7 +102,7 @@ public struct TranscriptionSettingsView: Codable, Sendable, Equatable {
   /// Never configured: no saved service, address or key.
   public var untouched: Bool { !configured && !hasApiKey && settings.baseUrl.isEmpty }
   public var summary: String {
-    guard settings.enabled else { return "Off" }
+    guard settings.enabled else { return L10n.text("Off") }
     return configured ? settings.provider.title : "Not set up"
   }
 }
@@ -226,11 +226,11 @@ public struct RuntimeStatus: Equatable, Sendable {
   }
   static func describe(_ value: String) -> String {
     switch value {
-    case "ready": return "Ready"
+    case "ready": return L10n.text("Ready")
     case "configured": return "Set up"
-    case "missing": return "Not set up"
-    case "invalid": return "Not working"
-    case "unavailable": return "Unavailable"
+    case "missing": return L10n.text("Not set up")
+    case "invalid": return L10n.text("Not working")
+    case "unavailable": return L10n.text("Unavailable")
     case "degraded": return "Degraded"
     default: return value.isEmpty ? "Unknown" : value.capitalized
     }

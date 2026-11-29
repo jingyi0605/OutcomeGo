@@ -31,6 +31,7 @@ import {
 } from "@outcomego/messaging";
 import { readRequestTitles } from "./request-titles";
 import { groupTaskOverview, groupTaskOverviewFields } from "./group-task-overview";
+import type { ActivityDigestService } from "./activity-digest-service";
 
 /** What the runtime keeps in `Run.requestProgress`: written by the bot, bounded by its tool. */
 interface StoredProgress {
@@ -91,6 +92,7 @@ export class ActivityService {
     private readonly prisma: PrismaClient,
     private readonly stopRequestWorkers?: (botId: string, requestRunId: string, callId: string) => Promise<number>,
     private readonly cancelRun?: (runId: string) => Promise<void>,
+    private readonly digests?: Pick<ActivityDigestService, "lookup">,
   ) {}
 
   async list(query: ActivityQuery, now = new Date()): Promise<ActivityResponse> {
@@ -113,8 +115,36 @@ export class ActivityService {
     );
     const upcomingIds = new Set(upcoming.map((item) => item.id));
     const items = merged.filter((item) => !upcomingIds.has(item.id));
-    return { items: items.slice(0, ACTIVITY_LIST_LIMIT), upcoming: upcoming.slice(0, ACTIVITY_LIST_LIMIT),
+    return { ...(await this.withCardText(query, items.slice(0, ACTIVITY_LIST_LIMIT))),
+      upcoming: upcoming.slice(0, ACTIVITY_LIST_LIMIT),
       truncated: items.length > ACTIVITY_LIST_LIMIT || upcoming.length > ACTIVITY_LIST_LIMIT };
+  }
+
+  /** Adds the short card wording that is already generated; the rest is generated for a later read. */
+  private async withCardText(query: ActivityQuery, items: ActivityItem[]): Promise<Pick<ActivityResponse, "items" | "outcomeDigests">> {
+    if (!this.digests) return { items };
+    // A goal without a live activity row is drawn by the client as an in-progress card of its own.
+    const goals = await this.prisma.outcome.findMany({
+      where: { ownerId: query.ownerId ?? "local", botId: query.botId, kind: { in: ["standard", "tracked", "scheduled_once"] },
+        status: { in: ["planning", "approved", "running", "paused", "failed"] } },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: ACTIVITY_LIST_LIMIT,
+      select: { id: true, title: true },
+    });
+    const found = await this.digests.lookup([
+      ...items.map((item) => ({ id: item.id, title: item.title, progress: item.doing, waitingOn: item.reason, state: item.state })),
+      ...goals.map((goal) => ({ id: `outcome:${goal.id}`, title: goal.title, progress: null, waitingOn: null, state: null })),
+    ]);
+    return {
+      items: items.map((item) => {
+        const digest = found.get(item.id);
+        return digest ? { ...item, digest } : item;
+      }),
+      outcomeDigests: Object.fromEntries(goals.flatMap((goal) => {
+        const digest = found.get(`outcome:${goal.id}`);
+        return digest ? [[goal.id, digest] as const] : [];
+      })),
+    };
   }
 
   private async groupTaskItems(query: ActivityQuery, cutoff: Date): Promise<ActivityItem[]> {

@@ -17,7 +17,7 @@
         let source = try AVAudioFile(forReading: sourceURL)
         guard source.processingFormat.sampleRate == 24_000,
           source.processingFormat.channelCount == 1
-        else { throw APIError("QA speech must be a 24 kHz mono recording.") }
+        else { throw APIError(L10n.text("QA speech must be a 24 kHz mono recording.")) }
         self.source = source
       }
       file = try AVAudioFile(

@@ -1,6 +1,6 @@
 {
   "name": "@outcomego/desktop",
-  "version": "0.1.0-beta.28",
+  "version": "0.1.0",
   "license": "GPL-3.0-only",
   "author": "OutcomeGo contributors",
   "main": "dist-electron/main.js",
@@ -66,7 +66,8 @@
     "asar": true,
     "asarUnpack": [
       "dist-electron/screenbot-keys",
-      "dist-electron/dock-drag.exe"
+      "dist-electron/dock-drag.exe",
+      "dist-electron/file-open.exe"
     ],
     "npmRebuild": false,
     "directories": {

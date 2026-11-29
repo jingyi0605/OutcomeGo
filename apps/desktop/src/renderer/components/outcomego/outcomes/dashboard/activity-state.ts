@@ -1,5 +1,5 @@
 import type { OutcomeSummary } from "@outcomego/contracts/outcomes";
-import type { ActivityItem } from "@outcomego/contracts/task-overview";
+import type { ActivityCardText, ActivityItem } from "@outcomego/contracts/task-overview";
 import type { TimelineTone } from "../timeline/timeline-status";
 import { BOT_OUTCOME_STATUSES, STUCK_OUTCOME_STATUSES, type AttentionRow } from "./dashboard-state";
 
@@ -99,6 +99,28 @@ export function groupActivityByBot(items: readonly ActivityItem[], botName: (bot
 export const activityPresentation = (count: number, cardMaxItems: number): "cards" | "table" => (count <= cardMaxItems ? "cards" : "table");
 
 /**
+ * The words on one card: the condensed wording when the server has it, otherwise the item's own text. The stylesheet
+ * cuts them to one line of title and three of content; `full` is everything, for the hover tip.
+ */
+export function activityCardText(item: ActivityItem): ActivityCardText & { full: string } {
+  return {
+    title: item.digest?.title ?? item.title,
+    brief: item.digest?.brief || (item.reason ?? item.doing ?? ""),
+    full: [...new Set([item.title, item.doing, item.reason].filter(Boolean))].join("\n"),
+  };
+}
+
+const AGE_UNITS = [["day", 86_400], ["hour", 3_600], ["minute", 60]] as const;
+
+/** How long ago, in whole minutes, hours or days. Null under a minute (including a slightly fast server clock). */
+export function activityAge(at: string, now: number, locale: string): string | null {
+  const seconds = (now - Date.parse(at)) / 1000;
+  const unit = AGE_UNITS.find(([, size]) => seconds >= size);
+  if (!unit) return null;
+  return new Intl.RelativeTimeFormat(locale, { numeric: "always" }).format(-Math.floor(seconds / unit[1]), unit[0]);
+}
+
+/**
  * Merges active/waiting/blocked bot activity items with active/paused/failed outcomes into one deduplicated
  * "In progress" stream:
  * - Items already on the owner's "Needs your action" list stay out of this stream.
@@ -111,6 +133,7 @@ export function mergeInProgressItems(
   activity: readonly ActivityItem[] | null | undefined,
   outcomes: readonly OutcomeSummary[],
   attention: readonly AttentionRow[],
+  outcomeDigests: Readonly<Record<string, ActivityCardText>> = {},
 ): ActivityItem[] {
   const base = visibleActivity(activity ?? []).filter((item) => !isCompletedActivity(item));
   const attentionIds = new Set(attention.map((row) => row.outcomeId));
@@ -139,6 +162,7 @@ export function mergeInProgressItems(
       nextCheckAt: null,
       needsOwner: false,
       link: { type: "outcome", id: outcome.id },
+      ...(outcomeDigests[outcome.id] ? { digest: outcomeDigests[outcome.id] } : {}),
     });
   }
   return [...base, ...synthesized].sort(compareActivityByRecency);

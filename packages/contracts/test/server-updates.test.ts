@@ -8,6 +8,23 @@ test("progress follows actual host milestones, including recovery and unknown ph
   expect(serverUpdateProgress("future-phase").step).toBeNull();
 });
 
+test("CLI preparation stays in step one and final installation stays in step five", () => {
+  const version = "0.1.0-beta.28";
+  const preparation = serverUpdateProgress(
+    "updating-cli",
+    `Downloading and verifying OutcomeGo ${version} command-line tools`
+  );
+  const checking = serverUpdateProgress("checking", "Checking the latest OutcomeGo release");
+  const download = serverUpdateProgress("pulling", `Pulling OutcomeGo ${version} container images`);
+  const installation = serverUpdateProgress(
+    "updating-cli",
+    `Installing OutcomeGo ${version} command-line tools`
+  );
+  expect([preparation.step, checking.step, download.step, installation.step]).toEqual([0, 0, 1, 4]);
+  expect(preparation.title).toBe("Preparing command-line tools");
+  expect(installation.title).toBe("Finishing up");
+});
+
 test("an update refused for working bots names them", () => {
   expect(updateBusyMessage(["Orion"])).toBe("Orion is still working. Nothing changed; try again when it's done.");
   expect(updateBusyMessage(["Orion", "Nova"])).toBe(

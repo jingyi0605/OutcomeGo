@@ -70,7 +70,7 @@ public struct MobileReleaseFeed: Decodable, Sendable {
   public static func decode(_ data: Data) throws -> MobileRelease? {
     let feed = try JSONDecoder().decode(Self.self, from: data)
     if let release = feed.release, !release.isValid {
-      throw APIError("The mobile update feed is invalid.")
+      throw APIError(L10n.text("The mobile update feed is invalid."))
     }
     return feed.release
   }

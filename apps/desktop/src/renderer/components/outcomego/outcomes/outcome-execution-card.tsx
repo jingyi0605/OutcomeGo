@@ -27,10 +27,15 @@ import { OutcomeButton } from "./outcome-ui";
 
 // The avatar pulls in authenticated image loading; load it only once a conversation is opened.
 const BotAvatar = lazy(() => import("../avatar").then((module) => ({ default: module.BotAvatar })));
-function ExecutionAvatar({ bot }: { bot?: Parameters<typeof BotAvatar>[0]["bot"] }) {
+export function ExecutionAvatar({ bot }: { bot?: OutcomeExecutionBot }) {
+  // Name-only Bots fall back to the default robot avatar.
+  const avatarBot =
+    bot && bot.color !== undefined && bot.icon !== undefined
+      ? { ...bot, color: bot.color, icon: bot.icon }
+      : undefined;
   return (
     <Suspense fallback={<span aria-hidden="true" className="size-[22px] shrink-0" />}>
-      <BotAvatar bot={bot} size="sm" />
+      <BotAvatar bot={avatarBot} size="sm" />
     </Suspense>
   );
 }
@@ -212,15 +217,10 @@ export function OutcomeExecutionDialog({
   }, [key, newest, visible?.page?.rows.length]);
 
   const botName = bot?.name ?? t("Bot");
-  // Name-only Bots fall back to the default robot avatar.
-  const avatarBot =
-    bot && bot.color !== undefined && bot.icon !== undefined
-      ? { ...bot, color: bot.color, icon: bot.icon }
-      : undefined;
   const conversation = (
     <>
         <header className="outcome-execution-header">
-          <ExecutionAvatar bot={avatarBot} />
+          <ExecutionAvatar bot={bot} />
           <div className="outcome-execution-heading">
             <strong>{botName}</strong>
             <span>{outcomeTitle}</span>
@@ -297,7 +297,7 @@ export function OutcomeExecutionDialog({
                   if (row.role === "assistant")
                     return (
                       <li key={row.id} data-message-role={row.role}>
-                        <ExecutionAvatar bot={avatarBot} />
+                        <ExecutionAvatar bot={bot} />
                         <div className="outcome-execution-bubble">
                           <MessageResponse>{row.content}</MessageResponse>
                         </div>

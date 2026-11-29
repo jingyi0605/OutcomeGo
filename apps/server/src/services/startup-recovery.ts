@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@outcomego/db";
-import { type AgentMessaging, renderSubagentRevivalPrompt, subagentRevivalBlock, recoverTaskInterruption, TASK_RECOVERY_LOCK, automationRetryDelay, requeueAutomationWake, lockAgentLifecycle } from "@outcomego/messaging";
+import { type AgentMessaging, renderSubagentRevivalPrompt, subagentRevivalBlock, recoverTaskInterruption, TASK_RECOVERY_LOCK, automationRetryDelay, requeueAutomationWake, lockAgentLifecycle, continueRequest } from "@outcomego/messaging";
 import { COMPUTER_API_PATHS } from "@outcomego/contracts/service-protocol";
 import type { AssetRef } from "@outcomego/contracts";
 import { subagentTitle } from "@outcomego/contracts/subagent-dispatch";
@@ -165,9 +165,14 @@ export async function recover(
         });
         if (parent && ["active", "provisioning"].includes(parent.status)) {
           wokenParents.add(`${subagent.parentBotId}:${attempt.parentChannelId}`);
+          const taskContextRunId = await continueRequest(tx, {
+            botId: subagent.parentBotId, channelId: attempt.parentChannelId,
+            sourceRunId: subagent.requestRunId ?? attempt.parentRunId,
+          });
           await messaging.enqueueWake(tx, {
             botId: subagent.parentBotId,
             channelId: attempt.parentChannelId,
+            taskContextRunId,
             origin: "background_revival",
             type: "subagent.failed",
             content: renderSubagentRevivalPrompt({

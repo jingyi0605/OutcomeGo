@@ -84,6 +84,7 @@ internal fun DirectoryScreen(
     onRoutines: () -> Unit,
     onOutbox: () -> Unit,
     onSettings: () -> Unit,
+    onPlugins: () -> Unit,
     onSearch: (String, String) -> Unit,
     onClearSearch: () -> Unit,
     onOpenSearchResult: (SearchResult) -> Unit,
@@ -384,7 +385,19 @@ internal fun DirectoryScreen(
                             onClose = closeSearch,
                         )
                     } else {
-                        FloatingSearchBar(onClick = { searchVisible = true })
+                        FloatingSearchBar(
+                            onClick = { searchVisible = true },
+                            modifier = Modifier.padding(end = 52.dp),
+                        )
+                    }
+                }
+                if (!searchVisible) {
+                    Box(Modifier.align(Alignment.BottomEnd).padding(end = SpatialSpacing.md, bottom = SpatialSpacing.md)) {
+                        SpatialIconOrb(
+                            icon = ImageVector.vectorResource(R.drawable.ic_plugins),
+                            contentDescription = localizedText("Plugins", "插件"),
+                            onClick = onPlugins,
+                        )
                     }
                 }
             }

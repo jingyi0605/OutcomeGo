@@ -52,7 +52,8 @@ struct UnreadPill: View {
       }.font(.system(size: 16)).foregroundStyle(.white)
         .padding(.horizontal, isSidebar ? 12 : 14).frame(height: isSidebar ? SidebarMetrics.capsuleHeight : 36)
         .modifier(UnreadGlass()).frame(minHeight: 44)
-    }.buttonStyle(.plain).accessibilityLabel("\(count) unread " + (count == 1 ? "conversation" : "conversations"))
+    }.buttonStyle(.plain)
+      .accessibilityLabel(count == 1 ? L10n.text("1 unread conversation") : L10n.text("\(count) unread conversations"))
       .accessibilityHint("Scroll to the next unread conversation")
   }
 }

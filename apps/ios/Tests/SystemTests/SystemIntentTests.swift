@@ -8,6 +8,7 @@ import XCTest
 @MainActor
 class SystemIntentFixture: XCTestCase {
   let server = "http://127.0.0.1:20084"
+  var resetsSpotlightIndex: Bool { true }
   var session: SessionRecord {
     SessionRecord(server: server, token: nil, userID: "auth-disabled", userName: "Fixture", mode: "disabled")
   }
@@ -20,14 +21,14 @@ class SystemIntentFixture: XCTestCase {
     UserDefaults.standard.removeObject(forKey: LocalDataReset.pendingKey)
     UserDefaults.standard.set(false, forKey: "system-discovery-" + scope)
     try SecureSession.save(session)
-    await SystemDiscovery.shared.clearAndWait()
+    if resetsSpotlightIndex { await SystemDiscovery.shared.clearAndWait() }
     let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("OutcomeGo")
     try DiskStore(directory: root, scope: scope).clear()
   }
 
   override func tearDown() async throws {
-    await SystemDiscovery.shared.clearAndWait()
+    if resetsSpotlightIndex { await SystemDiscovery.shared.clearAndWait() }
     try SecureSession.clear()
     UserDefaults.standard.removeObject(forKey: "system-discovery-" + scope)
   }

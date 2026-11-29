@@ -102,20 +102,20 @@ public struct UserFormOutcome: Sendable {
     needsRecovery = state == "fill_failed" || receipt["interrupted"].bool
       || flagged(receipt["domainMismatch"]) || flagged(receipt["pageMoved"]) || partial || submissionFailed
     switch state {
-    case "dismissed": summary = "Form dismissed."
-    case "expired": summary = "This form expired. Request a new form to continue."
-    case "escalated": summary = "You chose to do this step on the screen instead."
+    case "dismissed": summary = L10n.text("Form dismissed.")
+    case "expired": summary = L10n.text("This form expired. Request a new form to continue.")
+    case "escalated": summary = L10n.text("You chose to do this step on the screen instead.")
     default:
       if receipt["interrupted"].bool {
-        summary = "The fill was interrupted. Check the page before trying again."
+        summary = L10n.text("The fill was interrupted. Check the page before trying again.")
       } else if flagged(receipt["domainMismatch"]) {
-        summary = "The destination changed. No further fields were filled. Check the page before continuing."
+        summary = L10n.text("The destination changed. No further fields were filled. Check the page before continuing.")
       } else if flagged(receipt["pageMoved"]) {
-        summary = "The page moved or changed. Check the page before continuing."
+        summary = L10n.text("The page moved or changed. Check the page before continuing.")
       } else if state == "fill_failed" || partial {
-        summary = "Some fields could not be filled. Your bot can check the destination and recover held fields."
+        summary = L10n.text("Some fields could not be filled. Your bot can check the destination and recover held fields.")
       } else if submissionFailed {
-        summary = "The form was received, but pressing Enter failed. Check the page before continuing."
+        summary = L10n.text("The form was received, but pressing Enter failed. Check the page before continuing.")
       } else {
         summary = metadata["form"]["domain"].string.isEmpty
           ? "Form submitted. Secret values were never shown to your Bot."

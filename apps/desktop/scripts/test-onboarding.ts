@@ -15,6 +15,9 @@ await mkdir(output, { recursive: true });
 let setup = new ServerSetupFixture();
 let methods: string[] = [];
 let failVoiceCheck = false;
+let failCustomDiscovery = false;
+const customProviderId = "custom-qa-gateway";
+const discoveryError = "Could not load chat models. Check the endpoint and credentials, then refresh the provider.";
 
 /** Search starts off, as on a fresh server. A key containing "bad" fails its check. */
 const searchOff = (): WebProvidersView => ({
@@ -72,6 +75,21 @@ const fixture = Bun.serve({
         { error: { message: "Voice service refused the key." } },
         { status: 400 }
       );
+    }
+    if (
+      failCustomDiscovery && method === "GET" && path === "/api/v0/server-settings" &&
+      url.searchParams.get("provider") === customProviderId
+    ) {
+      const view = setup.settings(customProviderId);
+      const provider = view.providers.find((entry) => entry.id === customProviderId);
+      assert.ok(provider);
+      return Response.json({
+        ...view,
+        models: [],
+        providers: view.providers.map((entry) => entry === provider
+          ? { ...entry, modelCount: 0, modelStatus: "unavailable", modelMessage: discoveryError }
+          : entry),
+      });
     }
     return (
       webProviders(path, method, input) ??
@@ -211,6 +229,17 @@ try {
     await page.getByText("Opened bot: Other QA bot", { exact: true }).waitFor();
     setup = new ServerSetupFixture(true);
     setup.inference = { ...setup.inference, modelId: "" };
+    setup.extraModels.push({
+      providerId: customProviderId,
+      modelId: "qa-alternative",
+      name: "QA Alternative",
+      reasoning: false,
+      reasoningLevels: ["off"],
+      defaultReasoningLevel: "off",
+      contextWindow: 128000,
+      maxTokens: 4096,
+    });
+    failCustomDiscovery = true;
     await page.reload();
     await startExploring();
     await title("Choose your bots' AI");
@@ -219,9 +248,27 @@ try {
     await addProvider.getByRole("textbox", { name: "API base URL" }).fill("https://provider.example/v1");
     await addProvider.getByLabel("API key", { exact: true }).fill("qa-good-key");
     await addProvider.getByRole("button", { name: "Add", exact: true }).click();
+    await title("Couldn't load models");
+    await page.getByText(discoveryError, { exact: true }).waitFor();
+    assert.deepEqual(setup.saves, []);
+    assert.deepEqual(setup.tests, []);
+    failCustomDiscovery = false;
+    await button("Try again").click();
+    await title("Choose a model");
+    const model = page.getByRole("combobox", { name: "Model", exact: true });
+    assert.match(await model.innerText(), /QA Gateway QA model/);
+    await model.click();
+    await page.getByRole("option", { name: /QA Alternative/ }).click();
+    assert.match(await model.innerText(), /QA Alternative/);
+    assert.deepEqual(setup.saves, []);
+    assert.deepEqual(setup.tests, []);
+    await button("Test model").click();
     await title("It works!");
-    assert.equal(setup.inference.providerId, "custom-qa-gateway");
-    assert.equal(setup.tests.at(-1)?.providerId, "custom-qa-gateway");
+    assert.deepEqual(setup.tests, [{ providerId: customProviderId, modelId: "qa-alternative", reasoning: "off" }]);
+    await button("Back").click();
+    await title("Choose a model");
+    assert.match(await model.innerText(), /QA Alternative/);
+    assert.equal(setup.tests.length, 1);
     assert.deepEqual(errors, []);
     console.log(
       `${mode}: AI choices, free-model terms, custom provider, saved AI Back/Esc, refused alternative, search key rollback, voice key reset, PUT save/rollback/retry, and bot error recovery passed`

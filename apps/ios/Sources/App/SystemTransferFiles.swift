@@ -10,7 +10,7 @@ enum SystemTransferFiles {
 
   static func createExport(scope: String, fileName: String, root: URL = SystemTransferFiles.root) throws -> URL {
     guard scope.count == 64, scope.allSatisfy({ "0123456789abcdef".contains($0) }) else {
-      throw APIError("Invalid attachment account scope.")
+      throw APIError(L10n.text("Invalid attachment account scope."))
     }
     let account = root.appendingPathComponent(scope, isDirectory: true)
     let directory = account.appendingPathComponent(UUID().uuidString, isDirectory: true)

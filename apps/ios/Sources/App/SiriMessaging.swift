@@ -205,7 +205,7 @@ struct TeamSiriMessage: IndexedEntity, Transferable {
     DataRepresentation(exportedContentType: .plainText) { entity in
       let client = try await SystemIntentClient.connect()
       guard let message = try await client.messages(for: [entity.id]).first else {
-        throw APIError("This message is no longer available.")
+        throw APIError(L10n.text("This message is no longer available."))
       }
       return Data(message.content.utf8)
     }
@@ -304,7 +304,7 @@ typealias TeamSiriRecipients = [TeamSiriPerson]
         $0.channel.isGroup && Set($0.members.map(\.id)) == botIDs
       }
       guard !botIDs.isEmpty, groups.count == 1, let group = groups.first else {
-        throw APIError("Choose one Bot, or open the group conversation in OutcomeGo.")
+        throw APIError(L10n.text("Choose one Bot, or open the group conversation in OutcomeGo."))
       }
       return group
     }
@@ -326,7 +326,7 @@ struct SendTeamSiriMessage: AppIntent {
   @MainActor func perform() async throws -> some ReturnsValue<[TeamSiriMessage]> & ProvidesDialog {
     // Never silently discard unsupported fields or send a scheduled message now.
     guard subject == nil, locations.isEmpty, scheduledDate == nil else {
-      throw APIError("OutcomeGo supports immediate messages with text, links and attachments.")
+      throw APIError(L10n.text("OutcomeGo supports immediate messages with text, links and attachments."))
     }
     let client = try await SystemIntentClient.connect()
     let target = try destination.resolve(client)
@@ -355,7 +355,7 @@ struct DraftTeamSiriMessage: AppIntent {
   @Dependency var store: AppStore
   @MainActor func perform() async throws -> some IntentResult {
     guard subject == nil, locations.isEmpty, scheduledDate == nil else {
-      throw APIError("OutcomeGo supports immediate messages with text, links and attachments.")
+      throw APIError(L10n.text("OutcomeGo supports immediate messages with text, links and attachments."))
     }
     let client = try await SystemIntentClient.connect()
     let text = ([content.map { String($0.characters) }] + links.map { Optional($0.absoluteString) })

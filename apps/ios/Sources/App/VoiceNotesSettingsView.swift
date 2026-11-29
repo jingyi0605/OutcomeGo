@@ -94,7 +94,7 @@ struct VoiceNotesSettingsView: View {
             .accessibilityLabel("Transcription API key")
             .accessibilityIdentifier("voice-api-key")
             if savedView?.hasApiKey == true {
-              Button(draft.removeKey ? "Undo deletion" : "Delete key") {
+              Button(draft.removeKey ? L10n.text("Undo deletion") : L10n.text("Delete key")) {
                 focused = nil
                 draft.removeKey.toggle()
                 draft.apiKey = ""

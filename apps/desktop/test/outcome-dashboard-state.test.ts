@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { OutcomeSummary } from "@outcomego/contracts/outcomes";
+import { translate } from "../src/renderer/lib/i18n-catalog";
 import {
   activeOutcomes,
   attentionRows,
@@ -194,4 +195,25 @@ test("the Inbox steps keep the order the server gave them, even when it is not b
 test("an entry that arrives from two sources is there once", () => {
   const queue = needsMeQueue([row("same", "2026-11-01T00:00:00Z")], [asked("same", "blocked", "2026-11-01T00:00:00Z"), asked("same", "blocked", "2026-11-01T00:00:00Z")]);
   expect(keys(queue)).toEqual(["same"]);
+});
+
+test("every fixed Inbox and system decision sentence from the server has a Chinese translation", async () => {
+  const sources = await Promise.all([
+    "../../server/src/services/outcome-inbox-service.ts",
+    "../../server/src/services/outcome-credential-approval.ts",
+    "../../../packages/messaging/src/outcome-threads.ts",
+    "../../../packages/messaging/src/outcome-recovery.ts",
+  ].map((path) => Bun.file(new URL(path, import.meta.url)).text()));
+  const [inbox, ...decisions] = sources;
+  const sentences = [
+    // The Inbox facts are SQL literals; each ends with a full stop.
+    ...inbox!.matchAll(/'([A-Z][^'\n]* [^'\n]*\.)'/g),
+    ...decisions.join("\n").matchAll(/(?:completedSummary|problemSummary|nextStepSummary|label|consequence): "([^"]+)"/g),
+    // The two recovery problems are picked by a conditional expression.
+    ...decisions.join("\n").matchAll(/problemSummary: reason [^\n]*\? "([^"]+)" : "([^"]+)"/g),
+  ].flatMap((match) => match.slice(1));
+  expect(sentences).toContain("Acceptance needs your review.");
+  expect(sentences).toContain("Run now");
+  expect(sentences).toContain("The stored work item and run states require reconciliation.");
+  expect(sentences.filter((sentence) => translate("zh-CN", sentence) === sentence)).toEqual([]);
 });

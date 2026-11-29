@@ -196,7 +196,7 @@ struct MessageRefreshStatus: View {
       .fixedSize(horizontal: true, vertical: true)
       .disabled(store.checkingConnection)
       .buttonStyle(.plain)
-      .accessibilityLabel(store.checkingConnection ? "Retrying connection" : "Retry connection")
+      .accessibilityLabel(store.checkingConnection ? L10n.text("Retrying connection") : L10n.text("Retry connection"))
       .accessibilityIdentifier("retry-message-refresh")
   }
 }

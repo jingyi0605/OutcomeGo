@@ -8,7 +8,7 @@ struct OutcomeGoApp: App {
   @State private var mobileUpdates = MobileUpdates()
   @AppStorage("appearance") private var appearance = "system"
   @AppStorage("accent") private var accent = "black"
-  @AppStorage("language") private var language = AppLanguage.default.rawValue
+  @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.default.rawValue
   @Environment(\.scenePhase) private var scenePhase
   init() {
     let store = AppStore()
@@ -170,7 +170,7 @@ struct ChannelAvatar: View {
             }
             .background(NativePalette.background, in: Circle().inset(by: -2))
             .offset(x: 2, y: 2)
-            .accessibilityLabel(activity == .needsAnswer ? "Waiting for your answer" : "Working")
+            .accessibilityLabel(activity == .needsAnswer ? L10n.text("Waiting for your answer") : L10n.text("Working"))
             .accessibilityIdentifier("channel-activity-" + channel.id)
         }
       } else if showsActivity, size <= 30, !runs.isEmpty, !channel.isGroup {

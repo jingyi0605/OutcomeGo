@@ -1,19 +1,8 @@
 import { resolve } from "node:path";
 
-/**
- * Builds the Windows helper that tells the Bot floating window when another application starts
- * dragging (native/windows-drag, written in Go). macOS has screenbot-keys.swift for the same job;
- * other platforms need no helper.
- *
- * A machine without Go skips the build, and the floating window then only reacts once a drag
- * reaches it. A release (CI, or OUTCOMEGO_REQUIRE_WIN_HELPER=1) must not ship without it.
- */
 const desktop = resolve(import.meta.dir, "..");
-const source = resolve(desktop, "native/windows-drag");
-const output = resolve(desktop, "dist-electron/dock-drag.exe");
-
 if (process.platform !== "win32") {
-  console.log("dock-drag: skipped (Windows only)");
+  console.log("Windows helpers: skipped (Windows only)");
   process.exit(0);
 }
 
@@ -24,18 +13,20 @@ if (!goArch) throw new Error(`Unsupported Windows helper architecture: ${request
 
 const go = Bun.which("go");
 if (!go) {
-  const message =
-    "dock-drag: Go is not installed, so the dock will not detect drags from other apps";
+  const message = "Windows helpers: Go is not installed, so native file app discovery and drag detection are unavailable";
   if (process.env.CI || process.env.OUTCOMEGO_REQUIRE_WIN_HELPER === "1") throw new Error(message);
   console.warn(`${message} (install Go 1.21 or newer to build it)`);
   process.exit(0);
 }
 
-const child = Bun.spawn([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", output, "."], {
-  cwd: source,
-  env: { ...process.env, GOOS: "windows", GOARCH: goArch, CGO_ENABLED: "0" },
-  stdout: "inherit",
-  stderr: "inherit",
-});
-if ((await child.exited) !== 0) throw new Error("dock-drag: go build failed");
-console.log(`dock-drag: built ${output}`);
+for (const [source, name] of [["windows-drag", "dock-drag"], ["windows-open", "file-open"]] as const) {
+  const output = resolve(desktop, `dist-electron/${name}.exe`);
+  const child = Bun.spawn([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", output, "."], {
+    cwd: resolve(desktop, "native", source),
+    env: { ...process.env, GOOS: "windows", GOARCH: goArch, CGO_ENABLED: "0" },
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if ((await child.exited) !== 0) throw new Error(`${name}: go build failed`);
+  console.log(`${name}: built ${output}`);
+}

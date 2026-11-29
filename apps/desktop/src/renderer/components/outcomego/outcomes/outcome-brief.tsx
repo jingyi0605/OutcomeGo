@@ -474,7 +474,7 @@ function ActionContext({ item }: { item: OutcomeInboxItemView }) {
               text && (
                 <div key={label}>
                   <dt>{t(label!)}</dt>
-                  <dd>{text}</dd>
+                  <dd>{t(text)}</dd>
                 </div>
               )
           )}

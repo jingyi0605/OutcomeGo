@@ -52,7 +52,7 @@ struct GroupChannelAvatar: View {
     .frame(width: layout.width, height: layout.height, alignment: .topLeading)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(members.count) bots")
-    .accessibilityValue(layout.overflow > 0 ? "+\(layout.overflow) more" : "")
+    .accessibilityValue(layout.overflow > 0 ? L10n.text("+\(layout.overflow) more") : "")
     .accessibilityIdentifier("group-avatar-\(channel.id)")
     .task(id: revision) {
       photos = [:]

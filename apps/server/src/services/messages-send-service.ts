@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { ApiError, messagesSendRecipient, validateMessageSend, type AssetRef, type MessagesSend } from "@outcomego/contracts";
 import { MESSAGES_SEND_FILES_TOOL, MESSAGES_SEND_MAX_BYTES } from "@outcomego/contracts/messages-send";
 import { type PrismaClient } from "@outcomego/db";
-import { type AgentMessaging, type ToolContext, PRIORITY } from "@outcomego/messaging";
+import { type AgentMessaging, type ToolContext, PRIORITY, continueRequest } from "@outcomego/messaging";
 import type { MachineService } from "./machine-service";
 import { appendEvent, metadataRecord, serviceEffect, toJson } from "./service-utils";
 import { toChannelMessageView } from "./view-mappers";
@@ -182,6 +182,9 @@ export class MessagesSendService {
         ? await this.messaging.enqueueWake(tx, {
             botId: message.senderBotId!,
             channelId: message.channelId,
+            taskContextRunId: await continueRequest(tx, {
+              botId: message.senderBotId!, channelId: message.channelId, sourceRunId: message.sourceRunId, ownerReplyId: messageId,
+            }),
             origin: "user",
             type: "imessage.response",
             content: "[SAND_HIDDEN_PROMPT]A text you asked to send settled. Read its outcome context and continue.",

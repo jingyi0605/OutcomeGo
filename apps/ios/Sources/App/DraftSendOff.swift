@@ -136,7 +136,7 @@ private struct DraftSendBlob: View {
       Capsule().fill(discards ? (round ? DraftPalette.discarding : DraftPalette.fill) : DraftPalette.primary)
       if discards { Capsule().strokeBorder(DraftPalette.outline, lineWidth: 1).opacity(round ? 0 : 1) }
       // The label takes no room: wider than the blob, it would keep it from being a circle.
-      Text(verbatim: discards ? "Discard" : "Send").font(.system(size: 15)).fixedSize()
+      Text(verbatim: discards ? L10n.text("Discard") : L10n.text("Send")).font(.system(size: 15)).fixedSize()
         .frame(width: 0).opacity(round ? 0 : 1)
       // Aimed along the launch heading from the start; the glyph points up and to the right.
       Image(systemName: discards ? "xmark" : "paperplane.fill").font(.system(size: 14, weight: .semibold))

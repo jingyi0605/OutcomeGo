@@ -65,6 +65,13 @@ struct ComposerView: View {
   private var transcriptionConfigured: Bool {
     store.state.bootstrap?.runtime["transcription"].string == "configured"
   }
+  private var messagePrompt: String {
+    if focusedReply { return L10n.text("Reply to \(channel.name)") }
+    if QuestionLifecycle.current(store.questionMessages(channel.id)) != nil {
+      return L10n.text("Type your answer, or talk about something else")
+    }
+    return channel.isGroup ? L10n.text("Message \(channel.name)") : L10n.text("Ask \(channel.name)")
+  }
   /// The trailing slot shows Send once there is something to send, the mic otherwise.
   private var hasContent: Bool {
     !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachmentCount > 0
@@ -232,7 +239,7 @@ struct ComposerView: View {
         if !focusedReply, let reply = draft.replyTo {
           HStack(spacing: 7) {
             Image(systemName: "arrowshape.turn.up.left").font(.system(size: 12))
-            Text(store.messages(channel.id).first { $0.id == reply }?.content ?? "Message").font(
+            Text(store.messages(channel.id).first { $0.id == reply }?.content ?? L10n.text("Message")).font(
               .system(size: 13)
             ).lineLimit(1)
             Spacer(minLength: 0)
@@ -303,10 +310,7 @@ struct ComposerView: View {
         }
         TextField(
           "", text: text,
-          prompt: Text(!focusedReply && QuestionLifecycle.current(store.questionMessages(channel.id)) != nil
-            ? "Type your answer, or talk about something else"
-            : (focusedReply ? "Reply " : channel.isGroup ? "Message " : "Ask ") + channel.name)
-            .foregroundStyle(NativePalette.chatFaint),
+          prompt: Text(messagePrompt).foregroundStyle(NativePalette.chatFaint),
           axis: .vertical
         )
         .font(.body).lineLimit(1...8).focused($focused).tint(NativePalette.chatInsertion)

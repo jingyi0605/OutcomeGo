@@ -73,7 +73,8 @@ struct ChatView: View {
   }
   var body: some View {
     let timeline = timelineCache.project(store.visibleMessages(channel.id), includeBranched: true)
-    let rows = timelineCache.present(timeline, pending: pendingMessages, animateNew: didPositionHistory)
+    let rows = timelineCache.present(timeline, pending: pendingMessages, animateNew: didPositionHistory,
+      isArrival: store.arrivedLive)
     ZStack {
       if showsLoadError {
         ChatLoadErrorView {
@@ -393,7 +394,7 @@ struct ChatView: View {
             .frame(width: 36, height: 36).nativeChatGlass()
             .overlay(alignment: .topTrailing) {
               if unseen > 0 {
-                Text(unseen > 99 ? "99+" : "\(unseen)").font(.system(size: 11, weight: .semibold))
+                Text(unseen > 99 ? "99+" : L10n.text("\(unseen)")).font(.system(size: 11, weight: .semibold))
                   .monospacedDigit().foregroundStyle(.white).padding(.horizontal, 5)
                   .frame(minWidth: 18, minHeight: 18).background(Capsule().fill(NativePalette.link))
                   .offset(x: 6, y: -6).accessibilityHidden(true)
@@ -401,7 +402,7 @@ struct ChatView: View {
             }
             .frame(width: 44, height: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Latest messages")
-          .accessibilityValue(unseen > 0 ? "\(unseen) new" : "")
+          .accessibilityValue(unseen > 0 ? L10n.text("\(unseen) new") : "")
           .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)).combined(with: .scale(scale: 0.9)))
       }
     }.frame(width: 44, height: 44).padding(.trailing, 26).padding(.bottom, 8)
@@ -574,14 +575,7 @@ struct ChatView: View {
     }
   }
   func timestamp(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "h:mm a"
-    let day =
-      Calendar.current.isDateInToday(date)
-      ? "Today"
-      : Calendar.current.isDateInYesterday(date)
-        ? "Yesterday" : date.formatted(.dateTime.month(.abbreviated).day())
-    return day + " " + formatter.string(from: date)
+    chatTimestamp(date)
   }
   func reply(_ message: Message) {
     var draft = store.draft(channel.id)
@@ -602,10 +596,11 @@ struct ChatView: View {
     row.animatesArrival && animatedIDs.insert(row.id).inserted
   }
   var arrivalRevision: Int { presentation.arrivalRevision }
-  func present(_ timeline: MessageTimeline, pending: [PendingSend], animateNew: Bool)
+  func present(_ timeline: MessageTimeline, pending: [PendingSend], animateNew: Bool,
+    isArrival: (Message) -> Bool = { _ in true })
     -> [MessagePresentation.Row]
   {
-    presentation.project(timeline, pending: pending, animateNew: animateNew)
+    presentation.project(timeline, pending: pending, animateNew: animateNew, isArrival: isArrival)
   }
   func project(_ messages: [Message], includeBranched: Bool = false) -> MessageTimeline {
     if source != messages || includesBranched != includeBranched {
@@ -644,20 +639,27 @@ private struct ChatLoadErrorView: View {
   }
 }
 
+extension EnvironmentValues {
+  @Entry var messageArrivesLive = false
+}
+
 /// Keep this wrapper's identity across queued -> confirmed content. Only the new
 /// bubble animates; loading history and updates to an existing bubble do not.
 struct MessageArrival<Content: View>: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var visible: Bool
   let isUser: Bool
+  let arrivesLive: Bool
   let content: Content
   init(animate: Bool, isUser: Bool, @ViewBuilder content: () -> Content) {
     _visible = State(initialValue: !animate)
     self.isUser = isUser
+    arrivesLive = animate
     self.content = content()
   }
   var body: some View {
     content
+      .environment(\.messageArrivesLive, arrivesLive)
       .opacity(visible ? 1 : 0)
       .animation(.easeOut(duration: reduceMotion ? 0.12 : isUser ? 0.20 : 0.132), value: visible)
       .offset(y: visible || reduceMotion ? 0 : isUser ? 8 : 12)
@@ -707,7 +709,7 @@ struct MessageRow: View {
       if !viewOnly, let peer = BotExchangePeer(message.metadata) {
         Button { onExchange(peer) } label: {
           HStack(spacing: 6) {
-            Text(peer.incoming ? "Message from" : "Messaged")
+            Text(peer.incoming ? L10n.text("Message from") : L10n.text("Messaged"))
             if let bot = store.bots.first(where: { $0.id == peer.id }) {
               MessageBotMark(bot: bot, size: 16)
             }
@@ -816,7 +818,7 @@ struct MessageRow: View {
                   .overlay(Capsule().stroke(reaction.isOwn ? NativePalette.link.opacity(0.6) : .clear, lineWidth: 1))
               }.buttonStyle(.plain).allowsHitTesting(!viewOnly)
                 .accessibilityLabel("\(reaction.emoji), \(reaction.count) reactions")
-                .accessibilityValue(reaction.isOwn ? "Selected" : "Not selected")
+                .accessibilityValue(reaction.isOwn ? L10n.text("Selected") : L10n.text("Not selected"))
                 .accessibilityIdentifier("reaction-" + message.id + "-" + reaction.emoji)
             }
           }
@@ -1143,7 +1145,7 @@ struct MessageReplyQuote: View {
       } label: {
         HStack(spacing: 5) {
           Image(systemName: "arrow.turn.up.right").font(.system(size: 10))
-          Text(original.map { $0.content.isEmpty ? "Attachment" : $0.content }
+          Text(original.map { $0.content.isEmpty ? L10n.text("Attachment") : $0.content }
             ?? "View original message").font(.system(size: 12)).lineLimit(1)
         }.padding(.horizontal, 10).padding(.vertical, 5)
           .foregroundStyle(NativePalette.chatMuted)
@@ -1424,8 +1426,15 @@ struct ThreadPage: View {
 }
 
 func chatTimestamp(_ date: Date) -> String {
-  let formatter = DateFormatter(); formatter.dateFormat = "h:mm a"
-  let day = Calendar.current.isDateInToday(date) ? "Today"
-    : Calendar.current.isDateInYesterday(date) ? "Yesterday" : date.formatted(.dateTime.month(.abbreviated).day())
-  return day + " " + formatter.string(from: date)
+  let locale = AppLanguage.current.formattingLocale
+  let day: String
+  if Calendar.current.isDateInToday(date) {
+    day = L10n.text("Today")
+  } else if Calendar.current.isDateInYesterday(date) {
+    day = L10n.text("Yesterday")
+  } else {
+    day = date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
+  }
+  let time = date.formatted(.dateTime.hour().minute().locale(locale))
+  return L10n.text("\(day) \(time)")
 }

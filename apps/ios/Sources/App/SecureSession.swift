@@ -12,7 +12,7 @@ enum SecureSession {
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess, let data = result as? Data else {
-      throw APIError("Could not read your saved session from Keychain.")
+      throw APIError(L10n.text("Could not read your saved session from Keychain."))
     }
     return try JSONDecoder().decode(SessionRecord.self, from: data)
   }
@@ -31,9 +31,9 @@ enum SecureSession {
       guard
         SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
           == errSecSuccess
-      else { throw APIError("Could not save your session securely.") }
+      else { throw APIError(L10n.text("Could not save your session securely.")) }
     } else if status != errSecSuccess {
-      throw APIError("Could not update your saved session.")
+      throw APIError(L10n.text("Could not update your saved session."))
     }
   }
   static func clear() throws {
@@ -41,7 +41,7 @@ enum SecureSession {
       [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw APIError("Could not clear your saved session.")
+      throw APIError(L10n.text("Could not clear your saved session."))
     }
   }
 }

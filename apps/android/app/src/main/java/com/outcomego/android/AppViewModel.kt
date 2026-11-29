@@ -184,6 +184,7 @@ class AppViewModel @JvmOverloads constructor(
         ?: (gateway as? MobileFeatureApi)?.let(::LiveFeatureGateway)
         ?: UnsupportedFeatureGateway
     val outcomeReadGateway: FeatureGateway get() = activeFeatureGateway
+    internal val pluginFeatureApi: MobileFeatureApi? get() = activeGateway as? MobileFeatureApi
     private var searchGeneration = 0L
     private var syncJob: Job? = null
     private var directoryRefreshJob: Job? = null
@@ -215,7 +216,7 @@ class AppViewModel @JvmOverloads constructor(
     private val androidUpdateManager = AndroidUpdateManager(application)
     val androidUpdateState: StateFlow<AndroidUpdateState> = androidUpdateManager.state
 
-    val androidUpdateChannel: String get() = androidUpdateManager.channel
+    val androidUpdateChannel: StateFlow<String> = androidUpdateManager.channel
 
     fun checkForAndroidUpdateIfDue() = androidUpdateManager.checkIfDue()
 

@@ -74,7 +74,7 @@ extension API {
       "clientRequestId": .string(UUID().uuidString),
     ]
     if action == .snooze {
-      guard let snoozeUntil else { throw APIError("Choose a future snooze time.") }
+      guard let snoozeUntil else { throw APIError(L10n.text("Choose a future snooze time.")) }
       body["payload"] = .object(["snoozeUntil": .string(ISO8601DateFormatter().string(from: snoozeUntil))])
     }
     _ = try await request(Self.outcomeActionsPath(item.id), method: "POST", body: .object(body))

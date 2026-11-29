@@ -36,18 +36,24 @@ def configs(name, settings):
         if name == 'app':
             build.update(APP_DISPLAY_NAME='OutcomeGo Dev' if mode == 'Debug' else 'OutcomeGo', APP_URL_SCHEME='outcomego-swift' if mode == 'Debug' else 'outcomego')
             build['ENABLE_TESTABILITY'] = 'YES' if mode == 'Debug' else 'NO'
+            build['EXCLUDED_SOURCE_FILE_NAMES'] = 'Skills.skillsbundle'
         if name == 'share':
             build.update(APP_DISPLAY_NAME='OutcomeGo Dev' if mode == 'Debug' else 'OutcomeGo', APP_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift' if mode == 'Debug' else release['bundleIdentifier'])
         if mode == 'Release' and name in ['app', 'extension', 'share']:
             build.update(PRODUCT_BUNDLE_IDENTIFIER=release['bundleIdentifier'] + {'app': '', 'extension': '.notifications', 'share': '.share'}[name], CURRENT_PROJECT_VERSION=release['buildNumber'], MARKETING_VERSION=release['version'], DEVELOPMENT_TEAM=release['teamIdentifier'], PROVISIONING_PROFILE_SPECIFIER={'app': '$(APP_PROVISIONING_PROFILE)', 'extension': '$(EXTENSION_PROVISIONING_PROFILE)', 'share': '$(SHARE_PROVISIONING_PROFILE)'}[name])
+            build['CODE_SIGN_STYLE'] = '$(OUTCOMEGO_RELEASE_SIGNING_STYLE)'
+            build['"CODE_SIGN_IDENTITY[sdk=iphoneos*]"'] = '$(OUTCOMEGO_RELEASE_SIGNING_IDENTITY)'
+        if mode == 'Debug' and name in ['app', 'extension', 'share']:
+            build['DEVELOPMENT_TEAM'] = '$(OUTCOMEGO_DEBUG_TEAM)'
         if name == 'app': build['APNS_ENVIRONMENT'] = 'development' if mode == 'Debug' else 'production'
         build.update({'SWIFT_OPTIMIZATION_LEVEL': '-Onone' if mode == 'Debug' else '-O', 'SWIFT_ACTIVE_COMPILATION_CONDITIONS': 'DEBUG' if mode == 'Debug' else '', 'DEBUG_INFORMATION_FORMAT': 'dwarf' if mode == 'Debug' else 'dwarf-with-dsym'})
         # Swift packages build only the active architecture in Debug; the targets that import them must match.
         if mode == 'Debug': build['ONLY_ACTIVE_ARCH'] = 'YES'
         if name == 'share': build['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = ('DEBUG ' if mode == 'Debug' else '') + 'SHARE_EXTENSION'
+        if name == 'app': build['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] += ' $(OUTCOMEGO_SIRI_PREVIEW_FLAGS)'
         refs.append(add(name+mode, dict(isa='XCBuildConfiguration', buildSettings=build, name=mode)))
     return add(name+'-config', dict(isa='XCConfigurationList', buildConfigurations=refs, defaultConfigurationIsVisible=0, defaultConfigurationName='Release'))
-common = dict(SWIFT_VERSION='6.0', IPHONEOS_DEPLOYMENT_TARGET='18.0', SDKROOT='iphoneos', TARGETED_DEVICE_FAMILY='1,2', CLANG_ENABLE_MODULES='YES', CODE_SIGN_STYLE='Automatic')
+common = dict(SWIFT_VERSION='6.0', IPHONEOS_DEPLOYMENT_TARGET='18.0', SDKROOT='iphoneos', TARGETED_DEVICE_FAMILY='1,2', CLANG_ENABLE_MODULES='YES', CODE_SIGN_STYLE='Automatic', OUTCOMEGO_DEBUG_TEAM=release['teamIdentifier'], OUTCOMEGO_RELEASE_SIGNING_STYLE='Automatic', OUTCOMEGO_RELEASE_SIGNING_IDENTITY='Apple Development')
 project_config = configs('project', common)
 app_config = configs('app', dict(CODE_SIGN_ENTITLEMENTS='Resources/OutcomeGo.entitlements', PRODUCT_NAME='OutcomeGoNative', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift', INFOPLIST_FILE='Resources/Info.plist', GENERATE_INFOPLIST_FILE='NO', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', CURRENT_PROJECT_VERSION='1', MARKETING_VERSION=release['version'], SWIFT_EMIT_LOC_STRINGS='YES', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks']))
 test_config = configs('test', dict(PRODUCT_NAME='$(TARGET_NAME)', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.uitests', GENERATE_INFOPLIST_FILE='YES', TEST_TARGET_NAME='OutcomeGoNative', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks', '@loader_path/Frameworks']))
@@ -64,7 +70,7 @@ for filename, kind in [('NotificationService.swift', 'sourcecode.swift'), ('Robo
     objects[main]['children'].append(ref)
     build = add('notification-build-'+filename, dict(isa='PBXBuildFile', fileRef=ref))
     (extension_sources if filename.endswith('.swift') else extension_resources).append(build)
-extension_config = configs('extension', dict(PRODUCT_NAME='OutcomeGoNotifications', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.notifications', INFOPLIST_FILE='NotificationService/Info.plist', GENERATE_INFOPLIST_FILE='NO', CODE_SIGN_ENTITLEMENTS='NotificationService/NotificationService.entitlements', CURRENT_PROJECT_VERSION='1', MARKETING_VERSION=release['version'], APPLICATION_EXTENSION_API_ONLY='YES', SKIP_INSTALL='YES', SWIFT_VERSION='5.0', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']))
+extension_config = configs('extension', dict(PRODUCT_NAME='OutcomeGoNotifications', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.notifications', INFOPLIST_FILE='NotificationService/Info.plist', GENERATE_INFOPLIST_FILE='NO', CURRENT_PROJECT_VERSION='1', MARKETING_VERSION=release['version'], APPLICATION_EXTENSION_API_ONLY='YES', SKIP_INSTALL='YES', SWIFT_VERSION='5.0', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']))
 extension_phases = phases('extension', extension_resources)
 objects[uid('extension-sources')]['files'] = extension_sources
 extension_target = add('extension-target', dict(isa='PBXNativeTarget', name='OutcomeGoNotifications', buildConfigurationList=extension_config, buildPhases=extension_phases, buildRules=[], dependencies=[], productName='OutcomeGoNotifications', productReference=extension, productType='com.apple.product-type.app-extension'))
@@ -87,12 +93,13 @@ def share_file(path, kind, ref=None, app_too=False):
     if app_too:
         objects[uid('app-sources' if swift else 'app-resources')]['files'].append(add('app-build-'+path, dict(isa='PBXBuildFile', fileRef=ref)))
 share_file('ShareExtension/ShareViewController.swift', 'sourcecode.swift')
+share_file('Sources/Localizable.xcstrings', 'text.json.xcstrings')
 share_file('ShareExtension/ConversationDonation.swift', 'sourcecode.swift', app_too=True)
 share_file('NotificationService/RobotNotificationArtwork.json', 'text.json', ref=uid('notification-RobotNotificationArtwork.json'), app_too=True)
 share_file('NotificationService/RobotNotificationAvatar.swift', 'sourcecode.swift', ref=uid('notification-RobotNotificationAvatar.swift'), app_too=True)
-for path in ['Sources/Core/API.swift', 'Sources/Core/Models.swift', 'Sources/Core/ShareDirectory.swift', 'Sources/Core/UserFacingError.swift', 'Sources/Core/SessionRecord.swift', 'Sources/App/SecureSession.swift', 'Sources/App/NativeDesign.swift']:
+for path in ['Sources/Core/API.swift', 'Sources/Core/AppLanguage.swift', 'Sources/Core/Models.swift', 'Sources/Core/ShareDirectory.swift', 'Sources/Core/UserFacingError.swift', 'Sources/Core/SessionRecord.swift', 'Sources/App/SecureSession.swift', 'Sources/App/NativeDesign.swift']:
     share_file(path, 'sourcecode.swift')
-share_config = configs('share', dict(PRODUCT_NAME='OutcomeGoShare', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.share', INFOPLIST_FILE='ShareExtension/Info.plist', GENERATE_INFOPLIST_FILE='NO', CODE_SIGN_ENTITLEMENTS='ShareExtension/ShareExtension.entitlements', CURRENT_PROJECT_VERSION='1', MARKETING_VERSION=release['version'], APPLICATION_EXTENSION_API_ONLY='YES', SKIP_INSTALL='YES', SWIFT_VERSION='5.0', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']))
+share_config = configs('share', dict(PRODUCT_NAME='OutcomeGoShare', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.share', INFOPLIST_FILE='ShareExtension/Info.plist', GENERATE_INFOPLIST_FILE='NO', CODE_SIGN_ENTITLEMENTS='ShareExtension/ShareExtension.entitlements', CURRENT_PROJECT_VERSION='1', MARKETING_VERSION=release['version'], APPLICATION_EXTENSION_API_ONLY='YES', SKIP_INSTALL='YES', SWIFT_VERSION='5.0', SWIFT_EMIT_LOC_STRINGS='YES', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']))
 share_phases = phases('share', share_resources)
 objects[uid('share-sources')]['files'] = share_sources
 share_target = add('share-target', dict(isa='PBXNativeTarget', name='OutcomeGoShare', buildConfigurationList=share_config, buildPhases=share_phases, buildRules=[], dependencies=[], productName='OutcomeGoShare', productReference=share, productType='com.apple.product-type.app-extension'))
@@ -125,7 +132,7 @@ system_tests = add('system-tests', dict(isa='PBXFileSystemSynchronizedRootGroup'
 objects[main]['children'].append(system_tests)
 system_config = configs('system-tests', dict(PRODUCT_NAME='OutcomeGoSystemTests', PRODUCT_BUNDLE_IDENTIFIER='dev.outcomego.mobile.swift.system-tests', GENERATE_INFOPLIST_FILE='YES', SWIFT_VERSION='6.0', TEST_HOST='$(BUILT_PRODUCTS_DIR)/OutcomeGoNative.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OutcomeGoNative', BUNDLE_LOADER='$(TEST_HOST)'))
 system_target = add('system-test-target', dict(isa='PBXNativeTarget', name='OutcomeGoSystemTests', buildConfigurationList=system_config, buildPhases=phases('system-tests'), buildRules=[], dependencies=[dependency], fileSystemSynchronizedGroups=[system_tests], productName='OutcomeGoSystemTests', productReference=system_test_ref, productType='com.apple.product-type.bundle.unit-test'))
-project = add('project', dict(isa='PBXProject', attributes={'BuildIndependentTargetsInParallel':'YES', 'LastUpgradeCheck':'2660', 'TargetAttributes':{app_target:{'CreatedOnToolsVersion':'26.6','SystemCapabilities':{'com.apple.Push':{'enabled':1},'com.apple.BackgroundModes':{'enabled':1}}}, test_target:{'CreatedOnToolsVersion':'26.6','TestTargetID':app_target}}}, buildConfigurationList=project_config, compatibilityVersion='Xcode 16.0', developmentRegion='en', hasScannedForEncodings=0, knownRegions=['en', 'Base'], mainGroup=main, packageReferences=list(package_refs.values()), productRefGroup=products, projectDirPath='', projectRoot='', targets=[app_target, test_target, extension_target, share_target]))
+project = add('project', dict(isa='PBXProject', attributes={'BuildIndependentTargetsInParallel':'YES', 'LastUpgradeCheck':'2660', 'TargetAttributes':{app_target:{'CreatedOnToolsVersion':'26.6','SystemCapabilities':{'com.apple.Push':{'enabled':1},'com.apple.BackgroundModes':{'enabled':1}}}, test_target:{'CreatedOnToolsVersion':'26.6','TestTargetID':app_target}}}, buildConfigurationList=project_config, compatibilityVersion='Xcode 16.0', developmentRegion='en', hasScannedForEncodings=0, knownRegions=['en', 'Base', 'zh-Hans'], mainGroup=main, packageReferences=list(package_refs.values()), productRefGroup=products, projectDirPath='', projectRoot='', targets=[app_target, test_target, extension_target, share_target]))
 objects[project]['targets'].append(system_target)
 
 directory = root / 'OutcomeGoNative.xcodeproj'

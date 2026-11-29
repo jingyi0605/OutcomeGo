@@ -10,7 +10,7 @@ struct SettingsView: View {
   @AppStorage("appearance") private var appearance = "system"
   @AppStorage("accent") private var accent = "black"
   @AppStorage("haptics") private var haptics = true
-  @AppStorage("language") private var language = AppLanguage.default.rawValue
+  @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.default.rawValue
   @State private var signOut = false
   @State private var streamBotReplies: Bool?
   @State private var savingStreamSetting = false
@@ -102,10 +102,13 @@ struct SettingsView: View {
         SystemDiscoverySettings()
         LocationSharingSettings()
         Section {
-          Picker("Language", selection: $language) {
-            ForEach(AppLanguage.allCases) { option in
-              Text(option.label).tag(option.rawValue)
-            }
+          Picker("Language", selection: Binding(
+            get: { AppLanguage.normalized(language) },
+            set: { language = $0.rawValue }
+          )) {
+            Text("System").tag(AppLanguage.system)
+            Text(verbatim: "English").tag(AppLanguage.english)
+            Text(verbatim: "简体中文").tag(AppLanguage.simplifiedChinese)
           }
           .accessibilityIdentifier("language-picker")
         } header: {
@@ -125,8 +128,7 @@ struct SettingsView: View {
           } label: {
             LabeledContent(
               "Appearance",
-              value: (appearance == "system" ? "System" : appearance == "dark" ? "Dark" : "Light")
-                + " · " + accent.capitalized
+              value: L10n.text("\(appearanceLabel) · \(accentLabel)")
             ).frame(maxWidth: .infinity).contentShape(Rectangle())
           }.accessibilityIdentifier("appearance-picker").foregroundStyle(NativePalette.text)
           Toggle("App haptics", isOn: $haptics).tint(NativePalette.toggle)
@@ -136,7 +138,7 @@ struct SettingsView: View {
           Link("Help Center", destination: URL(string: "https://github.com/jingyi0605/OutcomeGo/blob/OutcomeGo/README.md")!)
         }
         Section {
-          Button(store.requiresAuthentication ? "Sign out" : "Disconnect", role: .destructive) {
+          Button(store.requiresAuthentication ? L10n.text("Sign out") : L10n.text("Disconnect"), role: .destructive) {
             signOut = true
           }.disabled(store.busy.contains("sign-out")).accessibilityIdentifier("sign-out")
         }
@@ -229,6 +231,18 @@ struct SettingsView: View {
     }
   }
 
+  private var appearanceLabel: String {
+    switch appearance {
+    case "dark": L10n.text("Dark")
+    case "light": L10n.text("Light")
+    default: L10n.text("System")
+    }
+  }
+
+  private var accentLabel: String {
+    accent == "blue" ? L10n.text("Blue") : L10n.text("Black")
+  }
+
   private func saveStreamSetting(_ enabled: Bool) async {
     guard !savingStreamSetting else { return }
     savingStreamSetting = true
@@ -292,8 +306,10 @@ struct ManageDevicesView: View {
   static func lastOpened(_ value: String, now: Date = Date()) -> String {
     let parser = ISO8601DateFormatter()
     parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    guard let date = parser.date(from: value) ?? ISO8601DateFormatter().date(from: value) else { return "Not opened yet" }
-    return "Last opened " + RelativeDateTimeFormatter().localizedString(for: date, relativeTo: now)
+    guard let date = parser.date(from: value) ?? ISO8601DateFormatter().date(from: value) else { return L10n.text("Not opened yet") }
+    let formatter = RelativeDateTimeFormatter()
+    formatter.locale = AppLanguage.current.formattingLocale
+    return L10n.text("Last opened \(formatter.localizedString(for: date, relativeTo: now))")
   }
   private func load() async {
     do {
@@ -398,7 +414,7 @@ struct ServerStatusSections: View {
 }
 
 struct ConversationDetails: View {
-  private enum ProfileField: Hashable { case name, title, description, instructions, voice }
+  private enum ProfileField: Hashable { case name, title, description, voice }
   @FocusState private var focusedProfile: ProfileField?
   @Environment(AppStore.self) private var store
   @Environment(\.dismiss) private var dismiss
@@ -406,7 +422,6 @@ struct ConversationDetails: View {
   let channelID: String
   @State private var name = ""
   @State private var description = ""
-  @State private var instructions = ""
   @State private var voice = ""
   @State private var savedVoice = ""
   @State private var members: Set<String> = []
@@ -461,29 +476,14 @@ struct ConversationDetails: View {
             }
           }.listRowBackground(NativePalette.assistant)
           if bot != nil {
+            characterSection
             Section {
-              RobotIdentityPicker(icon: $icon, color: $color, showsPreview: false)
-              Button("Reset to default") {
-                icon = "classic"
-                color = "#A47952"
-                resetAvatar = true
-              }
-              .foregroundStyle(NativePalette.link)
-            } header: {
-              Text("Character").font(.footnote).foregroundStyle(NativePalette.faint)
-            } footer: {
-              Text(
-                bot?.hasAvatar == true
-                  ? "Changing the robot replaces the current custom photo."
-                  : "How this Bot’s mark looks everywhere"
-              ).font(.system(size: 14)).foregroundStyle(NativePalette.faint)
-                .listRowInsets(EdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18))
-            }.listRowBackground(NativePalette.assistant)
-            Section("Realtime voice") {
               TextField("Voice or speaker ID", text: $voice)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("profile-voice")
                 .focused($focusedProfile, equals: .voice)
+            } header: {
+              Text("Realtime voice")
             } footer: {
               Text("Leave blank to use the server default voice.")
             }.listRowBackground(NativePalette.assistant)
@@ -494,17 +494,13 @@ struct ConversationDetails: View {
                     TextField("Description", text: $description, axis: .vertical).lineLimit(2...5)
                       .accessibilityIdentifier("profile-description")
                   }
-                  Section("Instructions") {
-                    TextEditor(text: $instructions).frame(minHeight: 220)
-                      .accessibilityIdentifier("profile-instructions")
-                  }
-                }.navigationTitle("Instructions").navigationBarTitleDisplayMode(.inline)
+                }.navigationTitle("Description").navigationBarTitleDisplayMode(.inline)
                   .scrollDismissesKeyboard(.interactively)
               } label: {
                 HStack(spacing: 14) {
                   Image(systemName: "doc.text").font(.system(size: 17))
                     .foregroundStyle(NativePalette.muted).frame(width: 20)
-                  Text("Instructions")
+                  Text("Description")
                 }
               }
             }.listRowBackground(NativePalette.assistant)
@@ -542,7 +538,7 @@ struct ConversationDetails: View {
               } label: {
                 HStack(spacing: 14) {
                   Image(systemName: "square.and.arrow.up").font(.system(size: 17)).frame(width: 20)
-                  Text(exportingTemplate ? "Preparing template…" : "Share as template")
+                  Text(exportingTemplate ? L10n.text("Preparing template…") : L10n.text("Share as template"))
                 }
               }.foregroundStyle(NativePalette.link).disabled(exportingTemplate)
                 .accessibilityIdentifier("profile-share-template")
@@ -576,7 +572,7 @@ struct ConversationDetails: View {
           }
           ToolbarItem(placement: .topBarTrailing) {
             if profileChanged {
-              Button(saving ? "Saving…" : "Save") { Task { await save() } }.disabled(!canSaveProfile)
+              Button(saving ? L10n.text("Saving…") : L10n.text("Save")) { Task { await save() } }.disabled(!canSaveProfile)
               .accessibilityIdentifier("profile-save")
             } else if bot != nil {
               Button {
@@ -612,7 +608,7 @@ struct ConversationDetails: View {
           do {
             let routines = try await store.fetch(routinePath, as: [Routine].self)
             guard let routine = routines.first(where: { $0.id == id }) else {
-              throw APIError("This routine is no longer available.")
+              throw APIError(L10n.text("This routine is no longer available."))
             }
             editingRoutine = routine
           } catch { failure = UserFacingError.message(error) }
@@ -623,7 +619,6 @@ struct ConversationDetails: View {
           initialized = true
           name = channel?.name ?? ""
           description = bot?.description ?? channel?.description ?? ""
-          instructions = bot?.instructions ?? ""
           icon = bot?.icon ?? "chip"
           color = bot?.color ?? "#A47952"
           title = bot?.title ?? ""
@@ -664,6 +659,25 @@ struct ConversationDetails: View {
         }
     }
   }
+  private var characterSection: some View {
+    Section {
+      RobotIdentityPicker(icon: $icon, color: $color, showsPreview: false)
+      Button("Reset to default") {
+        icon = "classic"
+        color = "#A47952"
+        resetAvatar = true
+      }
+      .foregroundStyle(NativePalette.link)
+    } header: {
+      Text("Character").font(.footnote).foregroundStyle(NativePalette.faint)
+    } footer: {
+      Text(bot?.hasAvatar == true
+        ? "Changing the robot replaces the current custom photo."
+        : "How this Bot’s mark looks everywhere")
+        .font(.system(size: 14)).foregroundStyle(NativePalette.faint)
+        .listRowInsets(EdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18))
+    }.listRowBackground(NativePalette.assistant)
+  }
   private var sideControls: some View {
     VStack(spacing: 12) {
       ChatChromeButton(title: "Back", symbol: "chevron.left", symbolSize: 18, symbolWeight: .regular) {
@@ -690,7 +704,7 @@ struct ConversationDetails: View {
           Task { await store.mutate("/api/v0/bots/\(API.segment(bot.id))/retry") }
         }
       }
-      Button(channel?.isGroup == true ? "Delete group" : "Delete bot", role: .destructive) {
+      Button(channel?.isGroup == true ? L10n.text("Delete group") : L10n.text("Delete bot"), role: .destructive) {
         deleting = true
       }
     } label: {
@@ -708,7 +722,7 @@ struct ConversationDetails: View {
     initialized
       && (name != (channel?.name ?? "")
         || description != (bot?.description ?? channel?.description ?? "")
-        || instructions != (bot?.instructions ?? "") || title != (bot?.title ?? "")
+        || title != (bot?.title ?? "")
         || voice != savedVoice
         || icon != (bot?.icon ?? "chip") || color != (bot?.color ?? "#A47952")
         || resetAvatar || members != Set(channel?.members.map(\.botId) ?? []))
@@ -716,7 +730,7 @@ struct ConversationDetails: View {
   private var canSaveProfile: Bool {
     !saving && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && !(channel?.isGroup == true && name.count > 80) && title.count <= 120
-      && description.count <= 2_000 && instructions.count <= 20_000
+      && description.count <= 2_000
       && !(channel?.isGroup == true && (members.isEmpty || members.count > 6))
   }
   private func mayLeaveProfile() -> Bool {
@@ -756,7 +770,7 @@ struct ConversationDetails: View {
     if let bot {
       var fields: [String: JSON] = [
         "name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)),
-        "description": .string(description), "instructions": .string(instructions),
+        "description": .string(description),
         "title": .string(title),
         "voice": .string(voice),
       ]

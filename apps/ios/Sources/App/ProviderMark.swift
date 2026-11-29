@@ -124,12 +124,10 @@ struct ProviderIconView: View {
   var size: CGFloat = 20
   var body: some View {
     if let name, UIImage(named: "ProviderIcon-" + name) != nil {
-      let image = Image("ProviderIcon-" + name).resizable().scaledToFit()
-      Group {
-        if name.hasSuffix("-color") { image } else {
-          image.renderingMode(.template).foregroundStyle(.primary)
-        }
-      }.frame(width: size, height: size).accessibilityHidden(true)
+      Image("ProviderIcon-" + name)
+        .renderingMode(name.hasSuffix("-color") ? .original : .template)
+        .resizable().scaledToFit().foregroundStyle(.primary)
+        .frame(width: size, height: size).accessibilityHidden(true)
     }
   }
 }

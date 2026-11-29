@@ -18,7 +18,7 @@ struct SystemIntentClient {
   static func savedSession() throws -> SessionRecord {
     guard !UserDefaults.standard.bool(forKey: LocalDataReset.pendingKey),
       let session = try SecureSession.read() else {
-      throw APIError("Open OutcomeGo and connect to your server first.")
+      throw APIError(L10n.text("Open OutcomeGo and connect to your server first."))
     }
     return session
   }
@@ -61,7 +61,7 @@ struct SystemIntentClient {
   static func validateSession(_ session: SessionRecord) throws {
     guard !UserDefaults.standard.bool(forKey: LocalDataReset.pendingKey),
       let current = try SecureSession.read(), current.sameCredentials(as: session) else {
-      throw APIError("Your OutcomeGo account changed. Choose the conversation again.")
+      throw APIError(L10n.text("Your OutcomeGo account changed. Choose the conversation again."))
     }
   }
 
@@ -70,7 +70,7 @@ struct SystemIntentClient {
   func identifier(_ value: String, kind: SystemEntityID.Kind) throws -> SystemEntityID {
     try validateSession()
     guard let id = SystemEntityID(value), id.matches(scope: scope, kind: kind) else {
-      throw APIError("This item belongs to a different OutcomeGo account. Choose it again.")
+      throw APIError(L10n.text("This item belongs to a different OutcomeGo account. Choose it again."))
     }
     return id
   }
@@ -83,7 +83,7 @@ struct SystemIntentClient {
     let id = try identifier(value, kind: kind)
     guard let target = destinations.first(where: { $0.id == id.channelID }),
       kind != .bot || target.bot?.id == id.localID else {
-      throw APIError("This conversation is no longer available in OutcomeGo.")
+      throw APIError(L10n.text("This conversation is no longer available in OutcomeGo."))
     }
     return target
   }
@@ -139,13 +139,13 @@ struct SystemIntentClient {
     let routines = try await api.get("/api/v0/\(owner)/routines", as: [Routine].self)
     try validateSession()
     guard let routine = routines.first(where: { $0.id == id.localID }) else {
-      throw APIError("This routine is no longer available in OutcomeGo.")
+      throw APIError(L10n.text("This routine is no longer available in OutcomeGo."))
     }
     return routine
   }
 
   func upload(_ files: [IntentFile]) async throws -> [Asset] {
-    guard files.count <= Draft.maxAttachments else { throw APIError("A message can contain up to \(Draft.maxAttachments) attachments.") }
+    guard files.count <= Draft.maxAttachments else { throw APIError(L10n.text("A message can contain up to \(Draft.maxAttachments) attachments.")) }
     var assets: [Asset] = []
     for file in files {
       try validateSession()
@@ -170,7 +170,7 @@ struct SystemIntentClient {
 
   func send(to target: ShareDestination, text: String, files: [IntentFile] = []) async throws -> Message {
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else {
-      throw APIError("Add instructions or an attachment to send to your Bot.")
+      throw APIError(L10n.text("Add instructions or an attachment to send to your Bot."))
     }
     let assets = try await upload(files)
     try validateSession()
@@ -193,13 +193,13 @@ struct SystemIntentClient {
     // exported just because a caller supplies a valid server asset identifier.
     guard let data = Data(base64Encoded: id.localID),
       let parts = try? JSONDecoder().decode([String].self, from: data), parts.count == 3 else {
-      throw APIError("This attachment is no longer available.")
+      throw APIError(L10n.text("This attachment is no longer available."))
     }
     let messageID = SystemEntityID(scope: scope, kind: .message,
       channelID: id.channelID, localID: parts[0]).value
     guard let message = try await messages(for: [messageID]).first,
       let asset = message.attachments.first(where: { $0.assetId == parts[1] && $0.fileName == parts[2] }) else {
-      throw APIError("This attachment is no longer available.")
+      throw APIError(L10n.text("This attachment is no longer available."))
     }
     return (message, asset)
   }

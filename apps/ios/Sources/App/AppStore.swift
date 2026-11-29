@@ -64,10 +64,13 @@ final class AppStore {
   private var catchUpSync: UUID?
   var connecting = false
   var busy: Set<String> = []
+  var draftPresses: [String: DraftPress] = [:]
+  var draftPressFailures: [String: String] = [:]
   var navigation: [String] = [] {
     didSet {
       navigationGeneration = UUID()
       openingNotification = nil
+      if navigation.last != fetchedOpening { fetchedOpening = nil }
       botVoiceLaunch.cancelPending(unless: navigation.last)
     }
   }
@@ -75,7 +78,37 @@ final class AppStore {
   var focusedMessage: String?
   var focusedNotification: String?
   private(set) var openingNotification: UUID?
-  var activeChannel: String?
+  var activeChannel: String? {
+    didSet {
+      guard let activeChannel, activeChannel != oldValue else { return }
+      if fetchedOpening == activeChannel {
+        fetchedOpening = nil
+      } else {
+        catchUpPending.insert(activeChannel)
+      }
+    }
+  }
+  private var caughtUpThrough: [String: String] = [:]
+  @ObservationIgnored private var catchUpPending: Set<String> = []
+  @ObservationIgnored private var fetchedOpening: String?
+
+  func arrivedLive(_ message: Message) -> Bool {
+    guard let caughtUp = caughtUpThrough[message.channelId] else { return false }
+    return MessageMerge.less(caughtUp, message.sequence)
+  }
+
+  private func noteCaughtUp(_ channelID: String) {
+    catchUpPending.remove(channelID)
+    guard let newest = messages(channelID).last?.sequence else { return }
+    if let known = caughtUpThrough[channelID], !MessageMerge.less(known, newest) { return }
+    caughtUpThrough[channelID] = newest
+  }
+
+  private func showConversation(_ channelID: String, fetched: Bool) {
+    fetchedOpening = fetched && activeChannel != channelID && historyWindows[channelID]?.hasLater != true
+      ? channelID : nil
+    navigation = [channelID]
+  }
   var histories: [String: History] = [:]
   private(set) var historyLoadFailures: Set<String> = []
   var historyWindows: [String: HistoryWindow] = [:]
@@ -110,9 +143,23 @@ final class AppStore {
   /// arrive, or be tapped, before the next bootstrap knows about its message.
   private var notifiedLatest: [String: String] = [:]
   private var unreadIntents: [String: UUID] = [:]
-  @ObservationIgnored private var sidebarWrite: (id: UUID, task: Task<JSON?, Never>)?
+  @ObservationIgnored private var sidebarWrite: (id: UUID, task: Task<JSON?, Error>)?
+  @ObservationIgnored private var sidebarVersion: SidebarLayoutVersion?
+  @ObservationIgnored private var sidebarKeepsLocalDetails = false
   private var needsIdentityRefresh = false
-  private var generation = UUID()
+  @ObservationIgnored private var questionReceiptCaches: [String: QuestionReceiptCache] = [:]
+  @ObservationIgnored private var questionReceiptOrder: [String] = []
+  private var generation = UUID() {
+    didSet {
+      sidebarWrite = nil
+      sidebarVersion = nil
+      sidebarKeepsLocalDetails = false
+      questionReceiptCaches.removeAll()
+      questionReceiptOrder.removeAll()
+      draftPresses.removeAll()
+      draftPressFailures.removeAll()
+    }
+  }
   private var sending = false
   private var flushRequested = false
   private(set) var activeSendID: String?
@@ -152,6 +199,21 @@ final class AppStore {
   }
   func channel(_ id: String) -> Channel? { channels.first { $0.id == id } }
   func messages(_ id: String) -> [Message] { state.messages[id] ?? [] }
+  func questionMessages(_ channelID: String) -> [Message] {
+    let latest = state.bootstrap?.latestMessages.filter { $0.channelId == channelID } ?? []
+    return QuestionLifecycle.project(questionAwareMerge(messages(channelID), latest, channel: channelID),
+      pending: state.outbox.filter { $0.channelId == channelID })
+  }
+  private func questionAwareMerge(_ existing: [Message], _ incoming: [Message], channel: String,
+    observed: [Message] = []) -> [Message] {
+    questionReceiptOrder = [channel] + questionReceiptOrder.filter { $0 != channel }
+    questionReceiptOrder = Array(questionReceiptOrder.prefix(4))
+    questionReceiptCaches = questionReceiptCaches.filter { questionReceiptOrder.contains($0.key) }
+    var receipts = questionReceiptCaches[channel] ?? QuestionReceiptCache()
+    let result = receipts.merge(existing, incoming, remembering: messages(channel) + observed)
+    questionReceiptCaches[channel] = receipts
+    return result
+  }
   /// The channel's newest known message, for previews. Bootstrap can know a
   /// newer one than a loaded transcript, which receives it with its next page.
   func latestMessage(_ id: String) -> Message? {
@@ -380,7 +442,7 @@ final class AppStore {
       validatedServer = candidate.baseURL.absoluteString
       if mode == "required", username.isEmpty || password.isEmpty {
         authPath = [.endpoint, .credentials]
-        throw APIError("Enter your OutcomeGo username and password.")
+        throw APIError(L10n.text("Enter your OutcomeGo username and password."))
       }
       try await completeConnection(
         candidate, mode: mode, username: username, password: password, epoch: epoch)
@@ -404,11 +466,11 @@ final class AppStore {
     let login: (token: String?, userID: String, name: String)
     if mode == "required" {
       guard !username.trimmingCharacters(in: .whitespaces).isEmpty, !password.isEmpty else {
-        throw APIError("Enter your OutcomeGo username and password.")
+        throw APIError(L10n.text("Enter your OutcomeGo username and password."))
       }
       let response = try await candidate.signIn(username: username, password: password)
       guard !response.user["id"].string.isEmpty else {
-        throw APIError("The server did not identify your account.")
+        throw APIError(L10n.text("The server did not identify your account."))
       }
       login = (
         response.token, response.user["id"].string,
@@ -506,6 +568,8 @@ final class AppStore {
     historyLoadFailures.removeAll()
     historyWindows = [:]
     historyOpenings = [:]
+    caughtUpThrough = [:]
+    catchUpPending = []
     if let systemScope, systemScope != scope {
       systemDraft = nil
       pendingSystemItem = nil
@@ -541,7 +605,7 @@ final class AppStore {
         do {
           guard pending.requestID == systemOpenGeneration else { return }
           guard !pending.record || Date.now.timeIntervalSince(pending.createdAt) < 30 else {
-            throw APIError("Run the voice-note shortcut again to start recording.")
+            throw APIError(L10n.text("Run the voice-note shortcut again to start recording."))
           }
           try await openSystemItem(pending.id, draft: pending.draft,
             attachments: pending.attachments, recordVoiceNote: pending.record)
@@ -567,6 +631,10 @@ final class AppStore {
     decideOnboarding()
     if !testing, directoryChanged { TeamAppShortcuts.updateAppShortcutParameters() }
     for (channel, messages) in Dictionary(grouping: bootstrap.latestMessages, by: \.channelId) {
+      if var receipts = questionReceiptCaches[channel] {
+        receipts.observe(messages)
+        questionReceiptCaches[channel] = receipts
+      }
       // Bootstrap carries only each channel's newest message. A loaded
       // transcript takes new messages from its next history page instead, so
       // earlier ones never appear above a newer one already on screen.
@@ -582,7 +650,7 @@ final class AppStore {
           if updates.contains(where: { !known.contains($0.id) }) {
             state.incompleteHistoryChannels = (state.incompleteHistoryChannels ?? []).union([channel])
           }
-          state.messages[channel] = MessageMerge.merge(self.messages(channel), updates)
+          state.messages[channel] = questionAwareMerge(self.messages(channel), updates, channel: channel)
         }
       } else {
         merge(messages, channel: channel)
@@ -610,7 +678,7 @@ final class AppStore {
         if case .failure(let error) = result {
           Task { @MainActor [weak self] in
             guard let self, self.generation == epoch else { return }
-            self.error = "Could not save data on this iPhone: \(error.localizedDescription)"
+            self.error = L10n.text("Could not save data on this iPhone: \(error.localizedDescription)")
           }
         }
       }
@@ -621,10 +689,10 @@ final class AppStore {
     persistenceTask = nil
     guard phase == .ready else { return }
     do { try writer?.saveNow(savedSnapshot) }
-    catch { self.error = "Could not save data on this iPhone: \(error.localizedDescription)" }
+    catch { self.error = L10n.text("Could not save data on this iPhone: \(error.localizedDescription)") }
   }
   private func commit(_ next: SavedState) throws {
-    guard let writer else { throw APIError("Connect before saving a message.") }
+    guard let writer else { throw APIError(L10n.text("Connect before saving a message.")) }
     persistenceTask?.cancel()
     persistenceTask = nil
     try writer.saveNow(next)
@@ -653,10 +721,10 @@ final class AppStore {
     try stage(channel: channel) { try $0.stage(fileAt: url, fileName: name, mimeType: mime) }
   }
   private func stage(channel: String, write: (DiskStore) throws -> StagedFile) throws {
-    guard let disk else { throw APIError("Connect to a server before attaching a file.") }
+    guard let disk else { throw APIError(L10n.text("Connect to a server before attaching a file.")) }
     var draft = draft(channel)
     guard draft.attachments.count + (draft.stagedFiles?.count ?? 0) < Draft.maxAttachments else {
-      throw APIError("A message can contain up to \(Draft.maxAttachments) attachments.")
+      throw APIError(L10n.text("A message can contain up to \(Draft.maxAttachments) attachments."))
     }
     let file = try write(disk)
     draft.stagedFiles = (draft.stagedFiles ?? []) + [file]
@@ -699,11 +767,7 @@ final class AppStore {
       online = true
       syncUnavailable = false
       persist()
-      let root = try await api.request("/api/v0/settings")
-      guard epoch == generation, !Task.isCancelled else { return false }
-      if root["settings"]["sidebarPreferences"]["version"].int == 2 {
-        applySidebarSnapshot(root["settings"]["sidebarPreferences"])
-      }
+      try await refreshSidebar(api: api, epoch: epoch)
       // Pending sends are separate from loading the main screen's state.
       stateSyncs.remove(sync)
       if flushPending { await flush() }
@@ -809,7 +873,7 @@ final class AppStore {
     let members = group ? participantIDs : []
     let botID = group ? (defaultSpeakerID.flatMap { members.contains($0) ? $0 : nil } ?? members.first) : bot(for: channel)?.id
     guard let api, let botID else {
-      error = "Realtime voice needs a Bot conversation, or a group with at least one member selected."
+      error = L10n.text("Realtime voice needs a Bot conversation, or a group with at least one member selected.")
       return
     }
     liveVoiceSession?.stop()
@@ -849,6 +913,7 @@ final class AppStore {
       NativeNotifications.shared.setForeground(active)
     #endif
     if active {
+      if let activeChannel { catchUpPending.insert(activeChannel) }
       #if canImport(UIKit)
         if launchComplete { Task { await NativeNotifications.shared.resume() } }
       #endif
@@ -895,6 +960,7 @@ final class AppStore {
       syncBackgroundHistories(epoch: epoch)
       var cursor = state.bootstrap?.cursor ?? "0"
       var delay: UInt64 = 1
+      var nextSidebarRefresh = ContinuousClock.now + .seconds(25)
       while !Task.isCancelled, epoch == generation, phase == .ready, let api {
         do {
           let wasOnline = online
@@ -917,19 +983,26 @@ final class AppStore {
             apply(bootstrap)
             if reconnectSync != nil {
               Task { if epoch == generation { await refreshSidebarPlugins() } }
-              let root = try await api.request("/api/v0/settings")
-              try Task.checkCancellation()
-              guard epoch == generation else { return }
-              if root["settings"]["sidebarPreferences"]["version"].int == 2 {
-                applySidebarSnapshot(root["settings"]["sidebarPreferences"])
-              }
+              try await refreshSidebar(api: api, epoch: epoch)
+              nextSidebarRefresh = .now + .seconds(25)
             }
             if let activeChannel {
-              try await fetchHistory(activeChannel, before: nil, api: api, epoch: epoch)
+              try await fetchHistory(activeChannel, before: nil, api: api, epoch: epoch,
+                live: reconnectSync == nil && !batch.events.isEmpty)
             }
             syncBackgroundHistories(epoch: epoch)
             cursor = bootstrap.cursor
             persist()
+          }
+          if ContinuousClock.now >= nextSidebarRefresh, sidebarWrite == nil {
+            nextSidebarRefresh = .now + .seconds(25)
+            do {
+              try await refreshSidebar(api: api, epoch: epoch, timeout: 5)
+            } catch let error as APIError where error.unauthorized {
+              throw error
+            } catch {
+              guard epoch == generation, !Task.isCancelled else { return }
+            }
           }
           syncUnavailable = false
           needsReconciliation = false
@@ -972,7 +1045,7 @@ final class AppStore {
         needsIdentityRefresh = false
       } catch {
         guard epoch == generation, !Task.isCancelled else { return false }
-        handle(APIError("Your session expired. Sign in again.", status: 401))
+        handle(APIError(L10n.text("Your session expired. Sign in again."), status: 401))
         return false
       }
     }
@@ -1038,7 +1111,7 @@ final class AppStore {
       }
     }
   }
-  private func fetchHistory(_ id: String, before: String?, api: API, epoch: UUID) async throws {
+  private func fetchHistory(_ id: String, before: String?, api: API, epoch: UUID, live: Bool = false) async throws {
     // Poll reconciliation also comes here. A search context already has its
     // own contiguous page; only explicit pagination should extend that window.
     guard before != nil || historyWindows[id]?.hasLater != true else { return }
@@ -1075,7 +1148,7 @@ final class AppStore {
       state.incompleteHistoryChannels?.remove(id)
     }
     if before != nil {
-      state.messages[id] = MessageMerge.merge(messages(id), page.threadContext + page.messages)
+      state.messages[id] = questionAwareMerge(messages(id), page.threadContext + page.messages, channel: id)
       historyWindows[id]?.extend(page.messages, earlier: true, hasMore: page.hasMore)
       histories[id] = page
     } else if histories[id] == nil {
@@ -1085,6 +1158,7 @@ final class AppStore {
       // a disconnected latest page. Polling may still update rows in that window.
       merge(page.threadContext + page.messages, channel: id)
     }
+    if before == nil, !live || catchUpPending.contains(id) { noteCaughtUp(id) }
     persist()
   }
   func merge(_ incoming: [Message], channel: String) {
@@ -1093,7 +1167,7 @@ final class AppStore {
     let visible = incoming.filter {
       ids.contains($0.id) || historyWindows[channel]?.contains($0) != false
     }
-    state.messages[channel] = MessageMerge.merge(existing, visible)
+    state.messages[channel] = questionAwareMerge(existing, visible, channel: channel, observed: incoming)
     confirmDelivery(incoming)
   }
   private func confirmDelivery(_ incoming: [Message]) {
@@ -1109,7 +1183,8 @@ final class AppStore {
     histories[page.channelId] = page
     historyWindows[page.channelId] = HistoryWindow(
       messages: page.messages, hasEarlier: page.hasMore, hasLater: false)
-    state.messages[page.channelId] = MessageMerge.merge(page.threadContext, page.messages)
+    state.messages[page.channelId] = questionAwareMerge(page.threadContext, page.messages, channel: page.channelId)
+    noteCaughtUp(page.channelId)
   }
   @discardableResult
   func loadContext(_ channelID: String, messageID: String, preservingTimeline: Bool = false,
@@ -1130,21 +1205,22 @@ final class AppStore {
         navigationGeneration == navigation, historyOpenings[channelID] == request,
         !preservingTimeline || historyWindows[channelID]?.id == windowID else { return false }
       guard page.channelId == channelID else {
-        throw APIError("This message belongs to another conversation.")
+        throw APIError(L10n.text("This message belongs to another conversation."))
       }
       confirmDelivery(page.threadContext + page.messages)
       if preservingTimeline {
-        state.messages[channelID] = MessageMerge.merge(messages(channelID), page.threadContext + page.messages)
+        state.messages[channelID] = questionAwareMerge(messages(channelID), page.threadContext + page.messages, channel: channelID)
         persist()
         return true
       }
       historyLoadFailures.remove(channelID)
-      state.messages[channelID] = MessageMerge.merge(page.threadContext, page.messages)
+      state.messages[channelID] = questionAwareMerge(page.threadContext, page.messages, channel: channelID)
       historyWindows[channelID] = HistoryWindow(
         messages: page.messages, hasEarlier: page.hasMoreBefore, hasLater: page.hasMoreAfter)
       histories[channelID] = History(
         channelId: channelID, messages: [], threadContext: [], beforeSequence: page.beforeSequence,
         hasMore: page.hasMoreBefore, revision: page.revision)
+      noteCaughtUp(channelID)
       persist()
       return true
     } catch {
@@ -1170,10 +1246,11 @@ final class AppStore {
       guard epoch == generation, !Task.isCancelled,
         historyWindows[channelID]?.id == windowID,
         historyOpenings[channelID] == opening else { return }
-      guard page.channelId == channelID else { throw APIError("The conversation changed.") }
+      guard page.channelId == channelID else { throw APIError(L10n.text("The conversation changed.")) }
       confirmDelivery(page.threadContext + page.messages)
-      state.messages[channelID] = MessageMerge.merge(messages(channelID), page.threadContext + page.messages)
+      state.messages[channelID] = questionAwareMerge(messages(channelID), page.threadContext + page.messages, channel: channelID)
       historyWindows[channelID]?.extend(page.messages, earlier: false, hasMore: page.hasMoreAfter)
+      noteCaughtUp(channelID)
       persist()
     } catch {
       if epoch == generation, !Task.isCancelled, historyWindows[channelID]?.id == windowID,
@@ -1206,8 +1283,8 @@ final class AppStore {
   }
   @discardableResult
   func markRead(_ id: String, through sequence: String? = nil,
-    throughNotificationSequence: String? = nil) async -> Bool {
-    guard !Task.isCancelled, foreground, activeChannel == id, let api,
+    throughNotificationSequence: String? = nil, fromInbox: Bool = false) async -> Bool {
+    guard !Task.isCancelled, foreground, (fromInbox || activeChannel == id), let api,
       channel(id) != nil
     else { return false }
     let through =
@@ -1264,12 +1341,16 @@ final class AppStore {
         NativeNotifications.shared.apply(channels: channels)
       #endif
       persist()
-      _ = await writeSidebar(api: api, epoch: epoch, quiet: true,
-        accepting: { self.unreadIntents[id] == unreadIntent }) {
-        guard self.sidebar["unreadIds"].array.contains(.string(id)) else { return nil }
-        var next = self.sidebar
-        next["unreadIds"] = .array(next["unreadIds"].array.filter { $0 != .string(id) })
-        return next
+      do {
+        _ = try await writeSidebar(api: api, epoch: epoch,
+          accepting: { self.unreadIntents[id] == unreadIntent }) {
+          guard self.sidebar["unreadIds"].array.contains(.string(id)) else { return nil }
+          var next = self.sidebar
+          next["unreadIds"] = .array(next["unreadIds"].array.filter { $0 != .string(id) })
+          return next
+        }
+      } catch {
+        if epoch == generation { handle(error, quiet: true) }
       }
       return epoch == generation && !Task.isCancelled
     } catch {
@@ -1281,6 +1362,18 @@ final class AppStore {
     [latestMessage(id)?.sequence, notifiedLatest[id]].compactMap { $0 }
       .max { MessageMerge.less($0, $1) } ?? "0"
   }
+  private func refreshSidebar(api: API, epoch: UUID, timeout: TimeInterval? = nil) async throws {
+    let root = try await api.request("/api/v0/settings", timeout: timeout)
+    guard epoch == generation, !Task.isCancelled else { throw CancellationError() }
+    guard let snapshot = SidebarSettings(root, keeping: sidebar) else { return }
+    if let known = sidebarVersion {
+      guard let incoming = snapshot.version, known.accepts(incoming) else { return }
+    }
+    sidebarVersion = snapshot.version
+    sidebarKeepsLocalDetails = snapshot.keepsLocalDetails
+    applySidebarSnapshot(snapshot.layout)
+  }
+
   private func applySidebarSnapshot(_ snapshot: JSON) {
     let previous = Set(sidebar["unreadIds"].array)
     for id in snapshot["unreadIds"].array where !previous.contains(id) {
@@ -1337,37 +1430,50 @@ final class AppStore {
   }
   /// Read clears and UI sidebar mutations share request ordering. A clear must
   /// finish before a newer explicit Mark unread PATCH reaches the server.
-  private func writeSidebar(api: API, epoch: UUID, quiet: Bool = false,
+  private func writeSidebar(api: API, epoch: UUID,
     refreshAfterWrite: Bool = false,
     accepting: @escaping @MainActor () -> Bool = { true },
-    body: @escaping @MainActor () -> JSON?) async -> JSON? {
+    body: @escaping @MainActor () -> JSON?) async throws -> JSON? {
     guard epoch == generation, !Task.isCancelled, accepting() else { return nil }
     let pending = sidebarWrite?.task
     let id = UUID()
     // Finish a submitted write even if its caller is cancelled. Cancelling its
     // transport could release the queue before the server applies the PATCH.
-    let task = Task<JSON?, Never> { @MainActor in
-      _ = await pending?.value
+    let task = Task<JSON?, Error> { @MainActor in
+      _ = await pending?.result
       guard epoch == generation, accepting(), let next = body() else { return nil }
-      do {
-        let saved = try await api.request("/api/v0/settings/sidebar", method: "PATCH", body: next)
-        guard epoch == generation, accepting() else { return nil }
-        sidebar = saved
-        if refreshAfterWrite { await refresh() }
-        guard epoch == generation else { return nil }
-        return saved
-      } catch {
-        if epoch == generation { handle(error, quiet: quiet) }
-        return nil
+      if sidebarKeepsLocalDetails, !SidebarSettings.sharedLayoutChanged(sidebar, next) {
+        sidebar = next
+        return next
       }
+      let request = sidebarVersion?.writeBody(next) ?? next
+      let saved: JSON
+      do {
+        saved = try await api.request("/api/v0/settings/sidebar", method: "PATCH", body: request)
+      } catch let error as APIError where error.status == 409 {
+        guard epoch == generation else { return nil }
+        try await refreshSidebar(api: api, epoch: epoch)
+        throw error
+      }
+      guard epoch == generation else { return nil }
+      if let version = SidebarLayoutVersion(saved) {
+        if let known = sidebarVersion, !known.accepts(version) { return nil }
+        sidebarVersion = version
+      }
+      guard accepting() else { return nil }
+      sidebar = sidebarKeepsLocalDetails ? SidebarSettings.mergeSharedLayout(saved, into: next) : saved
+      if refreshAfterWrite { await refresh() }
+      return epoch == generation ? sidebar : nil
     }
     sidebarWrite = (id, task)
-    let saved = await task.value
+    let result = await task.result
     // Existing view callers assign the returned sidebar. Only the last queued
     // writer may return a value, so an earlier caller cannot reinstall its copy.
-    guard sidebarWrite?.id == id else { return nil }
-    sidebarWrite = nil
-    return epoch == generation && !Task.isCancelled ? saved : nil
+    let last = sidebarWrite?.id == id
+    if last { sidebarWrite = nil }
+    guard epoch == generation, !Task.isCancelled else { return nil }
+    let saved = try result.get()
+    return last && saved != nil ? sidebar : nil
   }
   func enqueue(_ channel: Channel, draftKey: String? = nil, threadRootID: String? = nil,
     replyRootID: String? = nil) async {
@@ -1377,8 +1483,6 @@ final class AppStore {
       !current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !current.attachments.isEmpty || !(current.stagedFiles ?? []).isEmpty
     else { return }
-    if threadRootID == nil, replyRootID == nil,
-      await answerWidgetFromComposer(channel, draftKey: key) { return }
     #if canImport(UIKit)
       NativeHaptics.play(.light, source: "message.send")
     #endif
@@ -1402,13 +1506,13 @@ final class AppStore {
         NativeHaptics.failure(error, source: "message.send")
       #endif
       self.error =
-        "Your message was not queued because it could not be saved. \(error.localizedDescription)"
+        L10n.text("Your message was not queued because it could not be saved. \(error.localizedDescription)")
     }
   }
   /// Forward independently of the recipient's draft, using the durable send queue.
   func forwardAttachment(_ asset: Asset, to channel: Channel) async throws {
     guard phase == .ready, let disk else {
-      throw APIError("Connect to your server before forwarding.")
+      throw APIError(L10n.text("Connect to your server before forwarding."))
     }
     var next = savedSnapshot
     next.outbox.append(
@@ -1457,7 +1561,7 @@ final class AppStore {
         + (pending.stagedFiles?.count ?? 0) <= Draft.maxAttachments
     else {
       error =
-        "This draft would have more than \(Draft.maxAttachments) attachments. Choose another conversation or remove an attachment from its draft first."
+        L10n.text("This draft would have more than \(Draft.maxAttachments) attachments. Choose another conversation or remove an attachment from its draft first.")
       return false
     }
     if !pending.input.content.isEmpty {
@@ -1566,10 +1670,10 @@ final class AppStore {
             throw APIError(delivery.messageText ?? "The server rejected this message.", status: 422)
           }
           guard delivery.status == "not_found" else {
-            throw APIError("The server returned an invalid delivery status.")
+            throw APIError(L10n.text("The server returned an invalid delivery status."))
           }
           for file in current.stagedFiles ?? [] {
-            guard let disk else { throw APIError("The saved attachment is unavailable.") }
+            guard let disk else { throw APIError(L10n.text("The saved attachment is unavailable.")) }
             let bytes = try Data(contentsOf: disk.fileURL(file))
             let (data, _) = try await sendOperation(id: pending.id, epoch: epoch, budget: budget) {
               try await api.raw(
@@ -1772,23 +1876,20 @@ final class AppStore {
     _ path: String, method: String = "POST", body: JSON? = nil,
     successFeedback: HapticEffect? = nil, feedbackSource: String = "mutation"
   ) async -> JSON? {
-    if path == "/api/v0/settings/sidebar", method == "PATCH", let body, let api {
-      guard !Task.isCancelled else { return nil }
-      let base = sidebar
-      // A carried-forward marker is not a new Mark unread action.
-      let previousUnread = Set(base["unreadIds"].array)
-      for id in body["unreadIds"].array where !previousUnread.contains(id) {
-        unreadIntents[id.string] = UUID()
+    if path == "/api/v0/settings/sidebar", method == "PATCH", let body {
+      let epoch = generation
+      do {
+        let saved = try await saveSidebar(body, from: sidebar)
+        #if canImport(UIKit)
+          if saved != nil, let successFeedback {
+            NativeHaptics.play(successFeedback, source: feedbackSource)
+          }
+        #endif
+        return saved
+      } catch {
+        if epoch == generation { handle(error) }
+        return nil
       }
-      let saved = await writeSidebar(api: api, epoch: generation, refreshAfterWrite: true) {
-        self.rebaseSidebar(body, from: base, onto: self.sidebar)
-      }
-      #if canImport(UIKit)
-        if saved != nil, let successFeedback {
-          NativeHaptics.play(successFeedback, source: feedbackSource)
-        }
-      #endif
-      return saved
     }
     guard let api, !busy.contains(path) else { return nil }
     let epoch = generation
@@ -1821,7 +1922,7 @@ final class AppStore {
     _ path: String, method: String = "GET", body: JSON? = nil, query: [String: String] = [:],
     timeout: TimeInterval? = nil
   ) async throws -> JSON {
-    guard let api else { throw APIError("Sign in to continue.", status: 401) }
+    guard let api else { throw APIError(L10n.text("Sign in to continue."), status: 401) }
     let epoch = generation
     do {
       let result = try await api.request(
@@ -1848,7 +1949,7 @@ final class AppStore {
     try await withTodoAPI { try await $0.outcomeDetail(id: id).description }
   }
   private func withTodoAPI<Value>(_ operation: (API) async throws -> Value) async throws -> Value {
-    guard let api else { throw APIError("Sign in to continue.", status: 401) }
+    guard let api else { throw APIError(L10n.text("Sign in to continue."), status: 401) }
     let epoch = generation
     do {
       let value = try await operation(api)
@@ -1933,16 +2034,40 @@ final class AppStore {
   {
     try await request(path, query: query).decode(type)
   }
+  @discardableResult
+  func saveSidebar(_ desired: JSON, from base: JSON) async throws -> JSON? {
+    guard let api else { throw APIError(L10n.text("Sign in to continue."), status: 401) }
+    try Task.checkCancellation()
+    let previousUnread = Set(base["unreadIds"].array)
+    for id in desired["unreadIds"].array where !previousUnread.contains(id) {
+      unreadIntents[id.string] = UUID()
+    }
+    let epoch = generation
+    do {
+      return try await writeSidebar(api: api, epoch: epoch, refreshAfterWrite: true) {
+        self.rebaseSidebar(desired, from: base, onto: self.sidebar)
+      }
+    } catch {
+      if epoch == generation, (error as? APIError)?.unauthorized == true { handle(error) }
+      throw error
+    }
+  }
+
   func markUnread(_ id: String) async {
     guard let api, !Task.isCancelled else { return }
     // Record the targeted action even if this chat is already marked unread.
     unreadIntents[id] = UUID()
-    _ = await writeSidebar(api: api, epoch: generation, refreshAfterWrite: true) {
-      var next = self.sidebar
-      var ids = next["unreadIds"].array
-      if !ids.contains(.string(id)) { ids.append(.string(id)) }
-      next["unreadIds"] = .array(ids)
-      return next
+    let epoch = generation
+    do {
+      _ = try await writeSidebar(api: api, epoch: epoch, refreshAfterWrite: true) {
+        var next = self.sidebar
+        var ids = next["unreadIds"].array
+        if !ids.contains(.string(id)) { ids.append(.string(id)) }
+        next["unreadIds"] = .array(ids)
+        return next
+      }
+    } catch {
+      if epoch == generation { handle(error) }
     }
   }
   func togglePin(_ id: String) async {
@@ -1964,7 +2089,7 @@ final class AppStore {
     }
     guard epoch == generation, navigationGeneration == opening, !Task.isCancelled else { return }
     focusedMessage = messageID
-    navigation = [channelID]
+    showConversation(channelID, fetched: messageID != nil)
   }
   /// A notification opens its message even when this chat is already showing
   /// an older search window. Cached visible messages need no network round trip.
@@ -2003,7 +2128,7 @@ final class AppStore {
             historyOpenings[channelID] == request else { return }
           guard page.channelId == channelID,
             let target = page.messages.first(where: { $0.sequence == value }) else {
-            throw APIError("This message is no longer available.", status: 404)
+            throw APIError(L10n.text("This message is no longer available."), status: 404)
           }
           resolvedID = target.id
         } catch {
@@ -2027,7 +2152,7 @@ final class AppStore {
     }
     focusedNotification = target?.id
     focusedMessage = target?.id
-    navigation = [channelID]
+    showConversation(channelID, fetched: !cachedVisible)
   }
   func deepLink(_ url: URL) async {
     if OutcomeLinkTarget.parse(url) != nil {
@@ -2091,13 +2216,13 @@ final class AppStore {
     guard opening == systemOpenGeneration else { throw CancellationError() }
     guard let id = SystemEntityID(value), id.scope == client.scope,
       [.bot, .conversation, .message].contains(id.kind) else {
-      throw APIError("This item belongs to a different OutcomeGo account. Choose it again.")
+      throw APIError(L10n.text("This item belongs to a different OutcomeGo account. Choose it again."))
     }
     let target = try client.destination(value, kind: id.kind)
     if recordVoiceNote {
-      guard id.kind == .bot else { throw APIError("Choose a Bot to record a voice note.") }
+      guard id.kind == .bot else { throw APIError(L10n.text("Choose a Bot to record a voice note.")) }
       guard client.bootstrap.runtime["transcription"].string == "configured" else {
-        throw APIError("Configure voice notes in OutcomeGo Settings before recording.")
+        throw APIError(L10n.text("Configure voice notes in OutcomeGo Settings before recording."))
       }
     }
     if phase == .starting {
@@ -2105,7 +2230,7 @@ final class AppStore {
       return
     }
     guard phase == .ready, systemScope == client.scope else {
-      throw APIError("Connect to this OutcomeGo account before opening its content.")
+      throw APIError(L10n.text("Connect to this OutcomeGo account before opening its content."))
     }
     if id.kind == .bot, text == nil {
       guard try botVoiceLaunch.canOpen(target.id) else { return }
@@ -2115,7 +2240,7 @@ final class AppStore {
     if let text {
       var existing = draft(target.id)
       guard existing.attachments.count + (existing.stagedFiles?.count ?? 0) + attachments.count <= Draft.maxAttachments else {
-        throw APIError("This conversation’s draft already has attachments. Send or clear it first.")
+        throw APIError(L10n.text("This conversation’s draft already has attachments. Send or clear it first."))
       }
       if !text.isEmpty { existing.text += (existing.text.isEmpty ? "" : "\n") + text }
       existing.attachments += attachments
@@ -2127,7 +2252,7 @@ final class AppStore {
       botVoiceLaunch.open(scope: client.scope, channelID: target.id, record: recordVoiceNote)
     }
     if id.kind == .message, focusedMessage != id.localID {
-      throw APIError("This message could not be opened. It may have been removed.")
+      throw APIError(L10n.text("This message could not be opened. It may have been removed."))
     }
   }
 
@@ -2136,7 +2261,7 @@ final class AppStore {
     let session = try SystemIntentClient.savedSession()
     let scope = SystemEntityID.scope(server: session.server, userID: session.userID)
     guard id.scope == scope else {
-      throw APIError("This item belongs to a different OutcomeGo account. Choose it again.")
+      throw APIError(L10n.text("This item belongs to a different OutcomeGo account. Choose it again."))
     }
     if phase == .starting {
       pendingSystemItem = (value, nil, [], recordVoiceNote, .now, requestID)
@@ -2145,7 +2270,7 @@ final class AppStore {
     guard phase == .ready, systemScope == scope,
       record?.server == session.server, record?.userID == session.userID,
       record?.token == session.token else {
-      throw APIError("Connect to this OutcomeGo account before opening its content.")
+      throw APIError(L10n.text("Connect to this OutcomeGo account before opening its content."))
     }
     guard let bootstrap = state.bootstrap,
       let target = ShareDirectory.destinations(bootstrap).first(where: {
@@ -2176,7 +2301,7 @@ final class AppStore {
     key: String, visible: Bool) -> Bool {
     guard visible, botVoiceLaunch.pending != nil else { return false }
     do {
-      guard let record else { throw APIError("Connect before recording to a Bot.") }
+      guard let record else { throw APIError(L10n.text("Connect before recording to a Bot.")) }
       try SystemIntentClient.validateSession(record)
     } catch {
       cancelPendingVoiceRecording()
@@ -2300,6 +2425,8 @@ final class AppStore {
     historyLoadFailures.removeAll()
     historyWindows = [:]
     historyOpenings = [:]
+    caughtUpThrough = [:]
+    catchUpPending = []
     navigation = []
     landing = nil
     activeChannel = nil
@@ -2353,7 +2480,7 @@ final class AppStore {
     } catch {
       // Keep the marker until every step succeeds; a new connection must not
       // reuse any account's data after a partially completed Re-auth.
-      throw APIError("Couldn't finish clearing local data. Tap Connect to retry, or restart the app.")
+      throw APIError(L10n.text("Couldn't finish clearing local data. Tap Connect to retry, or restart the app."))
     }
   }
   func handle(_ error: Error, quiet: Bool = false) {

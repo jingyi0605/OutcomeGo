@@ -349,6 +349,13 @@ export interface TimeItem {
   updatedAt: string;
 }
 
+/** The condensed wording of one card, written by the inference model from the item's own title and progress. */
+export interface ActivityCardText {
+  title: string;
+  /** Empty when the item has nothing to say beyond its title. */
+  brief: string;
+}
+
 export type ActivityItemType = "request" | "routine" | "goal_task" | "scheduled_once" | "group_task";
 
 export interface ActivityItem {
@@ -371,6 +378,8 @@ export interface ActivityItem {
   workerCount?: number;
   /** The to-do a request works on, when the bot linked one. */
   relatedOutcome?: { id: string; title: string };
+  /** Short card wording. Absent while it is being generated, unavailable, or when the item is already short. */
+  digest?: ActivityCardText;
 }
 
 // ---------------------------------------------------------------------------
@@ -412,6 +421,8 @@ export interface RequestProgressDetailView extends RequestProgressView {
 export interface ActivityResponse {
   items: ActivityItem[];
   upcoming?: Array<ActivityItem & { runAt: string }>;
+  /** Short card wording of unfinished goals, keyed by outcome ID, for goals that have no activity item. */
+  outcomeDigests?: Record<string, ActivityCardText>;
   /** True when more than {@link ACTIVITY_LIST_LIMIT} items matched and the rest were left out. */
   truncated: boolean;
 }

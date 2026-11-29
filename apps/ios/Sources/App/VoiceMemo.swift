@@ -615,10 +615,10 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         if let raw = ProcessInfo.processInfo.environment["OUTCOMEGO_QA_VOICE_SOURCE"] {
           guard let source = URL(string: raw), source.scheme == "http",
             source.host == "127.0.0.1"
-          else { throw APIError("QA speech source must be on loopback.") }
+          else { throw APIError(L10n.text("QA speech source must be on loopback.")) }
           let (download, response) = try await URLSession.shared.download(from: source)
           guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw APIError("QA speech could not be loaded.")
+            throw APIError(L10n.text("QA speech could not be loaded."))
           }
           sourceURL = download
         }
@@ -649,7 +649,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     let allowed = await permission()
     guard attempt == generation, !Task.isCancelled else { return }
     guard allowed else {
-      throw APIError("Enable microphone access in iPhone Settings to record a voice note.")
+      throw APIError(L10n.text("Enable microphone access in iPhone Settings to record a voice note."))
     }
     let session = AVAudioSession.sharedInstance()
     try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
@@ -677,7 +677,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     guard r.record(forDuration: recordingLimit) else {
       try? FileManager.default.removeItem(at: url)
       deactivateAudioSession()
-      throw APIError("The microphone could not start recording.")
+      throw APIError(L10n.text("The microphone could not start recording."))
     }
     recorder = r
     recording = true
@@ -748,7 +748,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     let identity = ObjectIdentifier(recorder)
     Task { @MainActor [weak self] in
       guard let self, let current = self.recorder, ObjectIdentifier(current) == identity else { return }
-      finishUnexpectedly(error: flag ? nil : APIError("Recording stopped unexpectedly. Review or discard your voice note."))
+      finishUnexpectedly(error: flag ? nil : APIError(L10n.text("Recording stopped unexpectedly. Review or discard your voice note.")))
     }
   }
 
@@ -756,7 +756,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     let identity = ObjectIdentifier(recorder)
     Task { @MainActor [weak self] in
       guard let self, let current = self.recorder, ObjectIdentifier(current) == identity else { return }
-      finishUnexpectedly(error: APIError("The microphone could not finish recording. Review or discard your voice note."))
+      finishUnexpectedly(error: APIError(L10n.text("The microphone could not finish recording. Review or discard your voice note.")))
     }
   }
 }
@@ -1054,7 +1054,7 @@ struct VoiceLockCapsule: View {
 struct VoiceReleaseLabel: View {
   let armed: Bool
   var body: some View {
-    Text(armed ? "Release to Cancel" : "Release to Send")
+    Text(armed ? L10n.text("Release to Cancel") : L10n.text("Release to Send"))
       .font(.subheadline.weight(.medium))
       .foregroundStyle(armed ? Color(uiColor: .systemRed) : NativePalette.chatMuted)
       .contentTransition(.opacity)
@@ -1237,7 +1237,7 @@ struct VoiceClock: View {
         .fixedSize()
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(live ? "Recording voice note" : "Voice note ready")
+    .accessibilityLabel(live ? L10n.text("Recording voice note") : L10n.text("Voice note ready"))
     .accessibilityValue("\(Int(recorder.elapsed)) seconds")
     .accessibilityIdentifier("voice-clock")
   }

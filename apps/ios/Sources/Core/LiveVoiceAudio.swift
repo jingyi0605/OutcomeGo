@@ -7,8 +7,8 @@ public final class LiveVoiceAudio: NSObject {
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
   private var configured = false
-  private var inputHandler: ((Data) -> Void)?
-  private var playbackAckHandler: ((UInt32, UInt32) -> Void)?
+  private var inputHandler: (@Sendable (Data) -> Void)?
+  private var playbackAckHandler: (@Sendable (UInt32, UInt32) -> Void)?
   private var inputPCM = [Int16]()
   private var inputEncoder: AVAudioConverter?
   private var inputResampler: AVAudioConverter?
@@ -26,8 +26,8 @@ public final class LiveVoiceAudio: NSObject {
   }
 
   public func start(
-    onInput: ((Data) -> Void)? = nil,
-    onPlaybackAck: ((UInt32, UInt32) -> Void)? = nil
+    onInput: (@Sendable (Data) -> Void)? = nil,
+    onPlaybackAck: (@Sendable (UInt32, UInt32) -> Void)? = nil
   ) throws {
     inputHandler = onInput
     playbackAckHandler = onPlaybackAck
@@ -51,7 +51,7 @@ public final class LiveVoiceAudio: NSObject {
       interleaved: true
     ), let inputOpusFormat = Self.makeOpusFormat(sampleRate: 48_000),
       let outputOpusFormat = Self.makeOpusFormat(sampleRate: 24_000) else {
-      throw APIError("This device does not support the realtime voice audio format.")
+      throw APIError(L10n.text("This device does not support the realtime voice audio format."))
     }
     self.inputOpusFormat = inputOpusFormat
     self.outputOpusFormat = outputOpusFormat
@@ -59,7 +59,7 @@ public final class LiveVoiceAudio: NSObject {
     inputResampler = AVAudioConverter(from: inputFormat, to: pcmFormat)
     outputDecoder = AVAudioConverter(from: outputOpusFormat, to: Self.makePCMFormat(sampleRate: 24_000))
     guard inputEncoder != nil, inputResampler != nil, outputDecoder != nil else {
-      throw APIError("This device does not support Opus realtime voice audio.")
+      throw APIError(L10n.text("This device does not support Opus realtime voice audio."))
     }
 
     if !playerAttached {
@@ -82,8 +82,8 @@ public final class LiveVoiceAudio: NSObject {
 
   public func playOutputPacket(_ packet: Data, generation: UInt32, sequence: UInt32) {
     guard configured, let decoded = decode(packet) else { return }
-    player.scheduleBuffer(decoded, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-      self?.playbackAckHandler?(generation, sequence)
+    player.scheduleBuffer(decoded, completionCallbackType: .dataPlayedBack) { @Sendable [playbackAckHandler] _ in
+      playbackAckHandler?(generation, sequence)
     }
     if !player.isPlaying { player.play() }
   }
@@ -286,8 +286,8 @@ public final class LiveVoiceAudio: NSObject {
 public final class LiveVoiceAudio {
   public init() {}
   public func start(
-    onInput: ((Data) -> Void)? = nil,
-    onPlaybackAck: ((UInt32, UInt32) -> Void)? = nil
+    onInput: (@Sendable (Data) -> Void)? = nil,
+    onPlaybackAck: (@Sendable (UInt32, UInt32) -> Void)? = nil
   ) throws {
     throw NSError(
       domain: "OutcomeGo.LiveVoice", code: 1,

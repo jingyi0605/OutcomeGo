@@ -4,9 +4,9 @@ struct SidebarSettingsView: View {
   @Environment(AppStore.self) private var store
   @Environment(\.dismiss) private var dismiss
   @State private var value: JSON = .null
+  @State private var original: JSON = .null
   @State private var name = ""
   @State private var operation = FormOperation()
-  @State private var initialized = false
   private var sections: [JSON] { value["sections"].array }
   var body: some View {
     NativeList {
@@ -63,18 +63,17 @@ struct SidebarSettingsView: View {
           Button("Save") {
             Task {
               if await operation.run({
-                store.sidebar = try await store.request(
-                  "/api/v0/settings/sidebar", method: "PATCH", body: value)
+                _ = try await store.saveSidebar(value, from: original)
               }) {
                 dismiss()
               }
             }
-          }.disabled(operation.busy).accessibilityIdentifier("sidebar-save")
+          }.disabled(operation.busy || original == .null).accessibilityIdentifier("sidebar-save")
         }
       }.task {
-        guard !initialized else { return }
-        initialized = true
-        value = store.sidebar
+        guard original == .null else { return }
+        original = store.sidebar
+        value = original
       }
   }
 }

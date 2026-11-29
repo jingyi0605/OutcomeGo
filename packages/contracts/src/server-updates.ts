@@ -29,7 +29,13 @@ export interface ServerUpdateHeartbeat {
 /** Milestones from the host updater, not an estimate of bytes or time remaining. */
 export const SERVER_UPDATE_STEPS = ["Prepare", "Download", "Back up", "Restart", "Verify"] as const;
 
-export function serverUpdateProgress(phase: string | null | undefined) {
+export const SERVER_UPDATE_CLI_DOWNLOAD_MESSAGE =
+  /^Downloading and verifying OutcomeGo (\S+) command-line tools$/;
+
+export function serverUpdateProgress(
+  phase: string | null | undefined,
+  message?: string | null
+) {
   const phases: Record<string, { step: number; title: string }> = {
     queued: { step: 0, title: "Preparing update" },
     checking: { step: 0, title: "Preparing update" },
@@ -41,12 +47,16 @@ export function serverUpdateProgress(phase: string | null | undefined) {
     "updating-cli": { step: 4, title: "Finishing up" },
     complete: { step: 5, title: "Update complete" },
   };
+  const milestone =
+    phase === "updating-cli" && SERVER_UPDATE_CLI_DOWNLOAD_MESSAGE.test(message ?? "")
+      ? { step: 0, title: "Preparing command-line tools" }
+      : phases[phase ?? ""];
   return {
-    step: phases[phase ?? ""]?.step ?? null,
+    step: milestone?.step ?? null,
     title:
       phase === "rolling-back"
         ? "Restoring the previous version"
-        : (phases[phase ?? ""]?.title ?? "Update in progress"),
+        : (milestone?.title ?? "Update in progress"),
     rollingBack: phase === "rolling-back",
   };
 }

@@ -39,19 +39,26 @@ security cms -D -i "$signing_dir/app.mobileprovision" > "$signing_dir/app.plist"
 security cms -D -i "$signing_dir/extension.mobileprovision" > "$signing_dir/extension.plist"
 security cms -D -i "$signing_dir/share.mobileprovision" > "$signing_dir/share.plist"
 python3 - <<'PY'
+from datetime import datetime, timezone
 import json, os, plistlib, shutil
 from pathlib import Path
 root = Path(os.environ['SIGNING_DIR'])
 release = json.loads(Path('apps/ios/release.json').read_text())
 profiles = {}
 installed = []
-destination = Path.home() / 'Library/MobileDevice/Provisioning Profiles'
+destination = Path.home() / 'Library/Developer/Xcode/UserData/Provisioning Profiles'
 destination.mkdir(parents=True, exist_ok=True)
 for name, suffix in [('app', ''), ('extension', '.notifications'), ('share', '.share')]:
     profile = plistlib.loads((root / (name + '.plist')).read_bytes())
     bundle = release['bundleIdentifier'] + suffix
-    assert profile['TeamIdentifier'] == [release['teamIdentifier']], 'Profile signing team mismatch'
-    assert profile['Entitlements']['application-identifier'].endswith('.' + bundle), 'Profile bundle mismatch'
+    entitlements = profile['Entitlements']
+    assert profile['TeamIdentifier'] == [release['teamIdentifier']], f'{name}: profile signing team mismatch'
+    assert entitlements['application-identifier'].endswith('.' + bundle), f'{name}: profile bundle mismatch'
+    assert profile['ExpirationDate'].replace(tzinfo=timezone.utc) > datetime.now(timezone.utc), f'{name}: profile expired'
+    assert not entitlements.get('get-task-allow') and 'ProvisionedDevices' not in profile and not profile.get('ProvisionsAllDevices'), f'{name}: expected an App Store Connect profile'
+    if name == 'app':
+        assert entitlements.get('aps-environment') == 'production', 'App profile needs production push notifications'
+        assert entitlements.get('com.apple.developer.usernotifications.communication') is True, 'App profile needs Communication Notifications'
     identifier = profile['UUID']
     target = destination / (identifier + '.mobileprovision')
     assert not target.exists(), 'Refusing to replace an existing provisioning profile'
@@ -74,7 +81,7 @@ xcodebuild -showComponent MetalToolchain 2>/dev/null | grep -q 'Status: installe
 xcodebuild -project apps/ios/OutcomeGoNative.xcodeproj -scheme OutcomeGoNative \
   -configuration Release -destination 'generic/platform=iOS' \
   -archivePath "$output/OutcomeGo.xcarchive" \
-  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY='Apple Distribution' \
+  OUTCOMEGO_RELEASE_SIGNING_STYLE=Manual OUTCOMEGO_RELEASE_SIGNING_IDENTITY='Apple Distribution' \
   APP_PROVISIONING_PROFILE="$(cat "$signing_dir/app.uuid")" \
   EXTENSION_PROVISIONING_PROFILE="$(cat "$signing_dir/extension.uuid")" \
   SHARE_PROVISIONING_PROFILE="$(cat "$signing_dir/share.uuid")" archive
@@ -83,4 +90,4 @@ xcodebuild -exportArchive -archivePath "$output/OutcomeGo.xcarchive" \
   -authenticationKeyPath "$signing_dir/AuthKey.p8" \
   -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" \
   -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
-echo 'Native iOS archive uploaded to App Store Connect. Processing and tester availability must be checked separately.'
+echo 'Native iOS archive uploaded to App Store Connect. After processing, select the build for App Review.'

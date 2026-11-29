@@ -133,7 +133,7 @@ private struct LiveVoiceCallSurface: View {
           .foregroundStyle(NativePalette.muted)
           .padding(.top, 4)
 
-        Text(participants.isEmpty ? (bot?.title ?? bot?.name ?? "Talk with your assistant") : "Group voice conversation")
+        Text(participants.isEmpty ? (bot?.title ?? bot?.name ?? L10n.text("Talk with your assistant")) : L10n.text("Group voice conversation"))
           .font(.system(size: 23, weight: .medium, design: .rounded))
           .foregroundStyle(NativePalette.text)
           .lineLimit(1)
@@ -300,7 +300,7 @@ private struct VoiceAvatar: View {
       .easeInOut(duration: 1.25).repeatForever(autoreverses: true),
       value: animate
     )
-    .accessibilityLabel(bot?.title ?? "Assistant")
+    .accessibilityLabel(bot?.title ?? L10n.text("Assistant"))
   }
 }
 
@@ -459,7 +459,7 @@ private struct ParticipantTile<Face: View>: View {
       }
     }
     .accessibilityElement(children: .combine)
-    .accessibilityLabel(speaking ? "\(name), speaking" : name)
+    .accessibilityLabel(speaking ? L10n.text("\(name), speaking") : name)
     .onChange(of: speaking) { _, isSpeaking in
       guard isSpeaking, !reduceMotion else { spread = false; return }
       spread = false
@@ -510,7 +510,7 @@ private struct LiveVoiceMiniPill: View {
         .frame(width: 42, height: 42)
         .clipped()
       VStack(alignment: .leading, spacing: 2) {
-        Text(bot?.title ?? bot?.name ?? "Assistant")
+        Text(bot?.title ?? bot?.name ?? L10n.text("Assistant"))
           .font(.subheadline.weight(.semibold))
           .foregroundStyle(NativePalette.text)
           .lineLimit(1)

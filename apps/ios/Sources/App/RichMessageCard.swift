@@ -201,7 +201,7 @@ struct RichMessageCard: View {
       Text(request["name"].string).font(.system(.caption, design: .monospaced)).foregroundStyle(NativePalette.muted)
     }
     let botSecret = !request["name"].string.isEmpty && request["scope"].string != "personal"
-    Label(botSecret ? "Saved for all users of this Bot" : "Saved securely for you", systemImage: "lock.shield")
+    Label(botSecret ? L10n.text("Saved for all users of this Bot") : L10n.text("Saved securely for you"), systemImage: "lock.shield")
       .font(.footnote).foregroundStyle(NativePalette.muted)
     if meta["secretProvided"].bool {
       Label("Provided securely", systemImage: "checkmark.shield")
@@ -536,7 +536,7 @@ struct RichMessageCard: View {
             draftBodyExpanded.toggle()
           } label: {
             HStack(spacing: 4) {
-              Text(draftBodyExpanded ? "Show less" : "Show more").font(.system(size: 14)).kerning(-0.08)
+              Text(draftBodyExpanded ? L10n.text("Show less") : L10n.text("Show more")).font(.system(size: 14)).kerning(-0.08)
               Image(systemName: draftBodyExpanded ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold))
             }.foregroundStyle(DraftPalette.tertiary).padding(.horizontal, 6).frame(height: 26)
           }.buttonStyle(.plain).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 10)
@@ -564,7 +564,7 @@ struct RichMessageCard: View {
         } label: {
           HStack(spacing: 6) {
             if plainSending { LoadingOrb(size: 14, label: "Sending") }
-            Text(plainSending ? "Sending…" : "Send")
+            Text(plainSending ? L10n.text("Sending…") : L10n.text("Send"))
           }
         }.buttonStyle(DraftButtonStyle(primary: true, sending: plainSending))
           .disabled(sending || draftOut || bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (email && !EmailDraftReview.validRecipients(to: to, cc: cc)))
@@ -941,7 +941,7 @@ struct RichMessageCard: View {
     } label: {
       HStack(spacing: 6) {
         if plainSending { LoadingOrb(size: 14, label: "Sending") }
-        Text(plainSending ? "Sending…" : "Send")
+        Text(plainSending ? L10n.text("Sending…") : L10n.text("Send"))
       }
     }.buttonStyle(DraftButtonStyle(primary: true, sending: plainSending)).disabled(sending || draftOut)
       .modifier(DraftSendOffPill(
@@ -969,7 +969,7 @@ struct RichMessageCard: View {
     Text(meta["outcomeText"].string.isEmpty ? (state == "draft" ? "Unpublished" : state.capitalized) : meta["outcomeText"].string)
     if state == "draft" {
       Text("Draft: only you can see it until you publish").font(.footnote).foregroundStyle(NativePalette.muted)
-      Button(busy ? "Publishing…" : "Publish") { templateAction("publish") }
+      Button(busy ? L10n.text("Publishing…") : L10n.text("Publish")) { templateAction("publish") }
     }
     if state == "published" {
       Button("Create a bot from this template") { templateAction("import") }

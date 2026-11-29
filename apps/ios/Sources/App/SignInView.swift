@@ -97,12 +97,12 @@ struct SignInView: View {
       motion: "\(showingInstall)|\(store.authError ?? "")"
     ) {
       WizardHeader(
-        title: "Welcome to OutcomeGo",
+        title: L10n.text("Welcome to OutcomeGo"),
         detail:
-          "Let's connect to your server and set up your first bot. It takes about two minutes.",
+          L10n.text("Let's connect to your server and set up your first bot. It takes about two minutes."),
         large: true)
       if showingInstall {
-        WizardGroup(header: "Install the server") {
+        WizardGroup(header: L10n.text("Install the server")) {
           HStack(alignment: .center, spacing: 12) {
             Text(Self.installCommand)
               .font(.system(.footnote, design: .monospaced))
@@ -121,7 +121,7 @@ struct SignInView: View {
               .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.bordered).controlSize(.small)
-            .accessibilityLabel(copiedInstall > 0 ? "Copied" : "Copy install command")
+            .accessibilityLabel(copiedInstall > 0 ? L10n.text("Copied") : L10n.text("Copy install command"))
             .accessibilityIdentifier("install-copy")
           }
           .padding(.horizontal, 16).padding(.vertical, 12)
@@ -134,13 +134,13 @@ struct SignInView: View {
       }
       errorNotice
     } actions: {
-      WizardPrimaryButton(title: "Get started", identifier: "get-started") {
+      WizardPrimaryButton(title: L10n.text("Get started"), identifier: "get-started") {
         store.clearAuthenticationError()
         NativeHaptics.play(.light, source: "auth.get-started")
         store.authPath = [.endpoint]
       }
       WizardLink(
-        title: showingInstall ? "I already have a server" : "I still need to install the server",
+        title: showingInstall ? L10n.text("I already have a server") : L10n.text("I still need to install the server"),
         identifier: "install-server-hint"
       ) {
         NativeHaptics.play(.selection, source: "auth.install")
@@ -174,8 +174,8 @@ struct SignInView: View {
       motion: "\(store.connecting)|\(cleartext)|\(store.authError ?? "")"
     ) {
       WizardHeader(
-        title: "Where's your server?",
-        detail: "Paste the address your terminal printed at the end of setup.")
+        title: L10n.text("Where's your server?"),
+        detail: L10n.text("Paste the address your terminal printed at the end of setup."))
       WizardGroup {
         HStack {
           TextField(
@@ -233,7 +233,7 @@ struct SignInView: View {
         disabled: store.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       ) { submitServer() }
       if store.connecting {
-        WizardLink(title: "Cancel", identifier: "auth-cancel", label: "Cancel connection") {
+        WizardLink(title: L10n.text("Cancel"), identifier: "auth-cancel", label: L10n.text("Cancel connection")) {
           cancel()
         }
       }
@@ -263,8 +263,8 @@ struct SignInView: View {
       motion: "\(store.connecting)|\(store.authError ?? "")"
     ) {
       WizardHeader(
-        title: "Sign in to your server",
-        detail: "Use the account you created in the terminal.")
+        title: L10n.text("Sign in to your server"),
+        detail: L10n.text("Use the account you created in the terminal."))
       serverChip
       WizardGroup {
         TextField("Username", text: $username)
@@ -291,7 +291,7 @@ struct SignInView: View {
               .contentTransition(.symbolEffect(.replace))
           }
           .buttonStyle(.plain).foregroundStyle(.secondary)
-          .accessibilityLabel(showingPassword ? "Hide password" : "Show password")
+          .accessibilityLabel(showingPassword ? L10n.text("Hide password") : L10n.text("Show password"))
         }
         .modifier(WizardFieldStyle())
       }
@@ -310,7 +310,7 @@ struct SignInView: View {
         busy: store.connecting, disabled: !credentialsReady
       ) { submitCredentials() }
       if store.connecting {
-        WizardLink(title: "Cancel", identifier: "auth-cancel", label: "Cancel sign-in") {
+        WizardLink(title: L10n.text("Cancel"), identifier: "auth-cancel", label: L10n.text("Cancel sign-in")) {
           cancel()
         }
       }

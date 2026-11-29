@@ -104,7 +104,8 @@ import com.outcomego.features.LiveVoiceView
 import com.outcomego.features.LocalAppHaptics
 import com.outcomego.features.LocalAppLanguage
 import com.outcomego.features.NetworkSharingDetailsScreen
-import com.outcomego.features.PluginsScreen
+import com.outcomego.features.PluginMarketplaceApi
+import com.outcomego.features.PluginMarketplaceScreen
 import com.outcomego.features.ProviderSettingsScreen
 import com.outcomego.features.Routine
 import com.outcomego.features.RoutineEditorScreen
@@ -130,6 +131,7 @@ private const val PROFILE = "conversation/{conversationId}/profile"
 private const val CREATE = "conversation/create"
 private const val COMPUTER = "bot/{conversationId}/computer"
 private const val MARKETPLACE = "marketplace"
+private const val PLUGINS = "plugins"
 private const val ROUTINES = "routines"
 private const val ROUTINE_EDITOR = "routines/editor"
 private const val OUTCOMES = "outcomes"
@@ -138,7 +140,6 @@ private const val NETWORK_SHARING_DETAILS = "network-sharing-details"
 private const val PROVIDERS = "providers"
 private const val WEB_PROVIDERS = "web-providers"
 private const val REALTIME_VOICE = "realtime-voice"
-private const val PLUGINS = "plugins"
 private const val OUTBOX = "outbox"
 private const val SHARE = "share"
 private const val ACCOUNT = "account"
@@ -185,6 +186,9 @@ fun OutcomeGoApp(
     val networkSharing by AndroidNetworkProvider.snapshot.collectAsStateWithLifecycle()
     val voiceState by appViewModel.voiceState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
+    val pluginClient = appViewModel.pluginFeatureApi
+    val pluginApi = remember(pluginClient, state.session) { pluginClient?.let(::PluginMarketplaceApi) }
+    val openPlugins: () -> Unit = { navController.navigate(PLUGINS) { launchSingleTop = true } }
     val context = LocalContext.current
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) appViewModel.startVoice()
@@ -305,7 +309,7 @@ fun OutcomeGoApp(
                 else navController.navigate(DIRECTORY)
             }
             action.contains("routine", ignoreCase = true) -> navController.navigate(ROUTINES)
-            action.contains("plugin", ignoreCase = true) -> navController.navigate(PLUGINS)
+            action.contains("plugin", ignoreCase = true) -> openPlugins()
             action.contains("settings", ignoreCase = true) -> navController.navigate(SETTINGS)
             else -> state.pendingSystemIdentifier?.let { identifier ->
                 appViewModel.openConversation(identifier)
@@ -422,6 +426,7 @@ fun OutcomeGoApp(
                         onOutcomes = if (outcomesSupported) ({ outcomeOpening = null; navController.navigate(OUTCOMES) { launchSingleTop = true } }) else null,
                         hasPendingOutcomes = hasPendingOutcomes,
                         onSettings = { navController.navigate(SETTINGS) { launchSingleTop = true } },
+                        onPlugins = openPlugins,
                         onSearch = appViewModel::search,
                         onClearSearch = appViewModel::clearSearch,
                         onOpenSearchResult = { result ->
@@ -752,7 +757,7 @@ fun OutcomeGoApp(
                         onWebProviders = { navController.navigate(WEB_PROVIDERS) },
                         onOutbox = { navController.navigate(OUTBOX) },
                         onAccount = { navController.navigate(ACCOUNT) },
-                        onPlugins = { navController.navigate(PLUGINS) },
+                        onPlugins = openPlugins,
                         onSidebar = { navController.navigate(SIDEBAR) },
                     )
                 }
@@ -849,20 +854,6 @@ fun OutcomeGoApp(
                         onBack = { navController.popBackStack() },
                     )
                 }
-                spatialComposable(PLUGINS) {
-                    PluginsScreen(
-                        state = state.features.plugins,
-                        onRetry = appViewModel::loadFeatureData,
-                        onInstall = appViewModel::installPlugin,
-                        onUpdate = appViewModel::updatePlugin,
-                        onRollback = appViewModel::rollbackPlugin,
-                        onAuthorize = appViewModel::authorizePlugin,
-                        onCancelAuthorization = appViewModel::cancelPluginAuthorization,
-                        onConfigure = appViewModel::configurePlugin,
-                        onTestTool = appViewModel::testPluginTool,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
                 spatialComposable(SHARE) {
                     val hostActivity = LocalContext.current as? androidx.activity.ComponentActivity
                     ShareTargetScreen(
@@ -888,8 +879,11 @@ fun OutcomeGoApp(
                     MarketplaceScreen(
                         state = state.features.plugins,
                         onBack = { navController.popBackStack() },
-                        onOpenExtensions = { navController.navigate(PLUGINS) },
+                        onOpenExtensions = openPlugins,
                     )
+                }
+                composable(PLUGINS) {
+                    PluginMarketplaceScreen(pluginApi) { navController.popBackStack() }
                 }
             }
             }
