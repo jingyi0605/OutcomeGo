@@ -286,8 +286,13 @@ public final class LiveVoiceSession: NSObject, ObservableObject {
   }
 
   private func sendInputOpus(_ opus: Data) {
-    guard socket != nil, serverReady, !microphoneMuted else { return }
-    socket?.send(.data(encodeFrame(kind: 1, generation: 0, sequence: inputSequence, timestamp: UInt32(Date().timeIntervalSince1970 * 1000), payload: opus))) { _ in }
+    guard let socket, serverReady, !microphoneMuted else { return }
+    let milliseconds = Int64(Date().timeIntervalSince1970 * 1_000)
+    let frame = encodeFrame(
+      kind: 1, generation: 0, sequence: inputSequence,
+      timestamp: UInt32(truncatingIfNeeded: milliseconds), payload: opus
+    )
+    socket.send(.data(frame)) { _ in }
     inputSequence &+= 1
   }
 
