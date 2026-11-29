@@ -19,7 +19,7 @@ import { subscribeOutcomeListRefresh } from "../../../../lib/outcome-events";
 import { useI18n } from "../../../../lib/i18n";
 import { GOAL_OUTCOME_KINDS } from "../../../../lib/outcome-kinds";
 import type { InboxClient } from "../inbox/inbox-api";
-import { ExecutionAvatar, type OutcomeExecutionBot } from "../outcome-execution-card";
+import { ExecutionAvatar, type OutcomeExecutionBot } from "../execution-avatar";
 import { OutcomeButton } from "../outcome-ui";
 import {
   attentionCategoryLabels,

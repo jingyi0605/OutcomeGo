@@ -192,9 +192,10 @@ atMost("build-analysis metadata bytes", result.renderer.buildMetadata.bytes, 256
 // and less than 1% aggregate headroom for this measured feature baseline.
 // Spec 012 adds 53,388 bytes over the same-toolchain baseline (2,645,316 → 2,698,704).
 // Account only for the bundled CLI, IPC and lazy deploy/tray delta; the prior overage remains visible.
-const nativeHelperBudgets: ReadonlyMap<string, number> = new Map([
-  ["dock-drag.exe", 1_850_000],
-  ["screenbot-keys", 450_000],
+const nativeHelperBudgets = new Map([
+  ["dock-drag.exe", { platform: "win32", maximum: 1_850_000 }],
+  ["file-open.exe", { platform: "win32", maximum: 2_050_000 }],
+  ["screenbot-keys", { platform: "darwin", maximum: 450_000 }],
 ]);
 const nativeHelpers = result.electron.files.filter((file) => nativeHelperBudgets.has(file.path));
 atMost(
@@ -207,10 +208,9 @@ const electronFileBudget = (path: string, maximum: number) => {
   if (!file) failures.push(`Electron runtime file is missing: ${path}`);
   else atMost(`Electron ${path} bytes`, file.bytes, maximum);
 };
-for (const [path, maximum] of nativeHelperBudgets) {
-  const requiredPlatform = path === "dock-drag.exe" ? "win32" : "darwin";
+for (const [path, { platform, maximum }] of nativeHelperBudgets) {
   if (nativeHelpers.some((file) => file.path === path) ||
-      (requirePackage && result.package.platform === requiredPlatform)) {
+      (requirePackage && result.package.platform === platform)) {
     electronFileBudget(path, maximum);
   }
 }
@@ -246,6 +246,7 @@ const lazyBudgets: Record<string, number> = {
   outcomeChatCard: 185_000,
   chatGoals: 185_000,
   outcomeExecutionCard: 65_000,
+  outcomeExecutionToolRow: 8_000,
   groupTasksBottomSheet: 12_000,
   workThreadNavigation: 10_000,
   attachmentStage: 38_000,
@@ -257,6 +258,7 @@ const lazyBudgets: Record<string, number> = {
   outcomeGoGuide: 7_000,
   goIntake: 9_000,
   outcomeCalendar: 125_000,
+  outcomeCalendarFilters: 12_000,
   settingsKeyboard: 19_000,
   settingsBotDock: 11_000,
   settingsTimeZone: 16_000,
