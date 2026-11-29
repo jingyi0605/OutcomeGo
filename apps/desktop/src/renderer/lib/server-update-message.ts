@@ -1,3 +1,4 @@
+import { SERVER_UPDATE_CLI_DOWNLOAD_MESSAGE } from "@outcomego/contracts/server-updates";
 import { clientErrorMessage } from "@outcomego/product-core/redaction";
 import { translateCurrent } from "./i18n-catalog";
 
@@ -79,6 +80,13 @@ const knownMessages: readonly MessageRule[] = [
   {
     pattern: /^Checking the latest OutcomeGo release$/,
     render: () => translateCurrent("Checking the latest OutcomeGo release"),
+  },
+  {
+    pattern: SERVER_UPDATE_CLI_DOWNLOAD_MESSAGE,
+    render: (match) =>
+      translateCurrent("Downloading and verifying OutcomeGo {version} command-line tools", {
+        version: match[1],
+      }),
   },
   {
     pattern: new RegExp(String.raw`^Downloading and verifying OutcomeGo ${VERSION}$`),

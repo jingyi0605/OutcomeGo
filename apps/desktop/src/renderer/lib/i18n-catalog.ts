@@ -2808,6 +2808,8 @@ export const sourceTranslations: Record<string, string> = {
   "The server requested an invalid update version.": "服务器请求了无效的更新版本。",
   "Update accepted; it will continue if this window closes": "已接受更新；关闭此窗口后更新仍会继续",
   "Checking the latest OutcomeGo release": "正在检查最新的 OutcomeGo 版本",
+  "Downloading and verifying OutcomeGo {version} command-line tools":
+    "正在下载并校验 OutcomeGo {version} 命令行工具",
   "Downloading and verifying OutcomeGo {version}": "正在下载并校验 OutcomeGo {version}",
   "Pulling OutcomeGo {version} container images": "正在拉取 OutcomeGo {version} 容器镜像",
   "Backing up the OutcomeGo database before {version}":
