@@ -6,7 +6,7 @@ export class NativeCommandError extends Error {
 }
 export const nativeCommand: NativeCommand = (file, args, signal) =>
   new Promise((resolve, reject) => {
-    const child = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], signal });
+    const child = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, signal });
     const output: Buffer[] = [];
     let bytes = 0;
     let exceeded = false;

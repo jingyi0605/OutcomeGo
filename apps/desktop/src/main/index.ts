@@ -95,6 +95,9 @@ import {
   releaseTagForVersion,
 } from "./update-status";
 import { isTrustedAssetDownloadUrl } from "./download-assets";
+import { downloadAssetRequests as selectedServerAssetRequests } from "./asset-downloads";
+import { localAssetExtension, parseAssetOpenAction, type AssetFileRequest } from "../renderer/lib/open-asset";
+import { AssetApplications } from "./open-asset";
 import { pinOutcomeGoUserDataPath } from "./user-data-path";
 
 // Keep the pre-branding directory so auth, machine identity, settings, and durable journals survive the rename.
@@ -376,11 +379,6 @@ interface ImageContextMenuRequest {
   suggestedFilename?: string;
 }
 
-interface DownloadAssetRequest {
-  fileName: string;
-  url: string;
-}
-
 const imageExtensionFor = (sourceUrl: string) => {
   const mime = /^data:(image\/[^;,]+)/i.exec(sourceUrl)?.[1]?.toLowerCase();
   if (mime === "image/jpeg") return ".jpg";
@@ -546,21 +544,26 @@ const trustedDownloadOrigins = () => {
   return bases;
 };
 
-const downloadAssetRequests = (value: unknown): DownloadAssetRequest[] | null => {
+const downloadAssetRequests = (value: unknown): AssetFileRequest[] | null => {
   if (!Array.isArray(value) || value.length === 0 || value.length > 24) return null;
-  const parsed = value.map((candidate): DownloadAssetRequest | null => {
+  const parsed = value.map((candidate): AssetFileRequest | null => {
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
-    const request = candidate as Partial<DownloadAssetRequest>;
+    const request = candidate as Partial<AssetFileRequest>;
     if (typeof request.fileName !== "string" || typeof request.url !== "string") return null;
     if (!isTrustedAssetDownloadUrl(request.url, trustedDownloadOrigins())) return null;
     return { fileName: safeDownloadName(request.fileName), url: request.url };
   });
-  return parsed.every((candidate): candidate is DownloadAssetRequest => candidate !== null)
+  return parsed.every((candidate): candidate is AssetFileRequest => candidate !== null)
     ? parsed
     : null;
 };
 
-const writeUniqueDownload = async (directory: string, name: string, url: string) => {
+const writeUniqueDownload = async (
+  directory: string,
+  name: string,
+  url: string,
+  token: string | null | undefined
+) => {
   const extension = extname(name);
   const base = extension ? name.slice(0, -extension.length) : name;
   for (let suffix = 0; suffix < 1_000; suffix += 1) {
@@ -570,7 +573,6 @@ const writeUniqueDownload = async (directory: string, name: string, url: string)
       file = await open(candidate, "wx", 0o600);
       // Requests reach this path only after canonical asset/origin validation.
       // Native sign-in stores a bearer token, not a renderer session cookie.
-      const token = (await authTokenStore?.read())?.token;
       const response = await net.fetch(url, {
         headers: token ? { authorization: `Bearer ${token}` } : {},
         redirect: "error",
@@ -610,7 +612,8 @@ ipcMain.handle("outcomego:files:download-all", async (event, value: unknown) => 
   let saved = 0;
   for (const request of requests) {
     try {
-      await writeUniqueDownload(directory, request.fileName, request.url);
+      const token = (await authTokenStore?.read())?.token;
+      await writeUniqueDownload(directory, request.fileName, request.url, token);
       saved += 1;
     } catch (error) {
       failures.push(
@@ -627,6 +630,48 @@ ipcMain.handle("outcomego:files:download-all", async (event, value: unknown) => 
     });
   }
   return { canceled: false, saved, directory };
+});
+
+const assetApplications = new AssetApplications(join(
+  import.meta.dirname.replace(/app\.asar(?=[\\/]|$)/, "app.asar.unpacked"),
+  "file-open.exe"
+));
+
+ipcMain.handle("outcomego:files:applications", (event, fileName: unknown) => {
+  requireAuthSender(event);
+  const extension = typeof fileName === "string" && fileName.length <= 512
+    ? localAssetExtension(fileName)
+    : null;
+  if (!extension) throw new Error("Invalid file type");
+  return assetApplications.list(extension);
+});
+
+ipcMain.handle("outcomego:files:open-with", async (event, value: unknown, selection: unknown) => {
+  const window = requireAuthSender(event);
+  const serverUrl = enrollmentServerUrl;
+  const request = selectedServerAssetRequests([value], serverUrl)?.[0];
+  const extension = request && localAssetExtension(request.fileName);
+  const action = parseAssetOpenAction(selection);
+  if (!request || !extension || !action) throw new Error("Invalid file action");
+  const token = (await authTokenStore?.read())?.token;
+  const sessionIsCurrent = async () => {
+    const currentToken = (await authTokenStore?.read())?.token;
+    requireAuthSender(event);
+    return serverUrl === enrollmentServerUrl && token === currentToken;
+  };
+
+  const launch = await assetApplications.resolve(extension, action, window);
+  if (!(await sessionIsCurrent())) return false;
+  const directory = await mkdtemp(join(tmpdir(), "outcomego-open-"));
+  let opened = false;
+  try {
+    const file = await writeUniqueDownload(directory, request.fileName, request.url, token);
+    if (!(await sessionIsCurrent())) return false;
+    opened = await launch(file);
+    return opened;
+  } finally {
+    if (!opened) await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+  }
 });
 
 const deliveryStageDirectory = () => join(app.getPath("userData"), "durable-send-files");
@@ -739,6 +784,7 @@ const requireAuthSender = (event: Electron.IpcMainInvokeEvent) => {
   ) {
     throw new Error("Authentication is unavailable");
   }
+  return mainWindow;
 };
 
 const pluginOAuth = new DesktopPluginOAuth((result) => {
