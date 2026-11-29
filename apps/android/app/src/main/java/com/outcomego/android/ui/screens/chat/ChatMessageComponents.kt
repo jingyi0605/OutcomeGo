@@ -67,10 +67,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -221,13 +224,23 @@ internal fun MessageBubble(
     }
     val swipeScope = rememberCoroutineScope()
     val haptics = LocalAppHaptics.current
+    val currentHaptics by rememberUpdatedState(haptics)
+    val currentOnReply by rememberUpdatedState(onReply)
     val density = LocalDensity.current
     val colors = SpatialTheme.colors
     val replyThresholdPx = with(density) { 56.dp.toPx() }
     val maxSwipePx = with(density) { 84.dp.toPx() }
-    val swipe = remember(message.id) { Animatable(0f) }
-    val canSwipeReply = !streaming && !message.isMine && message.delivery == Delivery.SENT
+    var swipeOffsetPx by remember(message.id) { mutableFloatStateOf(0f) }
+    var settleJob by remember(message.id) { mutableStateOf<Job?>(null) }
+    val canSwipeReply = canSwipeReplyMessage(streaming = streaming, delivery = message.delivery)
     val animateReplySize = remember { streaming }
+
+    LaunchedEffect(canSwipeReply) {
+        if (!canSwipeReply) {
+            settleJob?.cancel()
+            swipeOffsetPx = 0f
+        }
+    }
 
     Box(Modifier.fillMaxWidth()) {
         Icon(
@@ -238,40 +251,45 @@ internal fun MessageBubble(
                 .align(Alignment.CenterEnd)
                 .padding(end = 8.dp)
                 .size(22.dp)
-                .alpha((-swipe.value / replyThresholdPx).coerceIn(0f, 1f)),
+                .alpha((-swipeOffsetPx / replyThresholdPx).coerceIn(0f, 1f)),
         )
         Row(
             Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(swipe.value.roundToInt(), 0) }
+                .offset { IntOffset(swipeOffsetPx.roundToInt(), 0) }
                 .then(
-                    if (!canSwipeReply) Modifier else Modifier.pointerInput(message.id) {
+                    if (!canSwipeReply) Modifier else Modifier.pointerInput(message.id, replyThresholdPx, maxSwipePx) {
                         awaitEachGesture {
-                            var crossed = false
+                            val tracker = SwipeReplyGestureTracker(replyThresholdPx, maxSwipePx)
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            fun drag(delta: Float) {
-                                val next = (swipe.value + delta).coerceIn(-maxSwipePx, 0f)
-                                swipeScope.launch { swipe.snapTo(next) }
-                                val nowCrossed = -next >= replyThresholdPx
-                                if (nowCrossed && !crossed) haptics.play(HapticEffect.Light)
-                                crossed = nowCrossed
-                            }
                             // Only a leftward drag belongs to reply; a rightward drag stays unconsumed
                             // so the screen-level swipe-back gesture can take it.
                             val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
                                 if (over < 0f) {
+                                    settleJob?.cancel()
+                                    tracker.syncOffset(swipeOffsetPx)
                                     change.consume()
-                                    drag(over)
+                                    if (tracker.onDrag(over)) currentHaptics.play(HapticEffect.Light)
+                                    swipeOffsetPx = tracker.offsetPx
                                 }
                             }
                             if (start != null) {
                                 horizontalDrag(start.id) { change ->
                                     change.consume()
-                                    drag(change.positionChange().x)
+                                    if (tracker.onDrag(change.positionChange().x)) currentHaptics.play(HapticEffect.Light)
+                                    swipeOffsetPx = tracker.offsetPx
                                 }
-                                if (crossed) onReply(message.id)
+                                if (tracker.crossedThreshold) currentOnReply(message.id)
+                                val startOffset = swipeOffsetPx
+                                if (startOffset != 0f) {
+                                    settleJob?.cancel()
+                                    settleJob = swipeScope.launch {
+                                        Animatable(startOffset).animateTo(0f) {
+                                            swipeOffsetPx = value
+                                        }
+                                    }
+                                }
                             }
-                            swipeScope.launch { swipe.animateTo(0f) }
                         }
                     },
                 ),
@@ -762,15 +780,54 @@ private fun RoutineEventRow(messageId: String, event: RoutineEvent, onOpen: () -
     }
 }
 
+internal fun canSwipeReplyMessage(streaming: Boolean, delivery: Delivery): Boolean =
+    !streaming && delivery == Delivery.SENT
+
+internal fun formatReplyPreviewText(
+    message: ChatMessage?,
+    attachmentLabel: String,
+    fallbackLabel: String,
+): String {
+    val preview = message?.let { item ->
+        val text = (item.displayBody ?: "").replace(Regex("\\s+"), " ").trim()
+        text.ifEmpty {
+            if (item.attachments.isNotEmpty()) attachmentLabel else ""
+        }
+    }.orEmpty()
+    return preview.ifEmpty { fallbackLabel }
+}
+
+internal class SwipeReplyGestureTracker(
+    private val thresholdPx: Float,
+    private val maxSwipePx: Float,
+) {
+    var offsetPx: Float = 0f
+        private set
+    var crossedThreshold: Boolean = false
+        private set
+
+    fun syncOffset(currentOffsetPx: Float) {
+        offsetPx = currentOffsetPx.coerceIn(-maxSwipePx, 0f)
+        crossedThreshold = -offsetPx >= thresholdPx
+    }
+
+    fun onDrag(deltaX: Float): Boolean {
+        offsetPx = (offsetPx + deltaX).coerceIn(-maxSwipePx, 0f)
+        val nowCrossed = -offsetPx >= thresholdPx
+        val newlyCrossed = nowCrossed && !crossedThreshold
+        crossedThreshold = nowCrossed
+        return newlyCrossed
+    }
+}
+
 @Composable
 private fun ReplyQuote(original: ChatMessage?, ownMessage: Boolean, onOpen: () -> Unit) {
     val colors = SpatialTheme.colors
-    val preview = original?.let { message ->
-        val text = (message.displayBody ?: "").replace(Regex("\\s+"), " ").trim()
-        text.ifEmpty {
-            if (message.attachments.isNotEmpty()) localizedText("Attachment", "附件") else ""
-        }
-    }.orEmpty().ifEmpty { localizedText("View original message", "查看原消息") }
+    val preview = formatReplyPreviewText(
+        message = original,
+        attachmentLabel = localizedText("Attachment", "附件"),
+        fallbackLabel = localizedText("View original message", "查看原消息"),
+    )
     val tint = if (ownMessage) colors.onUserBubble else colors.textSecondary
     val quoteShape = RoundedCornerShape(10.dp)
     Row(

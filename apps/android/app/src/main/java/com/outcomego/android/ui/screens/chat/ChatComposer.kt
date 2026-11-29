@@ -557,7 +557,11 @@ internal fun ReplyPreviewBar(target: ChatMessage, onCancel: () -> Unit) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                (target.displayBody ?: "").replace(Regex("\\s+"), " ").trim(),
+                formatReplyPreviewText(
+                    message = target,
+                    attachmentLabel = localizedText("Attachment", "附件"),
+                    fallbackLabel = localizedText("View original message", "查看原消息"),
+                ),
                 Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
