@@ -36,7 +36,7 @@ public enum MobilePluginAuthorization {
   ]
   public static func providerSetupDescription(pluginKey: String, description: String) -> String {
     googlePluginKeys.contains(pluginKey)
-      ? "Set up your Google Cloud project once, then sign in. Choose the client type in the steps below to match your sign-in method."
+      ? L10n.text("Set up your Google Cloud project once, then sign in. Choose the client type in the steps below to match your sign-in method.")
       : description
   }
   public static func providerSetupSteps(pluginKey: String, callbackMode: String, steps: [String])
@@ -45,12 +45,12 @@ public enum MobilePluginAuthorization {
     guard googlePluginKeys.contains(pluginKey) else { return steps }
     return Array(steps.prefix(2)) + [
       callbackMode == "server"
-        ? "Create a Web application OAuth client in Google Cloud. Add the exact callback address shown in Sign-in setup as an authorized redirect URI."
-        : "Create a Desktop app OAuth client in Google Cloud. That is Google’s client type name; it does not require the OutcomeGo desktop app unless you choose the desktop listener method.",
-      "Copy the client ID and client secret into OutcomeGo’s setup fields and save. These come from Google Cloud; they are not your Google password.",
+        ? L10n.text("Create a Web application OAuth client in Google Cloud. Add the exact callback address shown in Sign-in setup as an authorized redirect URI.")
+        : L10n.text("Create a Desktop app OAuth client in Google Cloud. That is Google’s client type name; it does not require the OutcomeGo desktop app unless you choose the desktop listener method."),
+      L10n.text("Copy the client ID and client secret into OutcomeGo’s setup fields and save. These come from Google Cloud; they are not your Google password."),
       callbackMode == "desktop"
-        ? "Finish signing in in the OutcomeGo desktop app. The connected account will then work on your iPhone too."
-        : "Sign in on this device and follow the on-screen steps. When the account says Connected, choose which bots may use it.",
+        ? L10n.text("Finish signing in in the OutcomeGo desktop app. The connected account will then work on your iPhone too.")
+        : L10n.text("Sign in on this device and follow the on-screen steps. When the account says Connected, choose which bots may use it."),
     ]
   }
   public static func requiresDesktop(_ connection: JSON) -> Bool {
@@ -99,26 +99,26 @@ public struct PluginConnectionPresentation {
       && (connection["setupPhase"].string == "provider_setup_required"
         || connection["configured"] == .bool(false))
     if connected {
-      status = "Connected"
+      status = L10n.text("Connected")
     } else if !connection["deviceLink"]["sessionId"].string.isEmpty {
       let link = connection["deviceLink"]
       let hasImage = link["qrCodeDataUrl"].string.hasPrefix("data:image/png;base64,")
         && Double(link["expiresAt"].int) > now.timeIntervalSince1970 * 1000
-      status = hasImage ? "Scan to connect" : "Waiting for approval"
+      status = hasImage ? L10n.text("Scan to connect") : L10n.text("Waiting for approval")
     } else if connecting {
-      status = "Connecting…"
+      status = L10n.text("Connecting…")
     } else if let session = PluginAuthorizationSession(connection, now: now) {
-      status = session.expired ? "Sign-in expired" : "Finish signing in"
+      status = session.expired ? L10n.text("Sign-in expired") : L10n.text("Finish signing in")
     } else if needsSetup {
-      status = "Setup needed"
+      status = L10n.text("Setup needed")
     } else if connection["status"].string == "error" {
-      status = "Couldn’t connect"
+      status = L10n.text("Couldn’t connect")
     } else if canReconnect {
-      status = "Reconnect needed"
+      status = L10n.text("Reconnect needed")
     } else if connection["auth"].string == "oauth" {
-      status = "Sign-in needed"
+      status = L10n.text("Sign-in needed")
     } else {
-      status = "Not connected"
+      status = L10n.text("Not connected")
     }
   }
 }

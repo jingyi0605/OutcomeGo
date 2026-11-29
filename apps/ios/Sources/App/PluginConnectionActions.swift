@@ -5,6 +5,7 @@ struct PluginConnectionActions: View {
   @Environment(AppStore.self) private var store
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.locale) private var locale
   @Binding var connection: JSON
   var startAutomatically = false
   var beforeSignIn: (() async -> Bool)?
@@ -24,7 +25,8 @@ struct PluginConnectionActions: View {
   private var isGoogle: Bool {
     MobilePluginAuthorization.googlePluginKeys.contains(connection["pluginKey"].string)
   }
-  private var continueTitle: String { isGoogle ? "Continue to Google" : "Continue to browser" }
+  private var localization: PluginLocalization { .init(locale: locale) }
+  private var continueTitle: String { localization.text(isGoogle ? "Continue to Google" : "Continue to browser") }
 
   var body: some View {
     FormStatus(operation: operation)
@@ -45,7 +47,8 @@ struct PluginConnectionActions: View {
       )
       .font(.footnote).foregroundStyle(NativePalette.muted)
     } else if !connection["deviceLink"]["sessionId"].string.isEmpty {
-      Text(connection["deviceLink"]["instructions"].string).font(.subheadline)
+      Text(localization.text(connection["deviceLink"]["instructions"].string, pluginKey: connection["pluginKey"].string))
+        .font(.subheadline)
       if let image = deviceLinkImage {
         Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
           .frame(maxWidth: 320).accessibilityLabel("Scan to link your account")
@@ -78,8 +81,8 @@ struct PluginConnectionActions: View {
       if session.expired || connection["oauthCallbackMode"].string != "manual" {
         Text(
           session.expired
-            ? "Start again when you’re ready. Your setup is saved."
-            : "Approve access in your browser, then return to OutcomeGo."
+            ? L10n.text("Start again when you’re ready. Your setup is saved.")
+            : L10n.text("Approve access in your browser, then return to OutcomeGo.")
         ).font(.subheadline).foregroundStyle(.secondary)
       }
       if connection["oauthCallbackMode"].string == "manual", !session.expired {
@@ -102,9 +105,9 @@ struct PluginConnectionActions: View {
           operation.busy || callbackURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
       Button(
-        session.expired ? "Try again"
+        session.expired ? L10n.text("Try again")
           : connection["oauthCallbackMode"].string == "manual"
-            && openedAuthorizationState != session.state ? continueTitle : "Reopen sign-in"
+            && openedAuthorizationState != session.state ? continueTitle : L10n.text("Reopen sign-in")
       ) {
         Task {
           if session.expired { await signIn() } else { openSignIn(session) }
@@ -121,7 +124,7 @@ struct PluginConnectionActions: View {
       )
       .font(.footnote).foregroundStyle(NativePalette.muted)
     } else if connection["auth"].string == "oauth" {
-      Button(presentation.needsSetup ? "Save and sign in" : "Sign in") { Task { await signIn() } }
+      Button(presentation.needsSetup ? L10n.text("Save and sign in") : L10n.text("Sign in")) { Task { await signIn() } }
         .disabled(operation.busy)
     } else {
       Button("Connect") { Task { await connect() } }.disabled(operation.busy)
@@ -155,12 +158,12 @@ struct PluginConnectionActions: View {
         VStack(alignment: .leading, spacing: 24) {
           Text("You’ll copy one address back into OutcomeGo to finish connecting.")
             .foregroundStyle(.secondary)
-          manualStep(1, isGoogle ? "Sign in to Google" : "Sign in in your browser",
-            "Choose your account and approve access.")
-          manualStep(2, "Copy the final address",
-            "Safari may say it can’t open the page. That’s expected. Touch and hold the address bar showing 127.0.0.1, then tap Copy.")
-          manualStep(3, "Return to OutcomeGo",
-            "Paste the entire address into the sign-in field, then tap Complete sign-in.")
+          manualStep(1, isGoogle ? L10n.text("Sign in to Google") : L10n.text("Sign in in your browser"),
+            L10n.text("Choose your account and approve access."))
+          manualStep(2, L10n.text("Copy the final address"),
+            L10n.text("Safari may say it can’t open the page. That’s expected. Touch and hold the address bar showing 127.0.0.1, then tap Copy."))
+          manualStep(3, L10n.text("Return to OutcomeGo"),
+            L10n.text("Paste the entire address into the sign-in field, then tap Complete sign-in."))
         }.padding(24)
       }
       .safeAreaInset(edge: .bottom) {
@@ -245,7 +248,7 @@ struct PluginConnectionActions: View {
     guard !operation.busy, !requiresDesktop else { return }
     await operation.run(successEffect: nil) {
       if let beforeSignIn, !(await beforeSignIn()) {
-        throw APIError("Save the connection settings before signing in.")
+        throw APIError(L10n.text("Save the connection settings before signing in."))
       }
       do {
         let result = try await store.request(
@@ -261,7 +264,7 @@ struct PluginConnectionActions: View {
         guard let session, !session.expired else { throw error }
       }
       guard let session, !session.expired else {
-        throw APIError("The server did not return a current sign-in link. Refresh and try again.")
+        throw APIError(L10n.text("The server did not return a current sign-in link. Refresh and try again."))
       }
       openSignIn(session, manualInstructionsSeen: manualInstructionsSeen)
     }

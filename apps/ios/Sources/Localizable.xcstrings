@@ -121,6 +121,16 @@
         }
       }
     },
+    "%@ (saved)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（已保存）"
+          }
+        }
+      }
+    },
     "%@ %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -343,6 +353,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%@, %@, %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@，%3$@"
           }
         }
       }
@@ -863,6 +883,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "账户名称，例如：个人"
+          }
+        }
+      }
+    },
+    "Account renamed." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账户已重命名。"
           }
         }
       }
@@ -2147,6 +2177,16 @@
         }
       }
     },
+    "Choose your account and approve access." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择你的账户并批准访问。"
+          }
+        }
+      }
+    },
     "Choose your bots' AI" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2213,6 +2253,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除所有已保存的请求头"
+          }
+        }
+      }
+    },
+    "Clear saved %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除已保存的 %@"
           }
         }
       }
@@ -2453,6 +2503,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "电脑选项"
+          }
+        }
+      }
+    },
+    "Configuration saved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置已保存。"
           }
         }
       }
@@ -2707,6 +2767,16 @@
         }
       }
     },
+    "Connection restarted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接已重启。"
+          }
+        }
+      }
+    },
     "Connection settings" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2873,6 +2943,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制安装命令"
+          }
+        }
+      }
+    },
+    "Copy the client ID and client secret into OutcomeGo’s setup fields and save. These come from Google Cloud; they are not your Google password." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 Google Cloud 提供的客户端 ID 和密钥复制到 OutcomeGo 的设置字段中，然后保存。客户端密钥与 Google 账户密码不同。"
+          }
+        }
+      }
+    },
+    "Copy the final address" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制最终地址"
           }
         }
       }
@@ -3263,6 +3353,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 OutcomeGo 中创建机器人后即可向其分享内容。"
+          }
+        }
+      }
+    },
+    "Create a Desktop app OAuth client in Google Cloud. That is Google’s client type name; it does not require the OutcomeGo desktop app unless you choose the desktop listener method." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Google Cloud 中创建「桌面应用」OAuth 客户端。「桌面应用」是 Google 的客户端类型名称，只有选择桌面监听方式时才需要 OutcomeGo 桌面应用。"
+          }
+        }
+      }
+    },
+    "Create a Web application OAuth client in Google Cloud. Add the exact callback address shown in Sign-in setup as an authorized redirect URI." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Google Cloud 中创建 Web 应用 OAuth 客户端。将「登录设置」中显示的完整回调地址添加为已授权的重定向 URI。"
           }
         }
       }
@@ -4487,6 +4597,16 @@
         }
       }
     },
+    "Filter plugins: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筛选插件：%@"
+          }
+        }
+      }
+    },
     "Find a venue in Lisbon for our team offsite." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4553,6 +4673,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完成登录"
+          }
+        }
+      }
+    },
+    "Finish signing in in the OutcomeGo desktop app. The connected account will then work on your iPhone too." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 OutcomeGo 桌面应用中完成登录。连接后，你也可以在 iPhone 上使用此账户。"
           }
         }
       }
@@ -5333,6 +5463,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "给机器人的说明"
+          }
+        }
+      }
+    },
+    "Instructions saved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指令已保存。"
           }
         }
       }
@@ -7757,6 +7897,16 @@
         }
       }
     },
+    "Paste the entire address into the sign-in field, then tap Complete sign-in." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将完整地址粘贴到登录输入框中，然后轻点「完成登录」。"
+          }
+        }
+      }
+    },
     "Paste your %@ API key" : {
       "localizations" : {
         "zh-Hans" : {
@@ -9077,6 +9227,16 @@
         }
       }
     },
+    "Return to OutcomeGo" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回 OutcomeGo"
+          }
+        }
+      }
+    },
     "Return to server (HTTPS)" : {
       "localizations" : {
         "zh-Hans" : {
@@ -9337,6 +9497,16 @@
         }
       }
     },
+    "Safari may say it can’t open the page. That’s expected. Touch and hold the address bar showing 127.0.0.1, then tap Copy." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safari 可能会提示无法打开页面，这是正常的。长按显示 127.0.0.1 的地址栏，然后轻点「复制」。"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "zh-Hans" : {
@@ -9457,12 +9627,32 @@
         }
       }
     },
+    "Saved environment variables: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的环境变量：%@"
+          }
+        }
+      }
+    },
     "Saved for all users of this Bot" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "为此机器人的所有用户保存"
+          }
+        }
+      }
+    },
+    "Saved headers: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的请求头：%@"
           }
         }
       }
@@ -10047,6 +10237,16 @@
         }
       }
     },
+    "Set up your Google Cloud project once, then sign in. Choose the client type in the steps below to match your sign-in method." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置一次 Google Cloud 项目后即可登录。请按照下方步骤选择与你的登录方式相符的客户端类型。"
+          }
+        }
+      }
+    },
     "Settings" : {
       "localizations" : {
         "zh-Hans" : {
@@ -10257,6 +10457,16 @@
         }
       }
     },
+    "Sign in in your browser" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在浏览器中登录"
+          }
+        }
+      }
+    },
     "Sign in on desktop" : {
       "localizations" : {
         "zh-Hans" : {
@@ -10273,6 +10483,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在服务商页面登录。OutcomeGo 会为你完成连接。"
+          }
+        }
+      }
+    },
+    "Sign in on this device and follow the on-screen steps. When the account says Connected, choose which bots may use it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此设备上登录并按照屏幕上的提示操作。账户显示「已连接」后，选择可使用该账户的机器人。"
           }
         }
       }
@@ -10303,6 +10523,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请登录以继续。"
+          }
+        }
+      }
+    },
+    "Sign in to Google" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Google"
           }
         }
       }
