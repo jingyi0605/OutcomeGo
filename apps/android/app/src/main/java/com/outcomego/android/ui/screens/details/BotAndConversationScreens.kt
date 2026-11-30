@@ -564,12 +564,28 @@ internal fun ConversationProfileScreen(
                             }
                         }
                     } else {
+                        Text(
+                            localizedText(
+                                "Describe what this bot specializes in so the Outcome planner assigns matching work.",
+                                "描述该机器人擅长的领域，以便目标规划者分配匹配的任务。",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
                         SpatialGlassTextField(
                             instructions,
                             { instructions = it },
-                            label = localizedText("Instructions", "说明"),
+                            label = localizedText("Identity recognition", "身份认知"),
                             singleLine = false,
                             minLines = 5,
+                        )
+                        Text(
+                            localizedText(
+                                "The bot’s role and standing instructions for how it works.",
+                                "机器人扮演的角色及长期遵守的工作指令。",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
                         )
                         if (voiceProvider == "volcengine") {
                             VolcengineVoiceSelector(

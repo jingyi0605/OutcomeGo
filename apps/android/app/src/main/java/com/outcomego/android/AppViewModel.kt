@@ -2365,7 +2365,7 @@ internal fun buildUpdateBotPayload(
     put("name", name.trim())
     put("title", title.trim())
     put("description", description)
-    put("instructions", instructions)
+    if (instructions != conversation.botInstructions) put("identityRecognition", instructions)
     put("voice", voice.trim())
     val initialIcon = conversation.botIcon.ifBlank { "chip" }.trim()
     val initialColor = conversation.avatarColor.ifBlank { "#A47952" }.trim()
@@ -2392,7 +2392,7 @@ internal fun Conversation.applyBotUpdate(updated: JsonObject, payload: JsonObjec
         title = nextName,
         botTitle = field("title") ?: payload["title"]?.jsonPrimitive?.contentOrNull ?: botTitle,
         subtitle = field("description") ?: payload["description"]?.jsonPrimitive?.contentOrNull ?: subtitle,
-        botInstructions = field("instructions") ?: payload["instructions"]?.jsonPrimitive?.contentOrNull ?: botInstructions,
+        botInstructions = field("instructions") ?: botInstructions,
         botVoice = field("voice") ?: payload["voice"]?.jsonPrimitive?.contentOrNull ?: botVoice,
         botIcon = field("icon") ?: payload["icon"]?.jsonPrimitive?.contentOrNull ?: botIcon,
         avatarColor = field("color") ?: payload["color"]?.jsonPrimitive?.contentOrNull ?: avatarColor,

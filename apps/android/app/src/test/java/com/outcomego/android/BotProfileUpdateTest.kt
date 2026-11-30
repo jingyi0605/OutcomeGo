@@ -42,6 +42,8 @@ class BotProfileUpdateTest {
         assertFalse("color" in withNullAvatar)
         assertEquals("Research Pro", withNullAvatar["name"]?.jsonPrimitive?.content)
         assertEquals("Lead Analyst", withNullAvatar["title"]?.jsonPrimitive?.content)
+        assertEquals("Always verify.", withNullAvatar["identityRecognition"]?.jsonPrimitive?.content)
+        assertFalse("instructions" in withNullAvatar)
 
         // Matching icon & case-insensitive hex color must not trigger server avatar clearing.
         val withSameAvatarDifferentCase = buildUpdateBotPayload(
@@ -57,6 +59,7 @@ class BotProfileUpdateTest {
         )
         assertFalse("icon" in withSameAvatarDifferentCase)
         assertFalse("color" in withSameAvatarDifferentCase)
+        assertFalse("identityRecognition" in withSameAvatarDifferentCase)
     }
 
     @Test
