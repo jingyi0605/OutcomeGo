@@ -146,22 +146,26 @@ const librarySource = Prisma.sql`
 const ownerPredicate = (ownerId: string) => Prisma.sql`(entry."ownerId" IS NULL OR entry."ownerId" = ${ownerId})`;
 
 const isLinkedSql = (ownerId: string) => Prisma.sql`
-  CASE WHEN entry."kind" = 'file' THEN EXISTS (
-    SELECT 1 FROM "outcomego_library_outcome_link" AS link
+  CASE WHEN entry."kind" = 'file' THEN entry."id" = ANY(ARRAY(
+    SELECT link."entryId" FROM "outcomego_library_outcome_link" AS link
     JOIN "outcomego_outcome" AS target ON target."id" = link."outcomeId" AND target."ownerId" = ${ownerId}
-    WHERE link."entryId" = entry."id" AND (target."kind" <> 'note' OR link."relation" = 'manual')
-  ) ELSE EXISTS (
-    SELECT 1 FROM "outcomego_outcome" AS child WHERE child."parentOutcomeId" = entry."outcomeId"
-      AND child."ownerId" = ${ownerId} AND child."status" NOT IN ('archived', 'cancelled')
-  ) OR EXISTS (
-    SELECT 1 FROM "outcomego_library_outcome_link" AS link
-    JOIN "outcomego_outcome" AS target ON target."id" = link."outcomeId" AND target."ownerId" = ${ownerId}
-    WHERE link."entryId" = entry."id" AND link."outcomeId" <> entry."outcomeId"
-  ) OR EXISTS (
-    SELECT 1 FROM "outcomego_library_outcome_link" AS link
-    JOIN "outcomego_library_entry" AS material ON material."id" = link."entryId"
-    WHERE link."outcomeId" = entry."outcomeId" AND link."relation" = 'manual'
-      AND (material."ownerId" IS NULL OR material."ownerId" = ${ownerId})
+    WHERE target."kind" <> 'note' OR link."relation" = 'manual'
+  )) ELSE (
+    (entry."outcomeId" IS NOT NULL AND entry."outcomeId" = ANY(ARRAY(
+      SELECT child."parentOutcomeId" FROM "outcomego_outcome" AS child
+      WHERE child."parentOutcomeId" IS NOT NULL AND child."ownerId" = ${ownerId}
+        AND child."status" NOT IN ('archived', 'cancelled')
+    ))) OR entry."id" = ANY(ARRAY(
+      SELECT link."entryId" FROM "outcomego_library_outcome_link" AS link
+      JOIN "outcomego_outcome" AS target ON target."id" = link."outcomeId" AND target."ownerId" = ${ownerId}
+      JOIN "outcomego_library_entry" AS linked_note ON linked_note."id" = link."entryId"
+      WHERE linked_note."kind" = 'note' AND linked_note."outcomeId" IS NOT NULL
+        AND link."outcomeId" <> linked_note."outcomeId"
+    )) OR (entry."outcomeId" IS NOT NULL AND entry."outcomeId" = ANY(ARRAY(
+      SELECT link."outcomeId" FROM "outcomego_library_outcome_link" AS link
+      JOIN "outcomego_library_entry" AS material ON material."id" = link."entryId"
+      WHERE link."relation" = 'manual' AND (material."ownerId" IS NULL OR material."ownerId" = ${ownerId})
+    )))
   ) END
 `;
 
@@ -197,11 +201,11 @@ async function listPredicate(db: Db, ownerId: string, input: LibraryListInput) {
       entry."title" ILIKE ${pattern} OR entry."fileName" ILIKE ${pattern} OR note."description" ILIKE ${pattern}
       OR bot."name" ILIKE ${pattern}
       OR EXISTS (SELECT 1 FROM unnest(entry."tags") AS tag WHERE tag ILIKE ${pattern})
-      OR EXISTS (
-        SELECT 1 FROM "outcomego_library_outcome_link" AS link
+      OR entry."id" = ANY(ARRAY(
+        SELECT link."entryId" FROM "outcomego_library_outcome_link" AS link
         JOIN "outcomego_outcome" AS target ON target."id" = link."outcomeId" AND target."ownerId" = ${ownerId}
-        WHERE link."entryId" = entry."id" AND target."title" ILIKE ${pattern}
-      )
+        WHERE target."title" ILIKE ${pattern}
+      ))
     )`);
   }
   return Prisma.join(predicates, " AND ");
