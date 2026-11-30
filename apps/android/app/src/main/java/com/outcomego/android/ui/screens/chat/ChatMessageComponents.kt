@@ -17,7 +17,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +38,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -79,10 +80,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -132,10 +135,12 @@ import com.outcomego.features.MessageAction
 import com.outcomego.features.ReactionState
 import com.outcomego.features.ReactionsAndActionsRow
 import com.outcomego.features.RichMessageCardScreen
+import com.outcomego.features.ZoomableImage
 import com.outcomego.features.isQuestion
 import com.outcomego.features.isSecretRequest
 import com.outcomego.features.localizedText
-import com.outcomego.features.rememberDecodedBitmap
+import com.outcomego.features.rememberPreviewImage
+import com.outcomego.features.swipeDownToDismiss
 import com.outcomego.platform.NativeAttachmentPreview
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -869,16 +874,13 @@ internal fun AttachmentGalleryDialog(
     onForward: (Attachment) -> Unit,
     onEnsureDownloaded: (Attachment) -> Unit = {},
 ) {
-    var index by remember(initialId) {
-        mutableStateOf(attachments.indexOfFirst { it.id == initialId }.coerceAtLeast(0))
-    }
-    val current = attachments.getOrNull(index) ?: return
-    LaunchedEffect(current.id, current.localUri) {
-        if (current.localUri == null && current.state != AttachmentState.Failed) {
-            onEnsureDownloaded(current)
-        }
-    }
-    val bitmap = rememberDecodedBitmap(current.localUri, maxSizePx = 2048)
+    val opened = attachments.firstOrNull { it.id == initialId } ?: attachments.firstOrNull() ?: return
+    // Photos page through one another; a document is shown on its own.
+    val pages = if (opened.isImage) attachments.filter { it.isImage }.distinctBy { it.id } else listOf(opened)
+    val pager = rememberPagerState(initialPage = pages.indexOfFirst { it.id == opened.id }.coerceAtLeast(0)) { pages.size }
+    val current = pages[pager.currentPage.coerceIn(0, pages.lastIndex)]
+    val pagerScope = rememberCoroutineScope()
+    val dismissOffset = remember { mutableFloatStateOf(0f) }
     val haptic = LocalAppHaptics.current
     val isDocument = !current.isImage
     val dark = isSystemInDarkTheme()
@@ -891,12 +893,19 @@ internal fun AttachmentGalleryDialog(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(background)
+                // The screen behind shows through as a photo is dragged away.
+                .drawBehind {
+                    val faded = (dismissOffset.floatValue.toDp().value / 500f).coerceAtMost(0.6f)
+                    drawRect(background.copy(alpha = 1f - faded))
+                }
                 .statusBarsPadding(),
         ) {
+            val chromeFade = Modifier.graphicsLayer {
+                alpha = 1f - (dismissOffset.floatValue.toDp().value / 100f).coerceAtMost(1f)
+            }
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
-                    Modifier
+                    chromeFade
                         .fillMaxWidth()
                         .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
@@ -933,37 +942,70 @@ internal fun AttachmentGalleryDialog(
                         }
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (bitmap != null) {
-                        Image(bitmap, current.alt ?: current.name, Modifier.fillMaxWidth())
-                    } else if (isDocument) {
-                        DocumentPreview(current, onDownload = { onSave(current) }, onOpenExternally = { onOpenDocument(current) })
-                    } else if (current.state == AttachmentState.Failed) {
-                        TextButton(onClick = { onEnsureDownloaded(current) }) {
-                            Text(localizedText("Retry download", "重试下载"), color = foreground)
-                        }
-                    } else {
-                        CircularProgressIndicator(color = foreground)
-                    }
+                HorizontalPager(
+                    pager,
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(swipeDownToDismiss(dismissOffset, enabled = !isDocument, onDismiss = onDismiss))
+                        .graphicsLayer { translationY = dismissOffset.floatValue },
+                    key = { pages[it].id },
+                ) { page ->
+                    GalleryPage(pages[page], foreground, onEnsureDownloaded, onSave, onOpenDocument)
                 }
-                if (!isDocument && attachments.size > 1) {
+                if (pages.size > 1) {
                     Row(
-                        Modifier
+                        chromeFade
                             .fillMaxWidth()
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(onClick = { index = (index - 1).coerceAtLeast(0) }, enabled = index > 0) {
+                        TextButton(
+                            onClick = { pagerScope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
+                            enabled = pager.currentPage > 0,
+                        ) {
                             Text(localizedText("Previous", "上一项"), color = Color.White)
                         }
-                        Text("${index + 1} / ${attachments.size}", color = Color.White)
-                        TextButton(onClick = { index = (index + 1).coerceAtMost(attachments.lastIndex) }, enabled = index < attachments.lastIndex) {
+                        Text("${pager.currentPage + 1} / ${pages.size}", color = Color.White)
+                        TextButton(
+                            onClick = { pagerScope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                            enabled = pager.currentPage < pages.lastIndex,
+                        ) {
                             Text(localizedText("Next", "下一项"), color = Color.White)
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GalleryPage(
+    attachment: Attachment,
+    foreground: Color,
+    onEnsureDownloaded: (Attachment) -> Unit,
+    onSave: (Attachment) -> Unit,
+    onOpenDocument: (Attachment) -> Unit,
+) {
+    LaunchedEffect(attachment.id, attachment.localUri) {
+        if (attachment.localUri == null && attachment.state != AttachmentState.Failed) {
+            onEnsureDownloaded(attachment)
+        }
+    }
+    val image = rememberPreviewImage(attachment.localUri)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (image != null) {
+            ZoomableImage(image, attachment.alt ?: attachment.name, Modifier.fillMaxSize())
+        } else if (!attachment.isImage) {
+            DocumentPreview(attachment, onDownload = { onSave(attachment) }, onOpenExternally = { onOpenDocument(attachment) })
+        } else if (attachment.state == AttachmentState.Failed) {
+            TextButton(onClick = { onEnsureDownloaded(attachment) }) {
+                Text(localizedText("Retry download", "重试下载"), color = foreground)
+            }
+        } else {
+            CircularProgressIndicator(color = foreground)
         }
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.max
 import kotlin.math.min
 
+/** The widest that prose may wrap, where a viewer gives tables and code more room than that. */
+internal val LocalReadingWidth = compositionLocalOf { Dp.Unspecified }
+
 /**
  * Renders the Markdown commonly emitted by bots without requiring a WebView or a third-party
  * parser. The look follows the desktop client's `markdown.css`: blue links without underline,
@@ -89,10 +93,14 @@ fun MarkdownMessage(
 ) {
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
     val style = rememberInlineStyle(contentColor, containerColor)
+    val readingWidth = LocalReadingWidth.current
     SelectionContainer {
         Column(modifier = modifier) {
             blocks.forEachIndexed { index, block ->
-                Box(Modifier.padding(bottom = if (index == blocks.lastIndex) 0.dp else block.gapAfter)) {
+                // Tables and code take all the room there is; prose stays within the reading width.
+                val wide = block is MarkdownBlock.Table || block is MarkdownBlock.Code
+                val width = if (wide) Modifier else Modifier.widthIn(max = readingWidth)
+                Box(width.padding(bottom = if (index == blocks.lastIndex) 0.dp else block.gapAfter)) {
                     MarkdownBlockView(block, style)
                 }
             }
@@ -168,6 +176,8 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code, palette: MarkdownPalett
     val clipboard = LocalClipboardManager.current
     val haptics = LocalAppHaptics.current
     var copied by remember(block.code) { mutableStateOf(false) }
+    val along = rememberScrollState()
+    val across = rememberScrollState()
     LaunchedEffect(copied) {
         if (copied) {
             kotlinx.coroutines.delay(1_600)
@@ -231,8 +241,9 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code, palette: MarkdownPalett
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 400.dp)
-                .verticalScroll(rememberScrollState())
-                .horizontalScroll(rememberScrollState())
+                .zoomScroller(across, along)
+                .verticalScroll(along)
+                .horizontalScroll(across)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
@@ -242,7 +253,8 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code, palette: MarkdownPalett
 private fun MarkdownTable(table: MarkdownBlock.Table, style: InlineStyle) {
     // Columns size to their widest cell and the table scrolls sideways, like the desktop's
     // nowrap cells. Only a thin rule separates rows.
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+    val across = rememberScrollState()
+    Row(Modifier.fillMaxWidth().zoomScroller(across).horizontalScroll(across)) {
         Row(Modifier.widthIn(min = 220.dp)) {
             repeat(table.columns) { column ->
                 val alignment = table.alignments.getOrNull(column) ?: TableAlignment.Start

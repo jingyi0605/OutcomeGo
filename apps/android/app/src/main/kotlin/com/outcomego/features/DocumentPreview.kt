@@ -7,6 +7,9 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.util.Xml
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,13 +47,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -88,6 +97,8 @@ private const val DOCUMENT_PREVIEW_CHARS = 400_000
 private const val ARCHIVE_ENTRY_BYTES = 24 * 1024 * 1024
 private const val SHEET_MAX_ROWS = 200
 private const val SHEET_MAX_COLUMNS = 30
+private const val PDF_SHARPEN_ZOOM = 1.5f
+private const val PDF_ZOOMED_PAGE_PIXELS = 2560
 
 private enum class PreviewKind { Pdf, Docx, Sheet, Markdown, Json, Text, Video, Audio, None }
 
@@ -512,8 +523,8 @@ fun DocumentPreview(
             DisposableEffect(current.document) { onDispose { current.document.closeAsync() } }
             PdfPages(current.document, modifier)
         }
-        is PreviewState.Document -> Paper(modifier) { DocumentBlocks(current.blocks) }
-        is PreviewState.Plain -> Paper(modifier) {
+        is PreviewState.Document -> Paper(current, modifier) { DocumentBlocks(current.blocks) }
+        is PreviewState.Plain -> Paper(current, modifier) {
             if (current.truncated) {
                 Text(
                     localizedText("Showing the start of this file", "仅显示文件开头部分"),
@@ -532,6 +543,8 @@ fun DocumentPreview(
 
 private val PAPER_INK = Color(0xFF222222)
 private val TABLE_LINE = Color(0xFFD9D9D9)
+private val PAPER_MARGIN = 14.dp
+private val PAPER_PADDING = 20.dp
 
 @Composable
 private fun DocumentBlocks(blocks: List<DocBlock>) {
@@ -560,7 +573,8 @@ private fun DocumentBlocks(blocks: List<DocBlock>) {
 @Composable
 private fun DocumentTable(table: DocTable) {
     val columns = table.rows.maxOf { it.size }
-    val scroll = if (table.wide) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+    val across = rememberScrollState()
+    val scroll = if (table.wide) Modifier.zoomScroller(across).horizontalScroll(across) else Modifier
     Column(scroll) {
         table.rows.forEach { row ->
             Row(Modifier.height(IntrinsicSize.Min)) {
@@ -638,51 +652,72 @@ private fun backdropColor(): Color = SpatialTheme.colors.canvasBase
 
 /** A crisp paper sheet floating over the spatial canvas, like the macOS document viewer. */
 @Composable
-private fun Paper(modifier: Modifier, content: @Composable () -> Unit) {
-    Box(modifier.fillMaxSize().background(backdropColor()).verticalScroll(rememberScrollState()).padding(14.dp)) {
-        SelectionContainer {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 240.dp)
-                    .clip(RoundedCornerShape(SpatialRadii.lg))
-                    .background(Color.White)
-                    .border(0.75.dp, SpatialTheme.colors.glassBorderStart, RoundedCornerShape(SpatialRadii.lg))
-                    .padding(horizontal = 20.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) { content() }
+private fun Paper(resetKey: Any, modifier: Modifier, content: @Composable () -> Unit) {
+    val pageScroll = rememberScrollState()
+    BoxWithConstraints(modifier.fillMaxSize().background(backdropColor())) {
+        // Prose keeps wrapping at this width while zooming out makes room for wide tables and code.
+        val readingWidth = maxWidth - (PAPER_MARGIN + PAPER_PADDING) * 2
+        ZoomableViewport(resetKey, Modifier.fillMaxSize(), vertical = pageScroll, selectableText = true) {
+            Box(Modifier.fillMaxSize().verticalScroll(pageScroll).padding(PAPER_MARGIN)) {
+                SelectionContainer {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 240.dp)
+                            .clip(RoundedCornerShape(SpatialRadii.lg))
+                            .background(Color.White)
+                            .border(0.75.dp, SpatialTheme.colors.glassBorderStart, RoundedCornerShape(SpatialRadii.lg))
+                            .padding(horizontal = PAPER_PADDING, vertical = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) { CompositionLocalProvider(LocalReadingWidth provides readingWidth, content = content) }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun PdfPages(document: PdfDocument, modifier: Modifier) {
+    val pages = rememberLazyListState()
     BoxWithConstraints(modifier.fillMaxSize().background(backdropColor())) {
         val widthPx = with(LocalDensity.current) { (maxWidth - 28.dp).roundToPx() }.coerceAtLeast(1)
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(14.dp)) {
-            items(document.pageCount) { index ->
-                val page by produceState<Bitmap?>(null, document, index, widthPx) { value = document.render(index, widthPx) }
-                val bitmap = page
-                val pageShape = RoundedCornerShape(SpatialRadii.sm)
-                if (bitmap != null) {
-                    Image(
-                        bitmap.asImageBitmap(),
-                        contentDescription = null,
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(pageShape)
-                            .border(0.75.dp, SpatialTheme.colors.glassBorderStart, pageShape),
-                    )
-                } else {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 320.dp)
-                            .clip(pageShape)
-                            .background(Color.White),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        ZoomableViewport(document, Modifier.fillMaxSize(), vertical = pages) { controller ->
+            // Pages are drawn again with more pixels once zoomed in, so small print stays legible.
+            val enlarged by remember(controller) { derivedStateOf { controller.zoom.scale > PDF_SHARPEN_ZOOM } }
+            val renderWidth = if (enlarged) (widthPx * 2).coerceAtMost(PDF_ZOOMED_PAGE_PIXELS).coerceAtLeast(widthPx) else widthPx
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = pages,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(14.dp),
+            ) {
+                items(document.pageCount) { index ->
+                    // The previous bitmap stays on screen until the sharper one is ready.
+                    val page by produceState<Bitmap?>(null, document, index, renderWidth) {
+                        value = document.render(index, renderWidth)
+                    }
+                    val bitmap = page
+                    val pageShape = RoundedCornerShape(SpatialRadii.sm)
+                    if (bitmap != null) {
+                        Image(
+                            bitmap.asImageBitmap(),
+                            contentDescription = null,
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(pageShape)
+                                .border(0.75.dp, SpatialTheme.colors.glassBorderStart, pageShape),
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 320.dp)
+                                .clip(pageShape)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
                     }
                 }
             }
@@ -755,19 +790,48 @@ private fun MediaPlayer(attachment: Attachment, path: String, audio: Boolean, mo
                 }
             }
         } else {
-            AndroidView(
-                factory = { context ->
-                    VideoView(context).apply {
-                        holder[0] = this
-                        val controller = MediaController(context)
-                        controller.setAnchorView(this)
-                        setMediaController(controller)
-                        setOnPreparedListener { controller.show(0) }
-                        setVideoURI(uri)
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            ZoomableVideo(uri, onCreated = { holder[0] = it })
         }
+    }
+}
+
+/**
+ * A video that zooms like the other previews. Its surface is scaled and moved through the view itself,
+ * which Android keeps in step with the surface; a Compose layer is not relied on for that.
+ */
+@Composable
+private fun ZoomableVideo(uri: Uri, onCreated: (VideoView) -> Unit) {
+    var videoSize by remember(uri) { mutableStateOf<Size?>(null) }
+    ZoomableViewport(uri, Modifier.fillMaxSize(), contentSize = videoSize, transformContent = false) { controller ->
+        AndroidView(
+            factory = { context ->
+                // The playback controls anchor to the frame, which stays put while the video inside it zooms.
+                FrameLayout(context).apply {
+                    val video = VideoView(context)
+                    addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
+                    onCreated(video)
+                    val controls = MediaController(context)
+                    video.setMediaController(controls)
+                    controls.setAnchorView(this)
+                    video.setOnPreparedListener { player ->
+                        if (player.videoWidth > 0 && player.videoHeight > 0) {
+                            videoSize = Size(player.videoWidth.toFloat(), player.videoHeight.toFloat())
+                        }
+                        controls.show(0)
+                    }
+                    video.setVideoURI(uri)
+                }
+            },
+            update = { frame ->
+                val zoom = controller.zoom
+                frame.getChildAt(0).apply {
+                    scaleX = zoom.scale
+                    scaleY = zoom.scale
+                    translationX = zoom.offset.x
+                    translationY = zoom.offset.y
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }

@@ -1,6 +1,5 @@
 package com.outcomego.features
 
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -60,7 +59,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -640,17 +638,7 @@ fun rememberDecodedBitmap(path: String?, maxSizePx: Int): ImageBitmap? {
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(null, path, maxSizePx) {
         value = path?.let { file ->
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    openBitmapStream(context, file).use { BitmapFactory.decodeStream(it, null, bounds) }
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSizePx) sample *= 2
-                    openBitmapStream(context, file).use {
-                        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-                    }?.asImageBitmap()
-                }.getOrNull()
-            }
+            withContext(Dispatchers.IO) { decodePreviewImage(context, file, maxSizePx)?.bitmap }
         }
     }
     return bitmap
