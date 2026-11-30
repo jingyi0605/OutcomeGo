@@ -3465,6 +3465,8 @@ export const sourceTranslations: Record<string, string> = {
   "Depends on": "前置依赖",
   "Describe what this bot specializes in so the Outcome planner assigns matching work.":
     "描述该机器人擅长的领域，以便目标规划者分配匹配的任务。",
+  "Identity recognition": "身份认知",
+  "The bot’s role and standing instructions for how it works.": "机器人扮演的角色及长期遵守的工作指令。",
   "Holistic prereview": "整体初验",
   "Owner message": "发起人消息",
   "Passed task review": "已通过任务审查",

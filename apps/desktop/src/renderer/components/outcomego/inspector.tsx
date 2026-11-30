@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../ui/alert-dialog";
+import { Button } from "../ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -127,6 +128,8 @@ function BotSettings({
   };
   const [draft, setDraft] = useState(() => draftOf(bot));
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [identityDraft, setIdentityDraft] = useState<string | null>(null);
+  const [identitySaveState, setIdentitySaveState] = useState<"idle" | "saving" | "error">("idle");
   const draftRef = useRef(draft);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revision = useRef(0);
@@ -175,6 +178,27 @@ function BotSettings({
     clearTimeout(timer.current);
     timer.current = null;
     void persist(draftRef.current);
+  };
+
+  const saveIdentity = async () => {
+    if (
+      identityDraft === null ||
+      identityDraft === bot.instructions ||
+      identitySaveState === "saving"
+    )
+      return;
+    setIdentitySaveState("saving");
+    try {
+      const updated = await onUpdate({ identityRecognition: identityDraft });
+      if (updated.instructions !== identityDraft) {
+        setIdentitySaveState("error");
+        return;
+      }
+      setIdentityDraft(null);
+      setIdentitySaveState("idle");
+    } catch {
+      setIdentitySaveState("error");
+    }
   };
 
   useEffect(
@@ -319,6 +343,49 @@ function BotSettings({
           <p className="px-2 text-[11px] leading-4 text-muted-foreground">
             {t("Describe what this bot specializes in so the Outcome planner assigns matching work.")}
           </p>
+        </div>
+        <div className="grid gap-[2px]">
+          <Label
+            className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
+            htmlFor={`settings-identity-${bot.id}`}
+          >
+            {t("Identity recognition")}
+          </Label>
+          <Textarea
+            aria-describedby={`settings-identity-help-${bot.id}`}
+            className="min-h-32 resize-y rounded-[7px] border-[#d9d9d9] px-2.5 py-2 text-[14px] shadow-none focus-visible:border-ring dark:focus-visible:border-ring dark:border-[#292929] dark:bg-transparent"
+            disabled={identitySaveState === "saving"}
+            id={`settings-identity-${bot.id}`}
+            maxLength={20_000}
+            onChange={(event) => {
+              setIdentityDraft(event.target.value === bot.instructions ? null : event.target.value);
+              setIdentitySaveState("idle");
+            }}
+            value={identityDraft ?? bot.instructions}
+          />
+          <p
+            className="px-2 text-[11px] leading-4 text-muted-foreground"
+            id={`settings-identity-help-${bot.id}`}
+          >
+            {t("The bot’s role and standing instructions for how it works.")}
+          </p>
+          {identityDraft !== null && identityDraft !== bot.instructions && (
+            <Button
+              className="justify-self-end"
+              loading={identitySaveState === "saving"}
+              onClick={() => void saveIdentity()}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t("Save")}
+            </Button>
+          )}
+          {identitySaveState === "error" && (
+            <p className="text-xs text-destructive" role="alert">
+              {t("Could not save. Your draft is still here.")}
+            </p>
+          )}
         </div>
         <div className="grid gap-[4px] pt-1">
           <Label className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground">
