@@ -100,6 +100,7 @@ import {
   readProductEventBatch,
 } from "./events";
 import { createJsonTransport } from "./http";
+import { createLibraryClient } from "./library";
 import { createUserLocationClient, type UserLocationClientOptions } from "./user-location";
 
 /** A Mac's send settings: skip every approval card, or only for allowed recipients. */
@@ -120,6 +121,11 @@ export interface SendMessageOptions {
   clientId?: string;
 }
 
+export interface UploadAssetOptions {
+  signal?: AbortSignal;
+  onProgress?: (loadedBytes: number) => void;
+}
+
 const fallbackId = (): string =>
   globalThis.crypto?.randomUUID?.() ??
   `mobile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -129,15 +135,17 @@ const fallbackTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().t
 export const createOutcomeGoClient = (options: OutcomeGoClientOptions) => {
   const transport = createJsonTransport(options);
   const location = createUserLocationClient(options);
+  const library = createLibraryClient(transport);
   const createId = options.createId ?? fallbackId;
   const timeZone = options.timeZone ?? fallbackTimeZone;
 
   function uploadAsset(input: UploadAssetInput): Promise<AssetRef>;
-  function uploadAsset(input: Blob, fileName?: string, mimeType?: string): Promise<AssetRef>;
+  function uploadAsset(input: Blob, fileName?: string, mimeType?: string, options?: UploadAssetOptions): Promise<AssetRef>;
   function uploadAsset(
     input: UploadAssetInput | Blob,
     fileName?: string,
-    mimeType?: string
+    mimeType?: string,
+    options?: UploadAssetOptions
   ): Promise<AssetRef> {
     const blobLike =
       typeof input === "object" &&
@@ -153,7 +161,8 @@ export const createOutcomeGoClient = (options: OutcomeGoClientOptions) => {
         method: "POST",
         headers,
         body: input,
-      });
+        signal: options?.signal,
+      }, options?.onProgress);
     }
     return transport.request<AssetRef>("/api/v0/assets", {
       method: "POST",
@@ -583,6 +592,7 @@ export const createOutcomeGoClient = (options: OutcomeGoClientOptions) => {
       ),
     uploadAsset,
     assetUrl,
+    library,
     channelLibrary: (channelId: string, before: string | null = null, signal?: AbortSignal) => {
       const query = before ? `?before=${encodeURIComponent(before)}` : "";
       return transport.request<ChannelLibraryPage>(

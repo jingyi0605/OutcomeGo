@@ -21,6 +21,7 @@ export type { UserLocationClientOptions } from "./user-location";
 export * from "./events";
 export * from "./external-draft";
 export * from "./http";
+export * from "./library";
 export * from "./plugin-marketplace";
 export * from "./screen";
 export * from "./sync";

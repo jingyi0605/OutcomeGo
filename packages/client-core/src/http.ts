@@ -1,9 +1,15 @@
 /** Minimal cross-platform fetch surface; avoids Bun/browser-specific static properties. */
 export type OutcomeGoFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+export type OutcomeGoUpload = (
+  url: string,
+  init: RequestInit & { body: Blob },
+  onProgress: (loadedBytes: number) => void
+) => Promise<Response>;
 
 export interface OutcomeGoTransportOptions {
   baseUrl: string;
   fetch?: OutcomeGoFetch;
+  uploadWithProgress?: OutcomeGoUpload;
   getAuthToken?: () => string | null | Promise<string | null>;
   onUnauthorized?: (authToken: string | null) => void;
 }
@@ -76,6 +82,7 @@ export const normalizeOptionalBaseUrl = (value: string | null | undefined): stri
 export const createJsonTransport = ({
   baseUrl,
   fetch: fetchOverride,
+  uploadWithProgress,
   getAuthToken,
   onUnauthorized,
 }: OutcomeGoTransportOptions) => {
@@ -83,7 +90,11 @@ export const createJsonTransport = ({
   const fetchImpl = fetchOverride ?? globalThis.fetch;
   if (!fetchImpl) throw new Error("This platform does not provide fetch");
 
-  const open = async (path: string, init?: RequestInit): Promise<Response> => {
+  const open = async (
+    path: string,
+    init?: RequestInit,
+    onUploadProgress?: (loadedBytes: number) => void
+  ): Promise<Response> => {
     let response: Response;
     let requestAuthToken: string | null = null;
     try {
@@ -97,7 +108,11 @@ export const createJsonTransport = ({
       if (init?.body != null && !headers.has("content-type")) {
         headers.set("content-type", "application/json");
       }
-      response = await fetchImpl(`${origin}${path}`, { ...init, headers });
+      const url = `${origin}${path}`;
+      const body = init?.body;
+      response = onUploadProgress && uploadWithProgress && body instanceof Blob
+        ? await uploadWithProgress(url, { ...init, headers, body }, onUploadProgress)
+        : await fetchImpl(url, { ...init, headers });
     } catch (error) {
       if (init?.signal?.aborted) throw error;
       throw new OutcomeGoClientError(
@@ -109,8 +124,12 @@ export const createJsonTransport = ({
     return response;
   };
 
-  const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
-    const response = await open(path, init);
+  const request = async <T>(
+    path: string,
+    init?: RequestInit,
+    onUploadProgress?: (loadedBytes: number) => void
+  ): Promise<T> => {
+    const response = await open(path, init, onUploadProgress);
     const text = await response.text();
     let body: {
       error?: { code?: string; message?: string; details?: unknown };

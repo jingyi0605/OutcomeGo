@@ -451,6 +451,38 @@ describe("mobile-safe outcomeGo client", () => {
     );
   });
 
+  test("uses the byte-progress upload adapter with the normal auth and error handling", async () => {
+    const file = new Blob(["abcdef"], { type: "text/plain" });
+    const controller = new AbortController();
+    const progress: number[] = [];
+    const unauthorized: Array<string | null> = [];
+    const client = createOutcomeGoClient({
+      baseUrl: "https://outcomego.test/prefix/",
+      fetch: async () => { throw new Error("Unexpected fetch"); },
+      getAuthToken: () => "upload-token",
+      onUnauthorized: (token) => unauthorized.push(token),
+      uploadWithProgress: async (url, init, onProgress) => {
+        expect(url).toBe("https://outcomego.test/prefix/api/v0/assets");
+        expect(init.method).toBe("POST");
+        expect(init.body).toBe(file);
+        expect(init.signal).toBe(controller.signal);
+        const headers = new Headers(init.headers);
+        expect(headers.get("authorization")).toBe("Bearer upload-token");
+        expect(headers.get("content-type")).toBe(file.type);
+        expect(headers.get("x-file-name")).toBe(encodeURIComponent("季度.txt"));
+        onProgress(2);
+        onProgress(6);
+        return Response.json({ error: { code: "unauthorized", message: "Sign in" } }, { status: 401 });
+      },
+    });
+    await expect(client.uploadAsset(file, "季度.txt", file.type, {
+      signal: controller.signal,
+      onProgress: (loadedBytes) => progress.push(loadedBytes),
+    })).rejects.toMatchObject({ status: 401, code: "unauthorized" });
+    expect(progress).toEqual([2, 6]);
+    expect(unauthorized).toEqual(["upload-token"]);
+  });
+
   test("retains the canonical JSON upload transport for non-Blob clients", async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const asset = {
