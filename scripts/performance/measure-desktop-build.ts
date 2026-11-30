@@ -441,6 +441,7 @@ const readLazyClosures = async () => {
       goIntake: ["src/renderer/components/outcomego/outcomes/inbox/go-intake-dialog.tsx"],
       outcomeCalendar: ["src/renderer/components/outcomego/outcomes/calendar/calendar-page.tsx"],
       outcomeCalendarFilters: ["src/renderer/components/outcomego/outcomes/calendar/calendar-filters.tsx"],
+      outcomeLibrary: ["src/renderer/components/outcomego/outcomes/library/library-workspace.tsx"],
       settingsKeyboard: ["src/renderer/components/outcomego/settings/keyboard.tsx"],
       settingsBotDock: ["src/renderer/components/outcomego/settings/bot-dock-settings.tsx"],
       settingsTimeZone: ["src/renderer/components/outcomego/settings/time-zone.tsx"],

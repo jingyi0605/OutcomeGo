@@ -259,6 +259,8 @@ const lazyBudgets: Record<string, number> = {
   goIntake: 9_000,
   outcomeCalendar: 125_000,
   outcomeCalendarFilters: 12_000,
+  // Document Library loads on demand when the Library tab is opened (139,590 bytes measured).
+  outcomeLibrary: 148_000,
   settingsKeyboard: 19_000,
   settingsBotDock: 11_000,
   settingsTimeZone: 16_000,

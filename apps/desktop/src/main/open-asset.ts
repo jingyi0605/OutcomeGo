@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
-import { app, shell, type BrowserWindow } from "electron";
-import { localAssetExtension, parseAssetOpenAction, type AssetApplicationCatalog, type AssetOpenAction } from "../renderer/lib/open-asset";
+import { extname, isAbsolute, join } from "node:path";
+import { app, dialog, net, shell, type BrowserWindow } from "electron";
+import { localAssetExtension, parseAssetOpenAction, type AssetApplicationCatalog, type AssetFileRequest, type AssetOpenAction } from "../renderer/lib/open-asset";
 import { downloadAssetRequests, type DownloadAssetRequest } from "./asset-downloads";
+import { writeBytesFully } from "./data-url-file";
+import { isTrustedAssetDownloadUrl } from "./download-assets";
 import { nativeCommand } from "./host/native-command";
 
 type NativeApplication = {
@@ -247,4 +249,132 @@ export async function openAssetWith(
   } finally {
     if (!opened) await rm(directory, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+const safeDownloadName = (value: string) => {
+  const leaf = value.normalize("NFKC").split(/[\\/]/).at(-1)?.trim() || "attachment";
+  const safe = Array.from(leaf, (character) => {
+    const codePoint = character.codePointAt(0) ?? 0;
+    return codePoint < 0x20 || codePoint === 0x7f || /[\\/:*?"<>|]/.test(character)
+      ? "_"
+      : character;
+  })
+    .join("")
+    .slice(0, 180);
+  return safe || "attachment";
+};
+
+const trustedDownloadOrigins = (enrollmentServerUrl: string | null, windowUrl?: string) => {
+  const bases: string[] = [];
+  for (const candidate of [
+    process.env.OUTCOMEGO_SERVER_URL ?? "http://127.0.0.1:8787",
+    enrollmentServerUrl,
+    windowUrl,
+  ]) {
+    if (!candidate) continue;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol === "http:" || url.protocol === "https:") {
+        bases.push(candidate === windowUrl ? url.origin : url.href);
+      }
+    } catch {
+      // Ignore malformed configuration and non-network renderer URLs such as file://.
+    }
+  }
+  return bases;
+};
+
+const trustedAssetRequests = (
+  value: unknown,
+  enrollmentServerUrl: string | null,
+  windowUrl?: string
+): AssetFileRequest[] | null => {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 24) return null;
+  const origins = trustedDownloadOrigins(enrollmentServerUrl, windowUrl);
+  const parsed = value.map((candidate): AssetFileRequest | null => {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
+    const request = candidate as Partial<AssetFileRequest>;
+    if (typeof request.fileName !== "string" || typeof request.url !== "string") return null;
+    if (!isTrustedAssetDownloadUrl(request.url, origins)) return null;
+    return { fileName: safeDownloadName(request.fileName), url: request.url };
+  });
+  return parsed.every((candidate): candidate is AssetFileRequest => candidate !== null)
+    ? parsed
+    : null;
+};
+
+export const writeUniqueDownload = async (
+  directory: string,
+  name: string,
+  url: string,
+  token: string | null | undefined
+) => {
+  const extension = extname(name);
+  const base = extension ? name.slice(0, -extension.length) : name;
+  for (let suffix = 0; suffix < 1_000; suffix += 1) {
+    const candidate = join(directory, suffix === 0 ? name : `${base}-${suffix + 1}${extension}`);
+    let file: Awaited<ReturnType<typeof open>> | null = null;
+    try {
+      file = await open(candidate, "wx", 0o600);
+      // Requests reach this path only after canonical asset/origin validation.
+      // Native sign-in stores a bearer token, not a renderer session cookie.
+      const response = await net.fetch(url, {
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error(`request failed (${response.status})`);
+      if (!response.body) throw new Error("request returned an empty body");
+      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+        await writeBytesFully(file, chunk);
+      }
+      await file.close();
+      return candidate;
+    } catch (error) {
+      await file?.close().catch(() => undefined);
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      if (file) await unlink(candidate).catch(() => undefined);
+      throw error;
+    }
+  }
+  throw new Error(`Could not choose an unused filename for ${name}`);
+};
+
+export async function downloadAllAssets(
+  window: BrowserWindow,
+  value: unknown,
+  enrollmentServerUrl: string | null,
+  readToken: () => Promise<string | null | undefined>
+) {
+  const requests = trustedAssetRequests(value, enrollmentServerUrl, window.webContents.getURL());
+  if (!requests) throw new Error("Download request is invalid");
+  const choice = await dialog.showOpenDialog(window, {
+    defaultPath: app.getPath("downloads"),
+    message: requests.length === 1 ? "Choose where to save the file" : "Choose where to save files",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  const directory = choice.filePaths[0];
+  if (choice.canceled || !directory) return { canceled: true, saved: 0, directory: null };
+
+  const failures: string[] = [];
+  let saved = 0;
+  for (const request of requests) {
+    try {
+      const token = await readToken();
+      await writeUniqueDownload(directory, request.fileName, request.url, token);
+      saved += 1;
+    } catch (error) {
+      failures.push(
+        `${request.fileName}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+  if (failures.length > 0) {
+    await dialog.showMessageBox(window, {
+      type: "warning",
+      title: saved > 0 ? "Some files couldn’t be downloaded" : "Couldn’t download files",
+      message: `${saved} of ${requests.length} files saved.`,
+      detail: failures.join("\n").slice(0, 4_000),
+    });
+  }
+  return { canceled: false, saved, directory };
 }

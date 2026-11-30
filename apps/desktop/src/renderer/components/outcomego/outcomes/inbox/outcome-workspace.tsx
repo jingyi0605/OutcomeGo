@@ -17,13 +17,15 @@ import type { OutcomeExecutionBot } from "../outcome-execution-card";
 import { NewOutcomeForm } from "../thread/new-outcome-form";
 import { OutcomeRefresh } from "../outcome-ui";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "../../../ui/dialog";
-import { LibraryWorkspace } from "../library/library-workspace";
 
 const OutcomeRouteView = lazy(() =>
   import("./outcome-route-view").then((module) => ({ default: module.OutcomeRouteView }))
 );
 const CalendarPage = lazy(() =>
   import("../calendar/calendar-page").then((module) => ({ default: module.CalendarPage }))
+);
+const LibraryWorkspace = lazy(() =>
+  import("../library/library-workspace").then((module) => ({ default: module.LibraryWorkspace }))
 );
 const GoIntakeDialog = lazy(() => import("./go-intake-dialog"));
 
@@ -239,18 +241,20 @@ export default function OutcomeWorkspace({
           className="outcome-library-host flex min-h-0 flex-1 flex-col overflow-hidden"
           data-library-scope={libraryScope}
         >
-          <LibraryWorkspace
-            bots={bots}
-            initialScope={libraryScope}
-            refreshVersion={version}
-            onBusyChange={setRefreshBusy}
-            onOpenOutcome={review}
-            onOpenChannel={onOpenChannel}
-            onStartGo={(attachments) => {
-              setGoAttachments(attachments ? [...attachments] : []);
-              setGoOpen(true);
-            }}
-          />
+          <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+            <LibraryWorkspace
+              bots={bots}
+              initialScope={libraryScope}
+              refreshVersion={version}
+              onBusyChange={setRefreshBusy}
+              onOpenOutcome={review}
+              onOpenChannel={onOpenChannel}
+              onStartGo={(attachments) => {
+                setGoAttachments(attachments ? [...attachments] : []);
+                setGoOpen(true);
+              }}
+            />
+          </Suspense>
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">

@@ -94,8 +94,6 @@ import {
   parseDesktopReleaseNotes,
   releaseTagForVersion,
 } from "./update-status";
-import { isTrustedAssetDownloadUrl } from "./download-assets";
-import type { AssetFileRequest } from "../renderer/lib/open-asset";
 import { pinOutcomeGoUserDataPath } from "./user-data-path";
 
 // Keep the pre-branding directory so auth, machine identity, settings, and durable journals survive the rename.
@@ -509,125 +507,17 @@ const showImageContextMenu = (window: BrowserWindow, request: ImageContextMenuRe
   menu.popup({ window });
 };
 
-const safeDownloadName = (value: string) => {
-  const leaf = value.normalize("NFKC").split(/[\\/]/).at(-1)?.trim() || "attachment";
-  const safe = Array.from(leaf, (character) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    return codePoint < 0x20 || codePoint === 0x7f || /[\\/:*?"<>|]/.test(character)
-      ? "_"
-      : character;
-  })
-    .join("")
-    .slice(0, 180);
-  return safe || "attachment";
-};
-
-const trustedDownloadOrigins = () => {
-  const bases: string[] = [];
-  for (const candidate of [
-    process.env.OUTCOMEGO_SERVER_URL ?? "http://127.0.0.1:8787",
-    enrollmentServerUrl,
-    mainWindow?.webContents.getURL(),
-  ]) {
-    if (!candidate) continue;
-    try {
-      const url = new URL(candidate);
-      if (url.protocol === "http:" || url.protocol === "https:") {
-        bases.push(candidate === mainWindow?.webContents.getURL() ? url.origin : url.href);
-      }
-    } catch {
-      // Ignore malformed configuration and non-network renderer URLs such as file://.
-    }
-  }
-  return bases;
-};
-
-const downloadAssetRequests = (value: unknown): AssetFileRequest[] | null => {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 24) return null;
-  const parsed = value.map((candidate): AssetFileRequest | null => {
-    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
-    const request = candidate as Partial<AssetFileRequest>;
-    if (typeof request.fileName !== "string" || typeof request.url !== "string") return null;
-    if (!isTrustedAssetDownloadUrl(request.url, trustedDownloadOrigins())) return null;
-    return { fileName: safeDownloadName(request.fileName), url: request.url };
-  });
-  return parsed.every((candidate): candidate is AssetFileRequest => candidate !== null)
-    ? parsed
-    : null;
-};
-
-const writeUniqueDownload = async (
-  directory: string,
-  name: string,
-  url: string,
-  token: string | null | undefined
-) => {
-  const extension = extname(name);
-  const base = extension ? name.slice(0, -extension.length) : name;
-  for (let suffix = 0; suffix < 1_000; suffix += 1) {
-    const candidate = join(directory, suffix === 0 ? name : `${base}-${suffix + 1}${extension}`);
-    let file: Awaited<ReturnType<typeof open>> | null = null;
-    try {
-      file = await open(candidate, "wx", 0o600);
-      // Requests reach this path only after canonical asset/origin validation.
-      // Native sign-in stores a bearer token, not a renderer session cookie.
-      const response = await net.fetch(url, {
-        headers: token ? { authorization: `Bearer ${token}` } : {},
-        redirect: "error",
-      });
-      if (!response.ok) throw new Error(`request failed (${response.status})`);
-      if (!response.body) throw new Error("request returned an empty body");
-      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-        await writeBytesFully(file, chunk);
-      }
-      await file.close();
-      return candidate;
-    } catch (error) {
-      await file?.close().catch(() => undefined);
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
-      if (file) await unlink(candidate).catch(() => undefined);
-      throw error;
-    }
-  }
-  throw new Error(`Could not choose an unused filename for ${name}`);
-};
-
 ipcMain.handle("outcomego:files:download-all", async (event, value: unknown) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) {
     throw new Error("Downloads are unavailable");
   }
-  const requests = downloadAssetRequests(value);
-  if (!requests) throw new Error("Download request is invalid");
-  const choice = await dialog.showOpenDialog(mainWindow, {
-    defaultPath: app.getPath("downloads"),
-    message: requests.length === 1 ? "Choose where to save the file" : "Choose where to save files",
-    properties: ["openDirectory", "createDirectory"],
-  });
-  const directory = choice.filePaths[0];
-  if (choice.canceled || !directory) return { canceled: true, saved: 0, directory: null };
-
-  const failures: string[] = [];
-  let saved = 0;
-  for (const request of requests) {
-    try {
-      const token = (await authTokenStore?.read())?.token;
-      await writeUniqueDownload(directory, request.fileName, request.url, token);
-      saved += 1;
-    } catch (error) {
-      failures.push(
-        `${request.fileName}: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-  if (failures.length > 0) {
-    await dialog.showMessageBox(mainWindow, {
-      type: "warning",
-      title: saved > 0 ? "Some files couldn’t be downloaded" : "Couldn’t download files",
-      message: `${saved} of ${requests.length} files saved.`,
-      detail: failures.join("\n").slice(0, 4_000),
-    });
-  }
-  return { canceled: false, saved, directory };
+  const { downloadAllAssets } = await import("./open-asset");
+  return downloadAllAssets(
+    mainWindow,
+    value,
+    enrollmentServerUrl,
+    async () => (await authTokenStore?.read())?.token
+  );
 });
 
 const fileOpenHelper = join(import.meta.dirname.replace(/app\.asar(?=[\\/]|$)/, "app.asar.unpacked"), "file-open.exe");
@@ -649,7 +539,7 @@ ipcMain.handle("outcomego:files:open-with", async (event, value: unknown, select
     return serverUrl === enrollmentServerUrl && token === currentToken;
   };
 
-  const { openAssetWith } = await import("./open-asset");
+  const { openAssetWith, writeUniqueDownload } = await import("./open-asset");
   return openAssetWith(value, selection, window, serverUrl, fileOpenHelper, sessionIsCurrent,
     (directory, request) => writeUniqueDownload(directory, request.fileName, request.url, token));
 });

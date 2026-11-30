@@ -115,8 +115,11 @@ const listen = (channel: string, callback: (value: unknown) => void) => {
   };
 };
 
+const invoke = <Result = unknown>(channel: string, ...args: unknown[]): Promise<Result> =>
+  ipcRenderer.invoke(`outcomego:${channel}`, ...args);
+
 const request = <Args extends unknown[] = [], Result = unknown>(channel: string) =>
-  (...args: Args): Promise<Result> => ipcRenderer.invoke(`outcomego:${channel}`, ...args);
+  (...args: Args): Promise<Result> => invoke<Result>(channel, ...args);
 
 const publish = <Args extends unknown[] = []>(channel: string) =>
   (...args: Args): void => ipcRenderer.send(`outcomego:${channel}`, ...args);
@@ -176,7 +179,7 @@ interface ScreenBotDelivery {
 contextBridge.exposeInMainWorld("outcomego", {
   outcomes: {
     takePendingTarget: async () => {
-      const value = await ipcRenderer.invoke("outcomego:outcomes:take-pending");
+      const value = await invoke("outcomes:take-pending");
       return value === null ? null : parseDesktopOutcomeTarget(value);
     },
     onTargetAvailable: (callback: () => void) => subscribe("outcomes:target-available", callback),
@@ -215,19 +218,19 @@ contextBridge.exposeInMainWorld("outcomego", {
     signIn: request<[serverUrl: string, username: string, password: string]>("auth:sign-in"),
     signOut: request<[serverUrl: string, token: string]>("auth:sign-out"),
     readToken: async () =>
-      authTokenStorageResult(await ipcRenderer.invoke("outcomego:auth-token:read")),
+      authTokenStorageResult(await invoke("auth-token:read")),
     writeToken: async (token: string) => {
       if (typeof token !== "string" || !token.trim() || token.length > 16 * 1024) {
         throw new Error("Authentication token is invalid");
       }
-      return authTokenStorageResult(await ipcRenderer.invoke("outcomego:auth-token:write", token));
+      return authTokenStorageResult(await invoke("auth-token:write", token));
     },
     clearToken: async () =>
-      authTokenStorageResult(await ipcRenderer.invoke("outcomego:auth-token:clear")),
+      authTokenStorageResult(await invoke("auth-token:clear")),
   },
   pluginOAuth: {
     start: (connectionId: string, force = false) =>
-      ipcRenderer.invoke("outcomego:plugin-oauth:start", connectionId, force),
+      invoke("plugin-oauth:start", connectionId, force),
     cancel: request<[connectionId: string, state: string]>("plugin-oauth:cancel"),
     close: request("plugin-oauth:close"),
     onResult: (
@@ -284,41 +287,38 @@ contextBridge.exposeInMainWorld("outcomego", {
     get: request("computer:get"),
     update: request<[{ machineLabel?: string; messagesEnabled?: boolean }]>("computer:update"),
     messagesPermissions: (request?: "fullDiskAccess" | "automation" | "contacts") =>
-      ipcRenderer.invoke("outcomego:computer:messages-permissions", request ?? null),
+      invoke("computer:messages-permissions", request ?? null),
     messagesIcon: request<[], string | null>("computer:messages-icon"),
     onMessagesGrantsNeeded: (listener: () => void) => subscribe("messages-grants-needed", listener),
   },
   files: {
     downloadAll: (files: Array<{ fileName: string; url: string }>) =>
-      ipcRenderer.invoke("outcomego:files:download-all", downloadRequests(files)),
+      invoke("files:download-all", downloadRequests(files)),
     applications: request<[fileName: string], AssetApplicationCatalog>("files:applications"),
     openWith: (file: AssetFileRequest, action: AssetOpenAction) =>
-      ipcRenderer.invoke("outcomego:files:open-with", downloadRequests([file])[0], action),
+      invoke("files:open-with", downloadRequests([file])[0], action),
     stageDelivery: (request: { stagingId: string; bytes: ArrayBuffer }) =>
-      ipcRenderer.invoke("outcomego:files:stage-delivery", deliveryStageRequest(request)),
+      invoke("files:stage-delivery", deliveryStageRequest(request)),
     readDeliveryStage: (id: string) =>
-      ipcRenderer.invoke(
-        "outcomego:files:read-delivery-stage",
-        stagingId(id)
-      ) as Promise<Uint8Array>,
+      invoke<Uint8Array>("files:read-delivery-stage", stagingId(id)),
     discardDeliveryStages: (ids: string[]) =>
-      ipcRenderer.invoke("outcomego:files:discard-delivery-stages", deliveryStageIds(ids)),
+      invoke("files:discard-delivery-stages", deliveryStageIds(ids)),
   },
   deliveryJournal: {
     read: (scope: string) =>
-      ipcRenderer.invoke("outcomego:delivery-journal:read", deliveryJournalScope(scope)),
+      invoke("delivery-journal:read", deliveryJournalScope(scope)),
     write: (scope: string, journal: unknown) =>
-      ipcRenderer.invoke("outcomego:delivery-journal:write", {
+      invoke("delivery-journal:write", {
         scope: deliveryJournalScope(scope),
         journal: deliveryJournal(journal),
       }),
   },
   tailscale: {
-    request: (request: {
+    request: request<[{
       serverUrl: string;
       action: "status" | "enable" | "disable";
       httpsPort?: string;
-    }) => ipcRenderer.invoke("outcomego:tailscale", request),
+    }]>("tailscale"),
   },
   updates: {
     status: request("updates:status"),
@@ -330,7 +330,7 @@ contextBridge.exposeInMainWorld("outcomego", {
     setChannel: (channel: string) => {
       if (channel !== "stable" && channel !== "beta")
         throw new Error("Invalid update channel");
-      return ipcRenderer.invoke("outcomego:updates:set-channel", channel);
+      return invoke("updates:set-channel", channel);
     },
     onClientProgress: (listener: (status: unknown) => void) =>
       subscribe("desktop-update-progress", listener),
@@ -364,7 +364,7 @@ contextBridge.exposeInMainWorld("outcomego", {
     get: request("shortcuts:get"),
     set: request<[action: string, binding: string | null]>("shortcuts:set"),
     recordFn: (recording: boolean) =>
-      ipcRenderer.invoke("outcomego:shortcuts:record-fn", recording === true),
+      invoke("shortcuts:record-fn", recording === true),
     onChange: (callback: (view: unknown) => void) =>
       subscribe("shortcuts-changed", callback),
     onShortcut: (callback: (action: string) => void) =>
@@ -502,9 +502,9 @@ contextBridge.exposeInMainWorld("outcomego", {
     shortcut: {
       get: request("screenbot:shortcut:get"),
       set: request<[unknown]>("screenbot:shortcut:set"),
-      reset: () => ipcRenderer.invoke("outcomego:screenbot:shortcut:set", null),
+      reset: () => invoke("screenbot:shortcut:set", null),
       setRecording: (recording: boolean) =>
-        ipcRenderer.invoke("outcomego:screenbot:shortcut:recording", recording === true),
+        invoke("screenbot:shortcut:recording", recording === true),
       requestAccess: request("screenbot:shortcut:request-access"),
       onChange: (callback: (status: unknown) => void) =>
         subscribe("screenbot:shortcut-changed", callback),
@@ -525,8 +525,8 @@ contextBridge.exposeInMainWorld("outcomego", {
     chrome: process.versions.chrome,
   }),
   accessibility: {
-    check: () => ipcRenderer.invoke("outcomego:accessibility:check"),
-    request: () => ipcRenderer.invoke("outcomego:accessibility:request"),
-    openSettings: () => ipcRenderer.invoke("outcomego:accessibility:open-settings"),
+    check: request("accessibility:check"),
+    request: request("accessibility:request"),
+    openSettings: request("accessibility:open-settings"),
   },
 });

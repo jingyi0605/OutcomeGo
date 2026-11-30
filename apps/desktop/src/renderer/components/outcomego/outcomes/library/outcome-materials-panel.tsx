@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AssetRef } from "@outcomego/contracts";
-import { deriveLibrarySystemTags, type LibraryEntryView } from "@outcomego/contracts/library";
+import { deriveLibrarySystemTags, type LibraryEntryView } from "@outcomego/contracts/library-view";
 import { attachmentLimitForName } from "@outcomego/contracts/media-input";
 import type { OutcomeDetail, OutcomeOutputView } from "@outcomego/contracts/outcomes";
 import { api } from "../../../../client/outcomego-api";

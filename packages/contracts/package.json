@@ -62,6 +62,7 @@
     "./presentation": "./src/presentation.ts",
     "./outcomes": "./src/outcomes.ts",
     "./library": "./src/library.ts",
+    "./library-view": "./src/library-view.ts",
     "./task-overview": "./src/task-overview.ts",
     "./task-policy": "./src/task-policy.ts",
     "./outcome-view": "./src/outcome-view.ts",

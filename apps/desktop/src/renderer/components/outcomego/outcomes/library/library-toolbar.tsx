@@ -1,4 +1,4 @@
-import { LIBRARY_SORTS, type LibraryEntryBotView, type LibrarySort, type LibraryScope, type LibraryTagFacetView, type LibrarySystemTagKey } from "@outcomego/contracts/library";
+import { LIBRARY_SORTS, type LibraryEntryBotView, type LibrarySort, type LibraryScope, type LibraryTagFacetView, type LibrarySystemTagKey } from "@outcomego/contracts/library-view";
 import { ArrowDownWideNarrow, Check, ChevronDown, Grid2X2, List, Search } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { useMemo, useState } from "react";
