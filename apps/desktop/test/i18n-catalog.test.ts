@@ -104,4 +104,9 @@ describe("desktop interface catalog", () => {
     expect(translate(DEFAULT_LOCALE, "Overview")).toBe("Overview");
     expect(translate(DEFAULT_LOCALE, "Library")).toBe("Library");
   });
+
+  test("translates Document Library labels for Simplified Chinese", () => {
+    expect(translate("zh-CN", "Document Library")).toBe("资料库");
+    expect(translate("zh-CN", "Document Library navigation")).toBe("资料库导航");
+  });
 });

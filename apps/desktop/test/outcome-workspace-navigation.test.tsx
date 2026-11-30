@@ -4,7 +4,9 @@ import { act, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { OutcomeGoClientError } from "@outcomego/client-core";
 import type { OutcomeDetail, OutcomeListPage } from "@outcomego/contracts/outcomes";
+import type { LibraryEntryView, LibraryListInput } from "@outcomego/contracts/library";
 import { createOutcomeApi } from "../src/renderer/client/outcome-api";
+import { parseDesktopOutcomeTarget } from "../src/renderer/lib/outcome-target";
 import { I18nProvider } from "../src/renderer/lib/i18n";
 import type { ActivityResponse, ScheduleQuery, ScheduleResponse } from "@outcomego/contracts/task-overview";
 import type { OutcomeThreadView } from "@outcomego/contracts/outcome-thread";
@@ -24,6 +26,38 @@ import {
 const dom = parseHTML("<!doctype html><html><body></body></html>");
 const descriptors = new Map<string, PropertyDescriptor | undefined>();
 const calls: Array<{ path: string; body?: Record<string, unknown> }> = [];
+const materialsQueries: LibraryListInput[] = [];
+let relatedMaterials: LibraryEntryView[] = [];
+const linkedFile: LibraryEntryView = {
+  id: "linked-file",
+  kind: "file",
+  sourceKind: "direct_upload",
+  origin: "user",
+  title: "Linked planning notes.pdf",
+  searchSnippet: "",
+  assetRef: null,
+  file: { fileName: "planning-notes.pdf", mimeType: "application/pdf", byteSize: 256 },
+  outputFileUrl: null,
+  canMaterialize: false,
+  outcomeId: null,
+  outcomeRevision: null,
+  outcomeStatus: null,
+  canRestore: false,
+  canDeletePermanently: false,
+  channelId: null,
+  channelMessageId: null,
+  channelAvailable: false,
+  bot: null,
+  systemTags: ["sys:doc", "sys:linked"],
+  tags: [],
+  linkedOutcomes: [],
+  noteChildSummary: null,
+  pinnedAt: null,
+  lastOpenedAt: null,
+  trashedAt: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
 const bots = [
   { id: planFixture.botId, name: "Research Bot" },
   { id: "00000000-0000-4000-8000-000000000003", name: "Delivery Bot" },
@@ -69,6 +103,18 @@ const outcomes = createOutcomeApi(async <T,>(path: string, init?: RequestInit): 
 });
 const api = {
   outcomes,
+  library: {
+    list: async (query: LibraryListInput) => {
+      materialsQueries.push(query);
+      return {
+        items: query.outcomeId ? relatedMaterials : [],
+        nextCursor: null,
+        facets: [],
+        scopeCounts: { all: 0, notes: 0, user_sent: 0, bot_sent: 0, trash: 0 },
+      };
+    },
+    recent: async () => ({ items: [], total: 0 }),
+  },
   schedule: { list: async (_query: ScheduleQuery): Promise<ScheduleResponse> => ({ items: [], truncated: false }) },
   userTimeZone: async () => ({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   outcomeInbox: {
@@ -190,6 +236,8 @@ beforeEach(() => {
   write = undefined;
   thread = { threadId: null, turns: [] };
   calls.length = 0;
+  materialsQueries.length = 0;
+  relatedMaterials = [];
   readCalls.length = 0;
   resolveCalls.length = 0;
   inboxItems = [inboxFixture];
@@ -216,7 +264,10 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
-  if (root) await act(async () => root!.unmount());
+  if (root) {
+    await act(async () => root!.unmount());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  }
   root = undefined;
   host?.remove();
 });
@@ -430,6 +481,7 @@ test("dashboard and calendar open the scheduled goal inside goal management", as
   const title = "Review fixture notes";
   const link = { type: "outcome", id: goalId } as const;
   current = scheduledGoalFixture(goalId, title, runAt);
+  relatedMaterials = [linkedFile];
   activity = { items: [], truncated: false, upcoming: [{ id: `scheduled_once:${goalId}`, type: "scheduled_once", botId, title, state: "preparing", runAt,
     reason: null, doing: null, progress: null, lastActivityAt: runAt, nextCheckAt: runAt, needsOwner: false, link }] };
   const openRoutine = () => { throw new Error("Scheduled goals must stay in goal management"); };
@@ -441,6 +493,8 @@ test("dashboard and calendar open the scheduled goal inside goal management", as
   await act(async () => row.dispatchEvent(new dom.window.Event("click", { bubbles: true })));
   await waitForDetail();
   expect(document.querySelector('article[aria-label="Scheduled goal details"]')?.textContent).toContain(title);
+  expect(document.querySelector('section[aria-label="Outcome materials"]')?.textContent).toContain(linkedFile.title);
+  expect(materialsQueries.at(-1)).toMatchObject({ outcomeId: goalId, includeChildOutcomes: false });
   const original = api.schedule.list;
   const queries: ScheduleQuery[] = [];
   api.schedule.list = async (query) => {
@@ -934,21 +988,36 @@ test("goal list errors offer a working retry and empty goals offer creation", as
   expect(created).toBe(true);
 });
 
-test("attention, notes and all sections navigate cleanly without a separate Explore tab, and Ideas filter works in All", async () => {
+test("attention, Document Library and all sections navigate cleanly without a separate Explore tab, and Ideas filter works in All", async () => {
   await mount(page());
   const nav = host.querySelector('nav[aria-label="Outcome sections"]')!;
-  expect(nav.textContent).not.toContain("Explore ideas");
-  expect(nav.textContent).toContain("Notes");
+  expect([...nav.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+    "Dashboard", "All", "Needs attention", "Document Library", "Calendar",
+  ]);
   await click("Needs attention", nav);
   expect(host.textContent).toContain(inboxFixture.title);
   expect(host.textContent).toContain(inboxFixture.next);
-  await click("Notes", nav);
-  expect(calls.at(-1)?.path).toBe("/api/outcomes?kinds=note");
+  await click("Document Library", nav);
+  const library = host.querySelector('.outcome-library-host[aria-label="Document Library"]');
+  expect(library?.querySelector("[data-materials-workspace]")).toBeTruthy();
+  expect(library?.querySelector(".library-toolbar-title")?.textContent).toContain("Document Library");
+  expect(library?.querySelector('aside[aria-label="Document Library navigation"]')).toBeTruthy();
   await click("All", nav);
   expect(host.textContent).toContain("Backup comparison");
   await click("Ideas", host.querySelector('nav[aria-label="Outcome type"]')!);
   expect(host.textContent).toContain(exploreFixture.title);
   expect(host.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("legacy notes targets normalize to the Document Library notes scope idempotently", () => {
+  const target = parseDesktopOutcomeTarget({ section: "notes" });
+  expect(target).toEqual({ section: "library", libraryScope: "notes" });
+  expect(parseDesktopOutcomeTarget(target)).toEqual(target);
+  expect(parseDesktopOutcomeTarget({ section: "library", libraryScope: "trash" })).toEqual({
+    section: "library",
+    libraryScope: "trash",
+  });
+  expect(parseDesktopOutcomeTarget({ section: "all", libraryScope: "notes" })).toBeNull();
 });
 
 test("Go opens the shared intake surface and accepts pasted images while rejecting empty files", async () => {
@@ -966,6 +1035,28 @@ test("Go opens the shared intake surface and accepts pasted images while rejecti
   expect(document.body.textContent).toContain("clip.png");
   expect(document.body.textContent).not.toContain("empty.txt");
   expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Some files could not be attached");
+});
+
+test("Materials New Note opens the shared Go capture dialog", async () => {
+  await mount(<Workspace target={{ section: "library" }} bots={bots} onClose={() => {}} />);
+  const button = host.querySelector('.library-sidebar button[aria-label="New Note"]');
+  expect(button).not.toBeNull();
+  await act(async () => { button!.dispatchEvent(new dom.window.Event("click", { bubbles: true })); });
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain("Whatever is on your mind");
+  expect(dialog?.querySelector('[role="textbox"]')).not.toBeNull();
+});
+
+test("opening a note shows just its Markdown editor and conversion action", async () => {
+  current = { ...current, kind: "note", status: "active", title: "Meeting note", description: "# Agenda", kindMeta: {} };
+  await mount(<Workspace target={{ outcomeId: current.id, section: "library" }} bots={bots} onClose={() => {}} />);
+  const dialog = document.body.querySelector('[role="dialog"]')!;
+  expect(dialog.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe("Meeting note");
+  expect(dialog.querySelector<HTMLTextAreaElement>('[aria-label="Note body"]')?.value).toBe("# Agenda");
+  expect(dialog.querySelectorAll("select, input[type=checkbox], input[type=datetime-local]")).toHaveLength(0);
+  expect(dialog.textContent).not.toContain("Outcome materials");
+  expect(dialog.textContent).not.toContain("Evolve Outcome");
+  expect([...dialog.querySelectorAll("button")].map((button) => button.textContent?.trim())).toEqual(["Convert to outcome goal", "Close"]);
 });
 
 test("Go intake remains available without Bots", async () => {
@@ -1014,6 +1105,7 @@ async function openFirstGoal() {
 }
 
 test("goal list opens a floating dialog; outside click closes it and retains the status filter", async () => {
+  relatedMaterials = [linkedFile];
   await mount(page());
   await showAllGoals();
   await input(host.querySelector("select")!, "running");
@@ -1023,6 +1115,8 @@ test("goal list opens a floating dialog; outside click closes it and retains the
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
     "Backup comparison"
   );
+  expect(document.querySelector('section[aria-label="Outcome materials"]')?.textContent).toContain(linkedFile.title);
+  expect(materialsQueries.at(-1)).toMatchObject({ outcomeId: current.id, includeChildOutcomes: false });
   // DismissableLayer registers its document listener on the next task.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));

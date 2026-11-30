@@ -8,7 +8,9 @@ import { ContractConfirmation } from "../planning/contract-confirmation";
 import type { ScheduleChange } from "../timeline/schedule-edit";
 import { GoalDue } from "./goal-due";
 import { ScheduledOutcomeDetail } from "./scheduled-outcome-detail";
-import { NotePanel, OutcomeEvolutionPanel, OutcomeRelationsPanel, TodoDetailPanel } from "./outcome-kind-panels";
+import { OutcomeEvolutionPanel, OutcomeRelationsPanel, TodoDetailPanel } from "./outcome-kind-panels";
+import { NotePanel } from "./note-panel";
+import { OutcomeMaterialsPanel, OutcomeOutputFileActions } from "../library/outcome-materials-panel";
 import {
   type OutcomeClient,
   OutcomeRequestIds,
@@ -417,6 +419,20 @@ export function OutcomeDetail({
         </button>
       </section>
     );
+  if (outcome.kind === "note")
+    return (
+      <NotePanel
+        key={outcome.id}
+        outcome={outcome}
+        client={client}
+        bots={bots}
+        onSaved={(next) => {
+          generation.current++;
+          outcomeRef.current = next;
+          setOutcome(next);
+        }}
+      />
+    );
   // A one-time scheduled goal has no contract or review: it has a time, run advice and a result.
   if (outcome.kind === "scheduled_once")
     return (
@@ -655,23 +671,9 @@ export function OutcomeDetail({
       )}
       {error && <p role="alert">{error}</p>}
       {!inChat && <OutcomeRelationsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />}
-      {outcome.kind !== "note" && outcome.attachments.length > 0 && (
+      {!inChat && <OutcomeMaterialsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />}
+      {outcome.attachments.length > 0 && (
         <MessageFileAttachments attachments={outcome.attachments} />
-      )}
-      {outcome.kind === "note" && (
-        <NotePanel
-          outcome={outcome}
-          client={client}
-          busy={busy}
-          onSaved={(next) => {
-            outcomeRef.current = next;
-            setOutcome(next);
-          }}
-          onTriageRetried={() => {
-            reloadThread();
-            setRefreshVersion((value) => value + 1);
-          }}
-        />
       )}
       {outcome.kind === "todo" && (
         <TodoDetailPanel
@@ -1185,6 +1187,7 @@ export function OutcomeDetail({
                             outcome.currentRevision
                           )}
                         </p>
+                        {output.kind === "file" && <OutcomeOutputFileActions outcomeId={outcome.id} output={output} />}
                         {output.content && (
                           <details>
                             <summary>{translateCurrent("Read result")}</summary>

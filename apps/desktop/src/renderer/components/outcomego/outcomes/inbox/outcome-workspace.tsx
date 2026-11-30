@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, CalendarDays, Inbox, LayoutDashboard, ListChecks, StickyNote, Target } from "lucide-react";
+import { ArrowUpRight, CalendarDays, FolderOpen, Inbox, LayoutDashboard, ListChecks, Target } from "lucide-react";
+import type { AssetRef } from "@outcomego/contracts";
 import { resolveTaskPolicy } from "@outcomego/contracts/task-policy";
+import type { LibraryScope } from "@outcomego/contracts/library";
 import { api } from "../../../../client/outcomego-api";
 import { useFeatureSettings } from "../../../../hooks/use-feature-settings";
 import { cn } from "../../../../lib/cn";
@@ -15,6 +17,7 @@ import type { OutcomeExecutionBot } from "../outcome-execution-card";
 import { NewOutcomeForm } from "../thread/new-outcome-form";
 import { OutcomeRefresh } from "../outcome-ui";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "../../../ui/dialog";
+import { LibraryWorkspace } from "../library/library-workspace";
 
 const OutcomeRouteView = lazy(() =>
   import("./outcome-route-view").then((module) => ({ default: module.OutcomeRouteView }))
@@ -27,7 +30,7 @@ const GoIntakeDialog = lazy(() => import("./go-intake-dialog"));
 type Route =
   | { kind: "overview" }
   | { kind: "all" }
-  | { kind: "notes" }
+  | { kind: "library"; scope?: LibraryScope }
   | { kind: "new" }
   | { kind: "inbox" }
   | { kind: "calendar" }
@@ -35,7 +38,7 @@ type Route =
   | { kind: "outcome"; id: string; reviewRevision?: number }
   | { kind: "human"; id: string };
 type Section = OutcomeWorkspaceSection;
-const SECTIONS: readonly Section[] = ["overview", "all", "notes", "inbox", "calendar"];
+const SECTIONS: readonly Section[] = ["overview", "all", "inbox", "library", "calendar"];
 const isSection = (kind: string): kind is Section => (SECTIONS as readonly string[]).includes(kind);
 const sectionFor = (target: DesktopOutcomeTarget): Section =>
   target.section && isSection(target.section)
@@ -50,7 +53,9 @@ const routeFor = (target: DesktopOutcomeTarget): Route =>
       ? { kind: "decision", id: target.decisionId }
       : target.outcomeId
         ? { kind: "outcome", id: target.outcomeId }
-        : { kind: sectionFor(target) };
+        : sectionFor(target) === "library"
+          ? { kind: "library", scope: target.libraryScope ?? "all" }
+          : { kind: sectionFor(target) };
 export default function OutcomeWorkspace({
   target,
   onClose,
@@ -63,7 +68,7 @@ export default function OutcomeWorkspace({
   onClose: () => void;
   bots: OutcomeExecutionBot[];
   /** Opens a channel's conversation, where a request or a channel routine in the activity area leads. */
-  onOpenChannel?: (channelId: string) => void;
+  onOpenChannel?: (channelId: string, messageId?: string) => void;
   onOpenGroupTasks?: (channelId: string) => void;
   onOpenRoutine?: (routineId: string, botId: string) => void;
 }) {
@@ -85,10 +90,13 @@ export default function OutcomeWorkspace({
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [botId, setBotId] = useState("");
   const [origin, setOrigin] = useState<Section>(() => sectionFor(target));
+  const [libraryScope, setLibraryScope] = useState<LibraryScope>(() => target.libraryScope ?? "all");
   const [goOpen, setGoOpen] = useState(false);
+  const [goAttachments, setGoAttachments] = useState<AssetRef[]>([]);
   useEffect(() => {
     setRoute(routeFor(target));
     setOrigin(sectionFor(target));
+    setLibraryScope(target.libraryScope ?? "all");
     // Reading the notification changes only its read marker, never the business state.
     if (target.channelId && target.notificationSequence)
       void api
@@ -117,7 +125,7 @@ export default function OutcomeWorkspace({
   const modalOpen = !isSection(route.kind);
   const closeModal = () => {
     setVersion((value) => value + 1);
-    setRoute({ kind: origin });
+    setRoute(origin === "library" ? { kind: "library", scope: libraryScope } : { kind: origin });
   };
   return (
     <section
@@ -168,8 +176,8 @@ export default function OutcomeWorkspace({
             [
               { kind: "overview", label: "Dashboard", icon: LayoutDashboard },
               { kind: "all", label: "All", icon: ListChecks },
-              { kind: "notes", label: "Notes", icon: StickyNote },
               { kind: "inbox", label: "Needs attention", icon: Inbox },
+              { kind: "library", label: "Document Library", icon: FolderOpen },
               { kind: "calendar", label: "Calendar", icon: CalendarDays },
             ] as const
           ).map((item) => (
@@ -178,7 +186,12 @@ export default function OutcomeWorkspace({
               aria-current={tab === item.kind ? "page" : undefined}
               onClick={() => {
                 setOrigin(item.kind);
-                setRoute({ kind: item.kind });
+                if (item.kind === "library") {
+                  setLibraryScope("all");
+                  setRoute({ kind: "library", scope: "all" });
+                } else {
+                  setRoute({ kind: item.kind });
+                }
               }}
             >
               <item.icon aria-hidden="true" className="size-3.5" strokeWidth={1.7} />
@@ -219,6 +232,25 @@ export default function OutcomeWorkspace({
               onBusyChange={setRefreshBusy}
             />
           </Suspense>
+        </div>
+      ) : tab === "library" ? (
+        <div
+          aria-label={t("Document Library")}
+          className="outcome-library-host flex min-h-0 flex-1 flex-col overflow-hidden"
+          data-library-scope={libraryScope}
+        >
+          <LibraryWorkspace
+            bots={bots}
+            initialScope={libraryScope}
+            refreshVersion={version}
+            onBusyChange={setRefreshBusy}
+            onOpenOutcome={review}
+            onOpenChannel={onOpenChannel}
+            onStartGo={(attachments) => {
+              setGoAttachments(attachments ? [...attachments] : []);
+              setGoOpen(true);
+            }}
+          />
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -262,19 +294,6 @@ export default function OutcomeWorkspace({
                 onBusyChange={setRefreshBusy}
               />
             )}
-            {tab === "notes" && (
-              <OutcomeList
-                key="notes"
-                fixedKind="note"
-                client={api.outcomes}
-                bots={bots}
-                onSelect={review}
-                onCreate={() => setGoOpen(true)}
-                refreshVersion={version}
-                showRefresh={false}
-                onBusyChange={setRefreshBusy}
-              />
-            )}
             {tab === "inbox" && (
               <OutcomeInbox
                 client={api.outcomeInbox}
@@ -293,7 +312,11 @@ export default function OutcomeWorkspace({
         <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
           <GoIntakeDialog
             open
-            onOpenChange={setGoOpen}
+            initialAttachments={goAttachments}
+            onOpenChange={(open) => {
+              setGoOpen(open);
+              if (!open) setGoAttachments([]);
+            }}
             bots={bots.filter((bot) => bot.status === undefined || bot.status === "active")}
             onOpenOutcome={review}
           />

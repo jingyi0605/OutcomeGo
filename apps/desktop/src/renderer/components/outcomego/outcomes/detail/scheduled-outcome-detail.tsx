@@ -12,6 +12,7 @@ import { OutcomeButton, OutcomeRefresh } from "../outcome-ui";
 import { UnifiedPlanPanel } from "../planning/unified-plan-panel";
 import { MessageFileAttachments } from "../../file-attachment";
 import { OutcomeEvolutionPanel, OutcomeRelationsPanel } from "./outcome-kind-panels";
+import { OutcomeMaterialsPanel } from "../library/outcome-materials-panel";
 import { MessageResponse } from "../../../ai-elements/message";
 
 export type ScheduledOutcome = Extract<OutcomeDetail, { kind: "scheduled_once" }>;
@@ -134,6 +135,7 @@ export function ScheduledOutcomeDetail({ outcome, client, bots, thread, onChange
       <div className="break-words text-sm"><MessageResponse textOnly>{outcome.description}</MessageResponse></div>
       {outcome.attachments.length > 0 && <MessageFileAttachments attachments={outcome.attachments} />}
       <OutcomeRelationsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />
+      <OutcomeMaterialsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />
       {(actionError || readError) && <p role="alert" className="text-sm text-destructive">{actionError ?? t("Could not load scheduled goals.")}</p>}
       {canEdit && <div className="flex flex-wrap gap-2">
         <OutcomeButton disabled={busy} onClick={() => setEditing({ revision, time: routineLocalDateTime(scheduledAt) })}>{t("Change scheduled time")}</OutcomeButton>

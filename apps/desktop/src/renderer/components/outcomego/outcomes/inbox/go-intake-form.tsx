@@ -16,7 +16,9 @@ import { quickIdeaDraft } from "./go-intake-draft";
 const MAX_ATTACHMENTS = 10;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 
-type PendingFile = { id: string; file: File; fileName: string; preview?: string };
+type PendingFile =
+  | { kind: "local"; id: string; file: File; fileName: string; preview?: string }
+  | { kind: "asset"; id: string; asset: AssetRef; fileName: string };
 
 const pastedFileName = (file: File) => {
   const existing = file.name.trim();
@@ -42,12 +44,14 @@ const clipboardFiles = (data: DataTransfer | null): File[] => {
 export function GoIntakeForm({
   client,
   bots,
+  initialAttachments,
   onCompleted,
   onError,
   onCancel,
 }: {
   client: Pick<OutcomeClient, "intake">;
   bots: readonly OutcomeExecutionBot[];
+  initialAttachments?: readonly AssetRef[];
   onCompleted?: (result: OutcomePlanned) => void;
   onError?: (error: unknown) => void;
   onCancel?: () => void;
@@ -58,14 +62,21 @@ export function GoIntakeForm({
   const ids = useRef(new OutcomeRequestIds());
   const inFlight = useRef(false);
   const [text, setText] = useState("");
-  const [files, setFiles] = useState<PendingFile[]>([]);
+  const [files, setFiles] = useState<PendingFile[]>(() =>
+    (initialAttachments ?? []).map((asset) => ({
+      kind: "asset",
+      id: asset.assetId,
+      asset,
+      fileName: asset.fileName,
+    }))
+  );
   const filesRef = useRef<PendingFile[]>(files);
   filesRef.current = files;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(
     () => () => {
-      for (const item of filesRef.current) if (item.preview) URL.revokeObjectURL(item.preview);
+      for (const item of filesRef.current) if (item.kind === "local" && item.preview) URL.revokeObjectURL(item.preview);
     },
     []
   );
@@ -87,7 +98,7 @@ export function GoIntakeForm({
   const addFiles = (next: readonly File[]) => {
     if (next.length === 0) return;
     let count = filesRef.current.length;
-    let total = filesRef.current.reduce((sum, item) => sum + item.file.size, 0);
+    let total = filesRef.current.reduce((sum, item) => sum + (item.kind === "local" ? item.file.size : item.asset.byteSize), 0);
     const accepted: PendingFile[] = [];
     let rejected = false;
     for (const file of next) {
@@ -97,6 +108,7 @@ export function GoIntakeForm({
         continue;
       }
       accepted.push({
+        kind: "local",
         id: crypto.randomUUID(),
         file,
         fileName,
@@ -114,7 +126,7 @@ export function GoIntakeForm({
   };
   const removeFile = (id: string) => setFiles((current) => {
     const removed = current.find((item) => item.id === id);
-    if (removed?.preview) URL.revokeObjectURL(removed.preview);
+    if (removed?.kind === "local" && removed.preview) URL.revokeObjectURL(removed.preview);
     return current.filter((item) => item.id !== id);
   });
   const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
@@ -131,10 +143,16 @@ export function GoIntakeForm({
     setError(null);
     const botId = draft?.botId ?? undefined;
     const input = { text: draft ? [draft.title, draft.note].filter(Boolean).join("\n\n") : undefined, botId };
-    const requestId = ids.current.for("intake", { ...input, files: files.map((item) => `${item.fileName}:${item.file.size}`) });
+    const requestId = ids.current.for("intake", {
+      ...input,
+      files: files.map((item) => `${item.fileName}:${item.kind === "local" ? item.file.size : item.asset.assetId}`),
+    });
     try {
       const attachments: AssetRef[] = [];
-      for (const item of files) attachments.push(await api.uploadAsset(item.file, item.fileName, item.file.type));
+      for (const item of files) {
+        if (item.kind === "asset") attachments.push(item.asset);
+        else attachments.push(await api.uploadAsset(item.file, item.fileName, item.file.type));
+      }
       const planned = await client.intake({ ...input, ...(attachments.length > 0 ? { attachments } : {}), clientRequestId: requestId });
       ids.current.complete("intake");
       refreshOutcomeViews();
@@ -176,7 +194,7 @@ export function GoIntakeForm({
         <div className="flex flex-wrap gap-2" aria-label={t("Attachments") }>
           {files.map((item) => (
             <div className="relative flex items-center gap-1 rounded-md bg-subtle px-2 py-1 text-xs" key={item.id}>
-              {item.preview ? <img alt="" className="size-8 rounded object-cover" src={item.preview} /> : <FileText aria-hidden className="size-4" />}
+              {item.kind === "local" && item.preview ? <img alt="" className="size-8 rounded object-cover" src={item.preview} /> : <FileText aria-hidden className="size-4" />}
               <span className="max-w-40 truncate">{item.fileName}</span>
               <button type="button" aria-label={t("Remove attachment")} onClick={() => removeFile(item.id)} disabled={busy}><X className="size-3.5" /></button>
             </div>

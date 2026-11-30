@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import type { AssetRef } from "@outcomego/contracts";
 import { useI18n } from "../../../../lib/i18n";
 import { api } from "../../../../client/outcomego-api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../../ui/dialog";
@@ -11,11 +12,13 @@ export default function GoIntakeDialog({
   onOpenChange,
   bots,
   onOpenOutcome,
+  initialAttachments,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   bots: readonly OutcomeExecutionBot[];
   onOpenOutcome?: (outcomeId: string) => void;
+  initialAttachments?: readonly AssetRef[];
 }) {
   const { t } = useI18n();
   return (
@@ -32,6 +35,7 @@ export default function GoIntakeDialog({
         <GoIntakeForm
           client={api.outcomes}
           bots={bots}
+          initialAttachments={initialAttachments}
           onCancel={() => onOpenChange(false)}
           onCompleted={({ outcome, turn }) => {
             onOpenChange(false);

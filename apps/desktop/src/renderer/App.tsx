@@ -1452,6 +1452,25 @@ export default function App() {
     }).catch(() => undefined);
   }, [ensureMessageLoaded, selectSidebarChannel]);
 
+  const openChannelMessage = useCallback(
+    (channelId: string, messageId?: string) => {
+      if (!messageId) {
+        selectSidebarChannel(channelId);
+        return;
+      }
+      selectSidebarChannel(channelId);
+      const nonce = ++searchLoadNonce.current;
+      setSearchMessageTarget(null);
+      void ensureMessageLoaded(channelId, messageId)
+        .then((found) => {
+          if (found && searchLoadNonce.current === nonce)
+            setSearchMessageTarget({ channelId, messageId, nonce });
+        })
+        .catch(() => undefined);
+    },
+    [ensureMessageLoaded, selectSidebarChannel]
+  );
+
   const selectSearchResult = useCallback(
     (result: SearchResultView) => {
       if (result.kind === "link" && result.url) {
@@ -1674,7 +1693,7 @@ export default function App() {
                   target={outcomeTarget}
                   bots={snapshot.bots}
                   onClose={() => setOutcomeTarget(null)}
-                  onOpenChannel={(channelId) => selectSidebarChannel(channelId)}
+                  onOpenChannel={openChannelMessage}
                   onOpenGroupTasks={(channelId) => {
                     selectSidebarChannel(channelId);
                     setGroupTasksOpen(true);

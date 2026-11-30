@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   ActOnOutcomeInput,
   OutcomeDetail as OutcomeDetailView,
@@ -6,9 +6,8 @@ import type {
 } from "@outcomego/contracts/outcomes";
 import { OUTCOME_TERMINAL_STATUSES } from "@outcomego/contracts/outcomes";
 import type { OutcomeClient } from "../planning/outcome-client";
-import { OutcomeRequestIds, outcomeErrorMessage } from "../planning/outcome-client";
+import { outcomeErrorMessage } from "../planning/outcome-client";
 import { useI18n } from "../../../../lib/i18n";
-import { MessageFileAttachments } from "../../file-attachment";
 import { OutcomeButton } from "../outcome-ui";
 import { outcomeStatusLabels } from "../outcome-list";
 import type { OutcomeExecutionBot } from "../outcome-execution-card";
@@ -20,7 +19,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 type TodoActionRequest = DistributiveOmit<ActOnOutcomeInput, "expectedRevision" | "clientRequestId">;
 
 const EVOLUTION_TARGETS: Record<OutcomeKind, readonly ConversionTarget[]> = {
-  note: ["standard", "todo", "scheduled_once", "explore_idea"],
+  note: [],
   todo: ["standard", "scheduled_once", "note"],
   explore_idea: ["standard", "todo", "note"],
   scheduled_once: ["standard", "todo"],
@@ -91,207 +90,6 @@ export function OutcomeRelationsPanel({
             </li>
           ))}
         </ul>
-      )}
-    </section>
-  );
-}
-
-/** Note editor with tags, shared-memory sync toggle, optional calendar schedule, triage retry, and archive/cancel. */
-export function NotePanel({
-  outcome,
-  client,
-  busy,
-  onSaved,
-  onTriageRetried,
-}: {
-  outcome: Extract<OutcomeDetailView, { kind: "note" }>;
-  client: OutcomeClient;
-  busy: boolean;
-  onSaved: (outcome: OutcomeDetailView) => void;
-  onTriageRetried?: () => void;
-}) {
-  const { t } = useI18n();
-  const [description, setDescription] = useState(outcome.description);
-  const [tags, setTags] = useState(outcome.tags.join(", "));
-  const [scheduledAt, setScheduledAt] = useState(() => toLocalInput(outcome.scheduledAt));
-  const [syncToMemory, setSyncToMemory] = useState(outcome.kindMeta.syncToMemory !== false);
-  const [saving, setSaving] = useState(false);
-  const [retrying, setRetrying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const ids = useRef(new OutcomeRequestIds());
-
-  useEffect(() => {
-    setDescription(outcome.description);
-    setTags(outcome.tags.join(", "));
-    setScheduledAt(toLocalInput(outcome.scheduledAt));
-    setSyncToMemory(outcome.kindMeta.syncToMemory !== false);
-  }, [outcome.id, outcome.revision, outcome.description, outcome.tags, outcome.scheduledAt, outcome.kindMeta.syncToMemory]);
-
-  const initialScheduled = toLocalInput(outcome.scheduledAt);
-  const dirty =
-    description !== outcome.description ||
-    tags !== outcome.tags.join(", ") ||
-    scheduledAt !== initialScheduled ||
-    syncToMemory !== (outcome.kindMeta.syncToMemory !== false);
-  const terminal = OUTCOME_TERMINAL_STATUSES.includes(outcome.status);
-  const archived = outcome.status === "archived";
-  const triageStatus = outcome.kindMeta.triageStatus;
-
-  async function save() {
-    if (!dirty || saving) return;
-    const nextScheduled = scheduledAt.trim() ? localToIso(scheduledAt) : null;
-    if (scheduledAt.trim() && !nextScheduled) {
-      setError(t("Choose a valid calendar date and time."));
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      const next = await client.update(outcome.id, {
-        description,
-        tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
-        scheduledAt: nextScheduled,
-        syncToMemory,
-        expectedRevision: outcome.revision,
-        clientRequestId: crypto.randomUUID(),
-      });
-      onSaved(next);
-    } catch (cause) {
-      setError(outcomeErrorMessage(cause));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function act(action: "archive" | "unarchive" | "cancel") {
-    if (saving || busy) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const next = await client.act(outcome.id, {
-        action,
-        expectedRevision: outcome.revision,
-        clientRequestId: crypto.randomUUID(),
-      });
-      onSaved(next);
-    } catch (cause) {
-      setError(outcomeErrorMessage(cause));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function retryTriage() {
-    if (!client.plan || retrying || busy || saving) return;
-    setRetrying(true);
-    setError(null);
-    const input = { mode: "triage" as const, expectedRevision: outcome.revision };
-    const key = `triage:${outcome.id}:${outcome.revision}`;
-    try {
-      await client.plan(outcome.id, { ...input, clientRequestId: ids.current.for(key, input) });
-      ids.current.complete(key);
-      onTriageRetried?.();
-    } catch (cause) {
-      setError(outcomeErrorMessage(cause));
-    } finally {
-      setRetrying(false);
-    }
-  }
-
-  return (
-    <section aria-label={t("Note")} className="outcome-card space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium">{t("Note")}</h3>
-        {!terminal && (
-          <div className="flex flex-wrap gap-2">
-            <OutcomeButton
-              type="button"
-              variant="ghost"
-              disabled={busy || saving}
-              onClick={() => void act(archived ? "unarchive" : "archive")}
-            >
-              {t(archived ? "Restore note" : "Archive note")}
-            </OutcomeButton>
-            <OutcomeButton
-              type="button"
-              variant="ghost"
-              className="text-destructive"
-              disabled={busy || saving}
-              onClick={() => void act("cancel")}
-            >
-              {t("Cancel note")}
-            </OutcomeButton>
-          </div>
-        )}
-      </div>
-
-      {triageStatus === "pending" && (
-        <p role="status" className="rounded-md bg-subtle/70 px-3 py-2 text-xs text-foreground-secondary">
-          {t("Sorting in background…")}
-        </p>
-      )}
-      {triageStatus === "failed" && !terminal && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
-          <span>{t("Automatic sorting failed. Your note and files are saved — retry or convert it manually below.")}</span>
-          {client.plan && (
-            <OutcomeButton type="button" variant="secondary" disabled={busy || saving || retrying} onClick={() => void retryTriage()}>
-              {t(retrying ? "Retrying…" : "Retry sorting")}
-            </OutcomeButton>
-          )}
-        </div>
-      )}
-
-      <label className="block text-sm">
-        {t("Note body")}
-        <textarea
-          className="outcome-control mt-1 min-h-28 w-full"
-          value={description}
-          disabled={busy || saving || terminal}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </label>
-      <label className="block text-sm">
-        {t("Tags")}
-        <input
-          className="outcome-control mt-1 w-full"
-          value={tags}
-          disabled={busy || saving || terminal}
-          onChange={(event) => setTags(event.target.value)}
-          placeholder={t("Separate tags with commas")}
-        />
-      </label>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-sm">
-          {t("Calendar time (optional)")}
-          <input
-            className="outcome-control mt-1 block"
-            type="datetime-local"
-            value={scheduledAt}
-            disabled={busy || saving || terminal}
-            onChange={(event) => setScheduledAt(event.target.value)}
-          />
-        </label>
-        {scheduledAt && !terminal && (
-          <OutcomeButton type="button" variant="ghost" disabled={busy || saving} onClick={() => setScheduledAt("")}>
-            {t("Clear time")}
-          </OutcomeButton>
-        )}
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={syncToMemory}
-          disabled={busy || saving || terminal}
-          onChange={(event) => setSyncToMemory(event.target.checked)}
-        />
-        {t("Keep this note in shared memory")}
-      </label>
-      {outcome.attachments.length > 0 && <MessageFileAttachments attachments={outcome.attachments} />}
-      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      {!terminal && (
-        <OutcomeButton variant="secondary" disabled={!dirty || saving || busy} onClick={() => void save()}>
-          {t(saving ? "Saving…" : "Save note")}
-        </OutcomeButton>
       )}
     </section>
   );
