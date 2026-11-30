@@ -50,6 +50,28 @@ describe.skipIf(!url)("Outcome recovery queries and metrics", () => {
     }
   });
 
+  test("recovery page reports only phone push failures and hides plugin notification failures", async () => {
+    const h = await outcomeThreadFixture();
+    const service = new OutcomeRecoveryService(h.db, h.messaging);
+    let pushId: string | undefined, pluginId: string | undefined, otherOutcomeId: string | undefined;
+    try {
+      pushId = (await h.db.outboxDelivery.create({ data: { deliveryKey: `fixture:push:${h.outcome.id}`, topic: "push.notification", target: "fixture-push", payload: { outcomeId: h.outcome.id }, status: "failed", attempts: 5, error: { code: "SECRET_TOKEN" } } })).id;
+      // Plugin notification retries use their own claim query without the 5-attempt cap; these must never be counted as exhausted push failures.
+      pluginId = (await h.db.outboxDelivery.create({ data: { deliveryKey: `fixture:plugin:${h.outcome.id}`, topic: "plugin.notification", target: "fixture-plugin", payload: { outcomeId: h.outcome.id }, status: "failed", attempts: 7, error: { code: "PLUGIN_SECRET", message: "PRIVATE_PLUGIN_BODY" } } })).id;
+      otherOutcomeId = (await h.db.outboxDelivery.create({ data: { deliveryKey: `fixture:other:${h.outcome.id}`, topic: "push.notification", target: "fixture-other", payload: { outcomeId: "another-outcome" }, status: "failed", attempts: 5 } })).id;
+      const page = await Effect.runPromise(service.get(h.outcome.id));
+      expect(page.notificationFailures).toEqual([{ id: pushId, status: "failed", attempts: 5, errorCode: "notification_retry_exhausted" }]);
+      expect(page.notificationFailures.map(failure => failure.id)).not.toContain(pluginId);
+      expect(page.notificationFailures.map(failure => failure.id)).not.toContain(otherOutcomeId);
+      expect(JSON.stringify(page)).not.toContain("PLUGIN_SECRET");
+      expect(JSON.stringify(page)).not.toContain("PRIVATE_PLUGIN_BODY");
+      expect(JSON.stringify(page)).not.toContain("SECRET_TOKEN");
+    } finally {
+      for (const id of [pushId, pluginId, otherOutcomeId]) if (id) await h.db.outboxDelivery.deleteMany({ where: { id } });
+      await h.cleanup();
+    }
+  });
+
   test("actual startup recovery continues an interrupted Outcome without posting main-chat notices", async () => {
     const h = await outcomeThreadFixture();
     try {

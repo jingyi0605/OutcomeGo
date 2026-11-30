@@ -2,7 +2,11 @@ import onePassword from "../1password/locales/zh-CN.json";
 import bitwarden from "../bitwarden/locales/zh-CN.json";
 import amap from "../amap/locales/zh-CN.json";
 import email from "../email/locales/zh-CN.json";
+import dingtalkBot from "../dingtalk-bot/locales/zh-CN.json";
+import dingtalkNotify from "../dingtalk-notify/locales/zh-CN.json";
 import dingtalkWorkspace from "../dingtalk-workspace/locales/zh-CN.json";
+import feishuBot from "../feishu-bot/locales/zh-CN.json";
+import feishuNotify from "../feishu-notify/locales/zh-CN.json";
 import github from "../github/locales/zh-CN.json";
 import googleCalendar from "../google-calendar/locales/zh-CN.json";
 import googleDocs from "../google-docs/locales/zh-CN.json";
@@ -27,8 +31,12 @@ export const pluginTranslations: Record<string, Record<string, string>> = {
   amap,
   "1password": onePassword,
   bitwarden,
+  "dingtalk-bot": dingtalkBot,
+  "dingtalk-notify": dingtalkNotify,
   "dingtalk-workspace": dingtalkWorkspace,
   email,
+  "feishu-bot": feishuBot,
+  "feishu-notify": feishuNotify,
   github,
   "google-calendar": googleCalendar,
   "google-docs": googleDocs,

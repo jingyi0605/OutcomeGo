@@ -24,7 +24,7 @@ function chatText({ content, metadata }: ChatMessage): string {
  * Request titles keyed by user message ID: the start of the owner's own message, one query per source. The stored
  * turn wraps those words for the model, so the chat message is preferred and the turn is only unwrapped without one.
  */
-export async function readRequestTitles(db: PrismaClient, requests: readonly TitledRequest[]): Promise<Map<string, string>> {
+export async function readRequestTitles(db: Pick<PrismaClient, "message" | "channelMessage">, requests: readonly TitledRequest[]): Promise<Map<string, string>> {
   if (!requests.length) return new Map();
   const messages = await db.message.findMany({
     where: { id: { in: requests.map((request) => request.userMessageId) } },

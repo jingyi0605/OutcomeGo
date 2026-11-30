@@ -114,7 +114,7 @@ OutcomeGo 的主动通知目前只推送到 iOS 和 Android 设备，桌面端�
 
 1. WHEN 推送目标类通知 THEN System SHALL 包含类别、目标标题和机器人名称；待决策时另含问题、下一步、选项和推荐项；失败和受阻时另含原因。
 2. WHEN 推送请求、待办或机器人消息 THEN System SHALL 包含对应的标题或正文摘要；紧急待办包含该待办的标题。
-3. WHEN 内容超过连接器声明的长度上限 THEN System SHALL 截断正文，保留标题、类别和结尾提示。
+3. WHEN 内容超过连接器声明的长度上限 THEN System SHALL 优先截断正文，保留类别和结尾提示。标题与结尾仍超出上限时，保留标题开头并以省略号截断。
 4. WHEN 业务文本含有 @ 语法、链接标记或 Markdown THEN System SHALL 用不含提醒对象和链接标签的纯文本结构发送。
 5. WHEN System 写通知中的固定文案 THEN System SHALL 使用中文。
 6. WHEN 推送通知（含测试消息） THEN System SHALL 以“请打开 OutcomeGo 处理”结尾；只有实测确认链接可用时才附带链接。

@@ -42,6 +42,12 @@ import { DeviceLinkPanel } from "./plugins/device-link-panel";
 import { ExternalBotChoice, useExternalBotChoice } from "./plugins/external-bot-choice";
 import { PluginMark } from "./plugins/plugin-mark";
 import { DingTalkSetup } from "./plugins/dingtalk-setup";
+const NotificationSettings = lazy(() =>
+  import("./plugins/notification-settings").then((module) => ({
+    default: module.NotificationSettings,
+  }))
+);
+
 const ExternalMessagingSettings = lazy(() =>
   import("./plugins/external-messaging-settings").then((module) => ({
     default: module.ExternalMessagingSettings,
@@ -1432,6 +1438,7 @@ export function PluginDetail({
                 {/* Renders nothing unless the plugin declares messaging. */}
                 <Suspense fallback={null}>
                   <ExternalMessagingSettings connectionId={connection.id} refresh={async () => {}} />
+                  <NotificationSettings key={connection.id} connectionId={connection.id} connectionStatus={connection.status} />
                 </Suspense>
                 {connection.status === "ready" && (
                   <button

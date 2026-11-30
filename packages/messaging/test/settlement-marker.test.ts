@@ -60,11 +60,11 @@ describe("settlement marker", () => {
     expect(calls.statements[0]).toContain("NOT (COALESCE");
   });
 
-  test("a newly settled message releases only the push that final-summary alerts held back", async () => {
+  test("a newly settled message releases held final-summary deliveries for push and plugin notifications", async () => {
     const { tx, calls } = fakeTx({});
     await markSettlementMessage(tx, "message-1");
     expect(calls.statements).toHaveLength(2);
-    expect(calls.statements[1]).toContain(`"topic" = 'push.notification'`);
+    expect(calls.statements[1]).toContain(`"topic" IN ('push.notification',`);
     expect(calls.statements[1]).toContain(`"error"->>'held' =`);
     expect(calls.statements[1]).toContain(`"status" = 'pending'`);
   });

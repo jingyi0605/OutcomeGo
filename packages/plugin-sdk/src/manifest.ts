@@ -59,6 +59,7 @@ const validateMessaging = (connector: PluginConnectorDefinition): void => {
       events: connector.events,
       drafts: connector.drafts,
       deviceLink: connector.deviceLink,
+      notifications: connector.notifications,
     })
   );
   for (const tool of [inbound.pollTool, outbound.deliverTool])
@@ -102,6 +103,7 @@ export const PLUGIN_EVENT_POLL_DEFAULT_SECONDS = 60;
 /** Tools a connector declares for the host (event polls, reviewed sends); Bots never call them. */
 export const connectorHostTools = (connector?: {
   events?: { pollTool?: string };
+  notifications?: { deliverTool?: string };
   drafts?: { tool?: string };
   messaging?: { inbound?: { pollTool?: string }; outbound?: { deliverTool?: string } };
   deviceLink?: {
@@ -113,6 +115,7 @@ export const connectorHostTools = (connector?: {
   };
 }): string[] =>
   [connector?.events?.pollTool, connector?.drafts?.tool,
+    connector?.notifications?.deliverTool,
     connector?.messaging?.inbound?.pollTool, connector?.messaging?.outbound?.deliverTool,
     ...Object.entries(connector?.deviceLink ?? {})
       .filter(([key]) => key.endsWith("Tool"))
@@ -389,6 +392,21 @@ export function parsePluginDefinition(value: unknown): PluginDefinition {
         if (typeof link[key] !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(link[key] as string))
           throw new Error(`Invalid device-link tool: ${key}`);
       requireText(link.instructions, "device-link instructions", 2000);
+    }
+    if (connector.notifications !== undefined) {
+      if (connector.transport !== "stdio")
+        throw new Error("Notifications require a packaged (stdio) connector");
+      const { deliverTool, maxTextChars, platform } = objectValue(connector.notifications);
+      if (typeof deliverTool !== "string" || !EXTERNAL_TOOL_NAME_PATTERN.test(deliverTool))
+        throw new Error("Invalid notifications deliver tool");
+      if (typeof platform !== "string" || !EXTERNAL_PLATFORM_PATTERN.test(platform))
+        throw new Error("Invalid notifications platform");
+      if (typeof maxTextChars !== "number" || !Number.isInteger(maxTextChars) || maxTextChars < 200 || maxTextChars > 20_000)
+        throw new Error("Notifications maxTextChars must be 200 to 20000");
+      if (connector.messaging && platform !== connector.messaging.platform)
+        throw new Error("Notifications and messaging platforms must match");
+      if (connectorHostTools(connector).filter((name) => name === deliverTool).length > 1)
+        throw new Error("Notifications deliver tool is already a host tool");
     }
     if (connector.messaging !== undefined) validateMessaging(connector);
     validateRuntimeAssets(connector.runtimeAssets);

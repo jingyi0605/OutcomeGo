@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "key": "feishu-bot",
+  "version": "0.1.0",
+  "name": "Feishu App Bot",
+  "description": "Chat with your Bot in Feishu, receive notifications in a direct chat, and trigger routines from new messages.",
+  "publisher": "OutcomeGo",
+  "category": "Inbox & Collaboration",
+  "featured": false,
+  "components": [
+    "mcp",
+    "skills"
+  ],
+  "homepageUrl": "https://open.feishu.cn",
+  "icon": "assets/icon.png",
+  "installationSteps": [
+    "Create and publish an internal app with a robot, enable long connection, and grant the required messaging permissions.",
+    "Select the OutcomeGo Bot to bind and enable conversations. Fill in the app credentials, then connect.",
+    "Ask the bound Bot in OutcomeGo for the pairing code. Send the exact code in a Feishu direct chat with the app bot.",
+    "Use a single connection per app. To pair with a different user, remove the account and reconnect.",
+    "Grant app access to list its Feishu groups. Other direct chats appear after a message arrives. Reconnect existing accounts after upgrading to a version that supports new-message triggers."
+  ],
+  "setup": {
+    "kind": "none",
+    "connectionKey": "app",
+    "title": "Connect a Feishu app bot",
+    "description": "Bind and enable an OutcomeGo Bot before connecting. Use one connection per app.",
+    "steps": [
+      "Create and publish an internal app with a robot, enable long connection, and grant the required messaging permissions.",
+      "Select the OutcomeGo Bot to bind and enable conversations. Fill in the app credentials, then connect.",
+      "Ask the bound Bot in OutcomeGo for the pairing code. Send the exact code in a Feishu direct chat with the app bot.",
+      "Use a single connection per app. To pair with a different user, remove the account and reconnect.",
+      "Grant app access to list its Feishu groups. Other direct chats appear after a message arrives. Reconnect existing accounts after upgrading to a version that supports new-message triggers."
+    ],
+    "fields": [
+      {
+        "key": "FEISHU_APP_ID",
+        "label": "App ID",
+        "type": "string",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "FEISHU_APP_SECRET",
+        "label": "App Secret",
+        "type": "string",
+        "required": true,
+        "secret": true
+      }
+    ],
+    "requiredScopes": []
+  },
+  "connections": [
+    {
+      "key": "app",
+      "name": "Feishu App Bot",
+      "transport": "stdio",
+      "auth": "none",
+      "endpoint": "",
+      "tools": [],
+      "configuration": {
+        "command": "bun",
+        "args": [
+          "${PLUGIN_ROOT}/connector/server.mjs"
+        ],
+        "env": {
+          "FEISHU_APP_ID": "${FEISHU_APP_ID}",
+          "FEISHU_APP_SECRET": "${FEISHU_APP_SECRET}"
+        }
+      },
+      "persistentState": true,
+      "messaging": {
+        "platform": "feishu",
+        "inbound": {
+          "pollTool": "poll_inbound",
+          "maxWaitSeconds": 20
+        },
+        "outbound": {
+          "deliverTool": "deliver_message",
+          "maxTextChars": 600
+        }
+      },
+      "notifications": {
+        "platform": "feishu",
+        "deliverTool": "deliver_notification",
+        "maxTextChars": 600
+      },
+      "events": {
+        "source": "plugin",
+        "pollTool": "poll_events",
+        "longPoll": true
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "feishu-bot",
+      "description": "Check pairing or find Feishu chats for routine subscriptions.",
+      "path": "skills/feishu-bot"
+    }
+  ]
+}

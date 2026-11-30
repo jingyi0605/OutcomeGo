@@ -290,3 +290,24 @@ describe("list_peers contract", () => {
     expect(normalizeExternalListPeersInput({ limit: -4 }).limit).toBe(1);
   });
 });
+
+describe("manifest notifications block", () => {
+  const notifications = { platform: "chat", deliverTool: "deliver_notification", maxTextChars: 200 };
+
+  test("supports notification-only connectors without persistent state", () => {
+    const parsed = parsePluginDefinition(plugin(connector({ notifications, messaging: undefined, persistentState: undefined })));
+    expect(parsed.connections[0]?.notifications).toEqual(notifications);
+    expect(connectorHostTools(parsed.connections[0])).toEqual(["deliver_notification"]);
+  });
+
+  test.each([
+    { transport: "http", endpoint: "https://example.test/mcp" },
+    { notifications: { ...notifications, deliverTool: "chat_poll_inbound" } },
+    { notifications: { ...notifications, platform: "another" } },
+    { notifications: { ...notifications, maxTextChars: 199 } },
+    { notifications: { ...notifications, maxTextChars: 20_001 } },
+    { notifications: { ...notifications, maxTextChars: 400.5 } },
+  ] as const)("rejects invalid notifications declarations", (overrides) => {
+    expect(() => parsePluginDefinition(plugin(connector({ notifications, ...overrides })))).toThrow();
+  });
+});

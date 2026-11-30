@@ -39,8 +39,10 @@ export class OutcomeRecoveryService {
       if (workItemId && !sequences.has(workItemId)) sequences.set(workItemId, Number(event.sequence));
     }
     const completedItems = items.filter(item => item.status === "completed").map(item => item.id);
+    // Plugin notification deliveries use their own claim query without the push retry cap, so they
+    // must not surface here as exhausted target notifications; keep this page limited to phone push.
     const failures = await tx.outboxDelivery.findMany({
-      where: { status: "failed", payload: { path: ["outcomeId"], equals: outcomeId } },
+      where: { topic: "push.notification", status: "failed", payload: { path: ["outcomeId"], equals: outcomeId } },
       orderBy: { createdAt: "desc" }, take: 100, select: { id: true, status: true, attempts: true },
     });
     return { outcomeId, notificationFailures: failures.map(failure => {

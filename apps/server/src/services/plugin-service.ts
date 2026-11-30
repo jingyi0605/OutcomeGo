@@ -109,6 +109,8 @@ export class PluginService {
    * Set by the app: runs inside every transaction that removes connections (or their accounts),
    * so dependent state such as external chats is settled atomically with the removal.
    */
+  onConnectionDisconnected?: (tx: Prisma.TransactionClient, connectionId: string) => Promise<void>;
+  onConnectionReady?: (tx: Prisma.TransactionClient, connectionId: string) => Promise<void>;
   beforeConnectionsRemoved?: (tx: Prisma.TransactionClient, connectionIds: string[]) => Promise<void>;
 
   constructor(
@@ -1187,6 +1189,7 @@ export class PluginService {
           },
         });
         await appendEvent(tx, "plugin.connection.disconnected", connectionId, {});
+        await this.onConnectionDisconnected?.(tx, connectionId);
         return disconnected.runtimeGeneration;
       });
       // New explicit connects wait for this stop; a timed-out old request no
@@ -1597,6 +1600,7 @@ export class PluginService {
         pluginKey: connection.installation.pluginKey,
         toolCount: tools.length,
       });
+      await this.onConnectionReady?.(tx, connection.id);
       return value;
     });
   }
@@ -1719,7 +1723,7 @@ export class PluginService {
           }
           if (runtime.state !== "ready")
             throw new Error(runtime.error ?? "MCP process is not connected. Reconnect to try again.");
-          const tools = runtime.tools;
+          const tools = this.withoutHostTools(current, runtime.tools);
           if (
             current.status !== "ready" ||
             canonicalJson(tools) !== canonicalJson(current.toolSnapshot)

@@ -1,20 +1,17 @@
 import { suppressMobileNotification } from "@outcomego/contracts/notification-presence";
-import { resolveTaskPolicy } from "@outcomego/contracts/task-policy";
 import {
   HELD_NOT_FINAL,
   notificationMessageIsSettlement,
   notificationRouting,
   unreadBadgeCount,
   reconcileOutcomeInboxNotifications,
-  outcomeNotificationIsCurrent,
-  readFeatureSettings,
+  pushNotificationFactIsCurrent,
 } from "@outcomego/messaging";
 import { ApnsSettingsStore } from "@outcomego/db/apns-settings";
 import {
   PUSH_DELIVERY_ADVISORY_LOCK,
   type PushNotificationPayload,
   isAgentNotificationKind,
-  notificationIsRead,
 } from "@outcomego/contracts";
 import { Prisma, type PrismaClient } from "@outcomego/db";
 import { ApnsClient } from "./apns";
@@ -331,68 +328,11 @@ export class PushNotificationDispatcher {
     tx: Prisma.TransactionClient,
     payload: PushNotificationPayload
   ): Promise<boolean> {
-    if (payload.kind === "badge-sync") return true;
-    if (payload.kind === "todo") {
-      const [settings, routing] = await Promise.all([readFeatureSettings(tx), notificationRouting(tx, this.authMode)]);
-      const policy = resolveTaskPolicy(settings.taskPolicy);
-      return settings.outcomesEnabled && routing.smartEnabled && Boolean(policy[payload.type === "urgent" ? "todo.highUrgencyNotify" : "todo.digest.enabled"]);
+    if (payload.kind === "todo" && !(await notificationRouting(tx, this.authMode)).smartEnabled) return false;
+    if (payload.kind === "outcome" || payload.kind === "request") {
+      const preferences = await tx.notificationPreferences.findUnique({ where: { id: "global" } });
+      if (preferences?.smartEnabled === false) return false;
     }
-    if (payload.kind === "outcome") {
-      const [bot, activity, state, preferences] = await Promise.all([
-        tx.bot.findUnique({ where: { id: payload.botId } }),
-        tx.channelNotification.findUnique({ where: { key: payload.factKey } }),
-        tx.channelReadState.findUnique({ where: { channelId: payload.channelId } }),
-        tx.notificationPreferences.findUnique({ where: { id: "global" } }),
-      ]);
-      if (preferences?.smartEnabled === false || !bot?.notificationsEnabled || !activity || activity.revoked || activity.sequence.toString() !== payload.notificationSequence ||
-        (state && activity.sequence <= state.lastReadNotificationSequence)) return false;
-      if (payload.decisionId) {
-        const decision = await tx.outcomeDecision.findUnique({ where: { id: payload.decisionId }, include: { outcome: { select: { currentRevisionId: true, cancelledAt: true, acceptedAt: true } } } });
-        if (!decision || !["open", "presented"].includes(decision.status) || decision.outcome.cancelledAt || decision.outcome.acceptedAt ||
-          (decision.expiresAt && decision.expiresAt <= new Date())) return false;
-      }
-      return outcomeNotificationIsCurrent(tx, payload);
-    }
-    if (payload.kind === "request") {
-      const [bot, activity, state, preferences, run] = await Promise.all([
-        tx.bot.findUnique({ where: { id: payload.botId } }),
-        tx.channelNotification.findUnique({ where: { key: payload.factKey } }),
-        tx.channelReadState.findUnique({ where: { channelId: payload.channelId } }),
-        tx.notificationPreferences.findUnique({ where: { id: "global" } }),
-        tx.run.findUnique({ where: { id: payload.requestId }, select: { requestStoppedAt: true, requestRevision: true, requestProgress: true } }),
-      ]);
-      const progress = run?.requestProgress as { state?: string } | null | undefined;
-      // Stale once the request moved on: it is stopped, revised, or no longer waiting or blocked.
-      const current = !!run && !run.requestStoppedAt && run.requestRevision === payload.revision && (progress?.state === "blocked" || progress?.state === "waiting");
-      return !(preferences?.smartEnabled === false || !bot?.notificationsEnabled || !activity || activity.revoked || activity.sequence.toString() !== payload.notificationSequence ||
-        (state && activity.sequence <= state.lastReadNotificationSequence) || !current);
-    }
-    const [state, bot, channel] = await Promise.all([
-      tx.channelReadState.findUnique({ where: { channelId: payload.channelId } }),
-      tx.bot.findUnique({ where: { id: payload.botId } }),
-      tx.channel.findUnique({ where: { id: payload.channelId } }),
-    ]);
-    if (
-      !bot?.notificationsEnabled ||
-      bot.hiddenFromSidebar ||
-      !channel ||
-      channel.archivedAt ||
-      channel.notificationsMuted ||
-      channel.hiddenFromSidebar
-    )
-      return false;
-    // Alerts are durable channel activity; a payload without its sequence is not deliverable.
-    if (!payload.notificationSequence) return false;
-    const activity = await tx.channelNotification.findUnique({
-      where: { sequence: BigInt(payload.notificationSequence) },
-    });
-    if (!activity || activity.revoked || activity.sequence <= channel.mutedThroughNotificationSequence) return false;
-    return (
-      !state ||
-      !notificationIsRead(payload, {
-        lastReadSequence: state.lastReadSequence.toString(),
-        lastReadNotificationSequence: state.lastReadNotificationSequence.toString(),
-      })
-    );
+    return pushNotificationFactIsCurrent(tx, payload);
   }
 }

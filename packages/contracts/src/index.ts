@@ -43,6 +43,7 @@ export * from "./voice";
 export * from "./localization";
 export * from "./notification-content";
 export * from "./plugin-settings";
+export * from "./plugin-notifications";
 export * from "./routine-types";
 export * from "./memory-management";
 export * from "./automation-tools";
