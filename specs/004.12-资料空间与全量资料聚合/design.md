@@ -1,6 +1,8 @@
 # 设计文档 - 资料空间与全量资料聚合
 
-状态：Draft（已双端复核修订）
+状态：Completed
+
+桌面端交互的后续调整见[规格入口](README.md)的「桌面端交互调整」。
 
 ## 1. 概述
 
@@ -471,29 +473,27 @@ export interface LibraryWorkspaceProps {
   onBusyChange?: (busy: boolean) => void;
   onOpenOutcome: (outcomeId: string) => void;
   onOpenChannel?: (channelId: string, messageId?: string) => void;
-  onStartGo: (prefill?: { attachments?: readonly AssetRef[] }) => void;
+  onStartGo: (attachments?: readonly AssetRef[]) => void;
 }
 ```
 
 | 组件文件（均位于 `outcomes/library/`） | 职责与关键交互细节 |
 | --- | --- |
-| `library-workspace.tsx` | 顶层双栏容器；管理 `scope`、`selectedTags`、`query`（250ms 防抖）、`botId`、`sort`、`viewMode`、`sidebarCollapsed`、`templatesDismissed`、`items`、`facets`、`recentItems`；处理全区拖放上传（检测 `DataTransfer.types.includes("Files")` 并 `preventDefault` 阻止默认打开）；协调所有写操作后的局部/列表/最近/facets 刷新。 |
-| `library-sidebar.tsx` | 左侧导航栏（宽 `232px`，窗宽 `< 840px` 自动折叠收起以适配 `512px` 最小窗宽）：顶部「+ 创建」按钮、4 个主分类（全部 / 笔记 / 我发送的 / Bot发送的）、「最近」分组（默认 5 条 + 展开/收起切换，最多 15 条）、底部固定「回收站」入口。 |
-| `library-toolbar.tsx` | 顶部标题 + 搜索框 + 「创建 ▾」菜单（新建笔记 / 上传文件 / Go 随手记）；下方扁平标签筛选栏（「不限」胶囊 + 有内容的系统/自定义标签，>8 个折叠至带搜索框的「更多标签 ▾」弹层，已选且计数为 0 的标签保留可见）；右侧 Bot 筛选、排序选择（最近更新 / 创建时间 / 最近访问）与列表/网格切换按钮。 |
-| `library-templates.tsx` | 仅在 `all` / `notes` 且未关闭时显示的可折叠「从模板开始 ×」卡片区，内置 3 套中英文双语 Markdown 模板（待办事项清单、会议纪要、调研简报）及「新建空白笔记」入口；点击调用 `POST /api/v0/outcomes`（顶层 `syncToMemory: true`）创建后立即打开笔记详情。 |
-| `library-list-view.tsx` & `library-grid-view.tsx` | 高密度列表视图与自适应卡片网格视图；清晰呈现图标/懒加载缩略图、标题/文件名、相对时间、文件大小（未资产化产物也展示体积）、所有者（你 / `ExecutionAvatar` + Bot 名）、最多 2 个标签胶囊 + `+N` 提示、关联摘要徽章与「⋯」更多操作菜单。网格/列表图片缩略图采用 `IntersectionObserver` 可见区懒加载 + 最多 6 路并发信号量，`byteSize > 10 MB` 图片直接降级为图标展示。 |
+| `library-workspace.tsx` | 顶层双栏容器，管理分类、筛选、排序、视图、资料分页与最近访问。分类计数独立于分页状态更新，切换筛选时保留上次成功返回的计数。 |
+| `library-sidebar.tsx` | 侧栏宽 232 px，窗口低于 840 px 时自动折叠。顶部「新建笔记」直接打开 Go 随手记，其下为四分类、最近分组与底部收起或展开按钮和回收站。 |
+| `library-toolbar.tsx` | 顶部标题与搜索。下方为扁平标签筛选、Bot 筛选、排序及列表和网格切换。排序菜单使用单选语义并对齐标签与选中标记。 |
+| `library-list-view.tsx` & `library-grid-view.tsx` | 文件名下显示相对时间、文件大小和最多 2 个自定义标签及 `+N`。系统标签保留在筛选和标签编辑中。右侧依次展示关联、所有者和操作。我发送的资料使用当前账户名称与头像缩写。图片缩略图采用 `IntersectionObserver` 懒加载，最多 6 路并发，大于 10 MB 的图片使用图标。 |
 | `library-file-icon.tsx` | 统一类型视觉图标（笔记、PDF、PPTX、DOCX、XLSX、图像、代码/网页、音视频、ZIP、通用文件），兼容明暗双主题。 |
-| `library-upload-dialog.tsx` | 批量文件上传面板（拖放或选文件触发）：校验大小（普通 25 MB / 视频 200 MB）与单次数量（≤ 20），支持上传前可选附加自定义标签或关联目标，展示逐文件上传进度条、部分失败汇总与单文件重试按钮。 |
 | `library-tag-popover.tsx` | 轻量标签编辑浮层（仅非回收站条目可打开）：只读展示系统自动标签，支持添加/删除自定义标签（实时校验 ≤ 40 字、≤ 50 个、禁 `sys:`），提交后即时刷新列表与顶部 `facets`。 |
 | `library-link-dialog.tsx` | 关联目标/笔记弹窗：复用既有 `api.outcomes.list({ query })` 搜索并勾选目标/笔记；系统自带关联带锁图标禁止解绑，手动关联支持一键添加/移除。 |
 | `library-note-index-popover.tsx` | 笔记条目的「三元索引快捷浮层」：展示关联子目标及各目标下的产物文件，支持一键打开目标或直接预览/下载产物。 |
-| `outcome-materials-panel.tsx` | 独立「关联资料与产物」详情面板，**同时挂载于 `OutcomeDetail` 与 `ScheduledOutcomeDetail`**；调用 `api.library.list({ outcomeId, includeChildOutcomes: outcome.kind === "note" })` 展示关联资料、按子目标分组的产物文件，提供直接预览、下载、「手动关联资料」与打开来源笔记。 |
+| `outcome-materials-panel.tsx` | 在普通及定时目标详情独立加载关联资料，提供预览、下载和打开来源笔记。笔记关联通过资料列表的三元索引入口浏览。 |
 | `library.css` | 资料空间专属样式变量与明暗双主题布局规则。 |
 
 #### 3.3.3 点击行为与持久化偏好矩阵
 
 - **点击行为**：
-  - 点击**笔记**（主视图或「最近」）：调 `markOpened` 并打开 `OutcomeDetail`（`NotePanel` 补充标题输入框与正文编辑）。
+  - 点击**笔记**（主视图或「最近」）：调 `markOpened` 并直接显示 `NotePanel`。标题与 Markdown 正文自动保存，「转换为目标」先等待保存，再按最新修订号转换为标准目标。
   - 点击**具备 `assetRef` 的文件**：调 `markOpened` 并直接打开 `FileAttachmentPreview`；其中 ZIP/压缩包（对齐 `open-asset.ts:39`）仅展示下载动作，不展示「用默认应用打开」。
   - 点击**`canMaterialize === true` 的目标产物**：显示短暂加载态 → 调 `POST /materialize` 获取 `assetRef` → 调 `markOpened` → 打开 `FileAttachmentPreview`。
   - 点击**超大目标产物（`assetRef === null && !canMaterialize`）**：打开文件信息提示框，展示文件名、体积与「下载」按钮（走受控 `outputFileUrl` 经主进程白名单下载），隐藏「基于此资料发起 Go」。
@@ -502,7 +502,6 @@ export interface LibraryWorkspaceProps {
 - **状态持久化（`localStorage`）**：
   - `outcomego.library.viewMode`（`"list" | "grid"`，默认 `"list"`）
   - `outcomego.library.sidebarCollapsed`（`"0" | "1"`）
-  - `outcomego.library.templatesDismissed`（`"0" | "1"`）
   - `scope` / `selectedTags` / `query` 为会话内存态，切换选项卡返回时重置或按 `initialScope` 初始化，避免旧筛选悄悄隐藏新资料。
 
 #### 3.3.4 国际化规范（同步门禁）
