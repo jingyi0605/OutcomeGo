@@ -47,6 +47,7 @@ function makeBotFixture(initial?: { provider?: string | null; model?: string | n
           ...(data.inferenceModel !== undefined ? { inferenceModel: data.inferenceModel } : {}),
           ...(data.inferenceReasoning !== undefined ? { inferenceReasoning: data.inferenceReasoning } : {}),
           ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.instructions !== undefined ? { instructions: data.instructions } : {}),
         };
         return row;
       },
@@ -138,4 +139,17 @@ test("UpdateBotInput validates model while UpdateProfileToolInput cannot set mod
       model: { providerId: "openai", modelId: "gpt-5" },
     })
   ).not.toHaveProperty("model");
+});
+
+test("BotService.update stores and clears identity recognition independently of the description", async () => {
+  const { service } = makeBotFixture();
+  const botId = "00000000-0000-0000-0000-000000000001";
+  const instructions = "Research lead\nVerify sources.";
+  const updated = await Effect.runPromise(service.update(botId, { identityRecognition: instructions }));
+  expect(updated.instructions).toBe(instructions);
+  expect(updated.description).toBe("Finds sources");
+  const renamed = await Effect.runPromise(service.update(botId, { name: "Research lead" }));
+  expect(renamed.instructions).toBe(instructions);
+  const cleared = await Effect.runPromise(service.update(botId, { identityRecognition: "" }));
+  expect(cleared.instructions).toBe("");
 });

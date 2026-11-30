@@ -211,6 +211,7 @@ export class BotService {
             name,
             title: input.title?.trim(),
             description: input.description?.trim(),
+            instructions: input.identityRecognition,
             voice: input.voice?.trim(),
             icon: input.icon,
             color: input.color,
@@ -246,6 +247,7 @@ export class BotService {
             input.name !== undefined ||
             input.title !== undefined ||
             input.description !== undefined ||
+            input.identityRecognition !== undefined ||
             input.voice !== undefined,
           settingsChanged:
             input.notificationsEnabled !== undefined ||

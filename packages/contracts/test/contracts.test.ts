@@ -114,6 +114,15 @@ describe("API contracts", () => {
     expect(Schema.decodeUnknownSync(UpdateBotInput)(input)).not.toHaveProperty("instructions");
   });
 
+  test("accepts bot identity recognition updates and clearing", () => {
+    const decode = Schema.decodeUnknownSync(UpdateBotInput);
+    expect(decode({ identityRecognition: "Verify sources." })).toEqual({
+      identityRecognition: "Verify sources.",
+    });
+    expect(decode({ identityRecognition: "" })).toEqual({ identityRecognition: "" });
+    expect(() => decode({ identityRecognition: "a".repeat(20_001) })).toThrow();
+  });
+
   test("accepts a zero-configuration bot creation request", () => {
     const value = Schema.decodeUnknownSync(CreateBotInput)({
       clientRequestId: "create-default-0001",
