@@ -59,6 +59,9 @@ import type {
   InferenceTestResult,
   MessageDeliveryStatusView,
   PluginConnectionStatusesView,
+  PluginNotificationDeliveryResult,
+  PluginNotificationSubscriptionResponse,
+  PluginNotificationSubscriptionUpdate,
   PluginSettingsView,
   PutExternalMessagingInput,
   ReactToChannelMessageInput,
@@ -498,6 +501,20 @@ export const createOutcomeGoClient = (options: OutcomeGoClientOptions) => {
         method: "POST",
         body: JSON.stringify({ sessionId }),
       }),
+    pluginNotifications: (connectionId: string) =>
+      transport.request<PluginNotificationSubscriptionResponse>(
+        `/api/v0/plugin-connections/${encodeURIComponent(connectionId)}/notifications`
+      ),
+    putPluginNotifications: (connectionId: string, input: PluginNotificationSubscriptionUpdate) =>
+      transport.request<PluginNotificationSubscriptionResponse>(
+        `/api/v0/plugin-connections/${encodeURIComponent(connectionId)}/notifications`,
+        { method: "PUT", body: JSON.stringify(input) }
+      ),
+    testPluginNotification: (connectionId: string) =>
+      transport.request<PluginNotificationDeliveryResult>(
+        `/api/v0/plugin-connections/${encodeURIComponent(connectionId)}/notifications/test`,
+        { method: "POST" }
+      ),
     externalMessaging: (connectionId: string) =>
       transport.request<ExternalMessagingView>(
         `/api/v0/plugin-connections/${encodeURIComponent(connectionId)}/messaging`

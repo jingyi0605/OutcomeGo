@@ -24,6 +24,12 @@ import {
   pluginProviderSetupSteps,
   pluginProviderSetupDescription,
 } from "@outcomego/product-core/plugin-authorization";
+const NotificationSettings = lazy(() =>
+  import("./notification-settings").then((module) => ({
+    default: module.NotificationSettings,
+  }))
+);
+
 const ExternalMessagingSettings = lazy(() =>
   import("./external-messaging-settings").then((module) => ({
     default: module.ExternalMessagingSettings,
@@ -596,6 +602,7 @@ export function ConnectionConfiguration({
       </PluginField>
       <Suspense fallback={null}>
         <ExternalMessagingSettings connectionId={connection.id} refresh={refresh} />
+        <NotificationSettings key={connection.id} connectionId={connection.id} connectionStatus={connection.status} />
       </Suspense>
       <section className="grid gap-2">
         <h4 className="text-[13px] font-medium">

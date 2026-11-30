@@ -690,3 +690,24 @@ describe("external messaging binding endpoints", () => {
     });
   });
 });
+
+test("notification settings and test-send use the selected plugin connection", async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return Response.json({ status: "failed", code: "signature", message: "请检查签名。", retryable: false });
+  }) as typeof globalThis.fetch;
+  const client = createOutcomeGoClient({ baseUrl: "http://outcomego.test", fetch });
+  await client.pluginNotifications("account/1");
+  const update = { enabled: false, categories: ["action"], botMessageLevel: "final_only" } as const;
+  await client.putPluginNotifications("account/1", update);
+  expect(await client.testPluginNotification("account/2")).toEqual({
+    status: "failed", code: "signature", message: "请检查签名。", retryable: false,
+  });
+  expect(calls.map(({ url, init }) => [url, init?.method ?? "GET"])).toEqual([
+    ["http://outcomego.test/api/v0/plugin-connections/account%2F1/notifications", "GET"],
+    ["http://outcomego.test/api/v0/plugin-connections/account%2F1/notifications", "PUT"],
+    ["http://outcomego.test/api/v0/plugin-connections/account%2F2/notifications/test", "POST"],
+  ]);
+  expect(JSON.parse(String(calls[1]?.init?.body))).toEqual(update);
+});

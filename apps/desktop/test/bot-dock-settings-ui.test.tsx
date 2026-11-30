@@ -48,6 +48,7 @@ test("General Settings checks Accessibility on open and on return from System Se
   }
   const { createRoot } = await import("react-dom/client");
   const { FeatureSettings } = await import("../src/renderer/components/outcomego/settings/general");
+  await import("../src/renderer/components/outcomego/settings/bot-dock-settings");
   const { I18nProvider } = await import("../src/renderer/lib/i18n");
   const root = createRoot(dom.document.body);
   const button = (label: string) =>
