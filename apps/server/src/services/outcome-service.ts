@@ -39,6 +39,7 @@ import {
   type OutcomeIntakeInput,
   type UpdateOutcomeAutoAcceptRuleInput,
   type UpdateOutcomeInput,
+  type OutcomeOutputFileMeta,
 } from "@outcomego/contracts/outcomes";
 import type { OutcomePlanMode } from "@outcomego/contracts/outcome-plan";
 import type { OutcomeThreadTurnView } from "@outcomego/contracts/outcome-thread";
@@ -54,12 +55,13 @@ import { assertEditableOutcome, assertOutcomeAccess, assertOutcomeConversion, as
   todoPolicy, validateOutcomeBot, validateOutcomeFields, type OutcomeActorContext, type OutcomeLifecycleOptions } from "./outcome-lifecycle";
 import { autoAcceptRuleView, lockTodoRules, requireAutoAcceptBinding } from "./outcome-todo";
 
-import { appendOutcomeEvent, enqueueUrgentTodoPush, publishGoalScheduleChanged, recomputeOutcomeStatus, transitionWorkItem, enqueueOutcomeTurn, readOutcomeTranscript, isReviewBatchEvidence, outcomeReviewBatchKey, outcomeReviewDecisionFilter, syncOutcomeNoteMemory, liveTodoSuggestionWhere, todoAttentionWhere, readFeatureSettings, readTodoDigest, readUserTimeZone, PRIORITY, type AgentMessaging, type ActorRef } from "@outcomego/messaging";
+import { appendOutcomeEvent, enqueueUrgentTodoPush, publishGoalScheduleChanged, recomputeOutcomeStatus, transitionWorkItem, enqueueOutcomeTurn, readOutcomeTranscript, isReviewBatchEvidence, outcomeReviewBatchKey, outcomeReviewDecisionFilter, syncOutcomeNoteMemory, indexLibraryOutcome, liveTodoSuggestionWhere, todoAttentionWhere, readFeatureSettings, readTodoDigest, readUserTimeZone, PRIORITY, type AgentMessaging, type ActorRef } from "@outcomego/messaging";
 import { topologicalPlanOrder } from "./outcome-plan-service";
 export type { ActorRef } from "@outcomego/messaging";
 export type { OutcomeActorContext, OutcomeLifecycleOptions } from "./outcome-lifecycle";
 
 type Tx = Prisma.TransactionClient;
+type OutcomeUpdate = Omit<UpdateOutcomeInput, "expectedRevision"> & { expectedRevision?: number };
 type IntakeClassificationTarget = Extract<ClassifyOutcomeInput, { strategy: "single_convert" }>["outcome"];
 type LifecycleChange = (tx: Tx, row: Outcome, principal: ReturnType<typeof outcomePrincipal>, now: Date) => Promise<Prisma.OutcomeUncheckedUpdateInput>;
 
@@ -234,6 +236,7 @@ export class OutcomeService {
         ...(input.kind === "explore_idea" && input.budget !== undefined ? { budget: input.budget } : {}),
       }),
     } });
+    await indexLibraryOutcome(tx, row, { useDirectUploads: intake });
     if (row.kind === "note") await syncOutcomeNoteMemory(tx, row);
     if (row.kind === "todo" && row.urgency === "high" && (await todoPolicy(tx))["todo.highUrgencyNotify"]) await enqueueUrgentTodoPush(tx, row.ownerId, row.id, now);
     if (row.botId) await this.event(tx, "outcome.created", row.id, principal.actor, input.clientRequestId, { title, botId: row.botId });
@@ -241,7 +244,7 @@ export class OutcomeService {
     return this.detail(tx, row.id);
   }
 
-  update = (outcomeId: string, input: UpdateOutcomeInput, actor: ActorRef, context: OutcomeActorContext = {}) =>
+  update = (outcomeId: string, input: OutcomeUpdate, actor: ActorRef, context: OutcomeActorContext = {}) =>
     this.mutateLifecycle("update", outcomeId, input, actor, context, async (tx, row, principal, now) => {
       if (!principal.botId) assertOutcomeOwner(principal);
       assertEditableOutcome(row);
@@ -384,6 +387,7 @@ export class OutcomeService {
     assertOutcomeRevision(row, input.expectedRevision);
     const data = await change(tx, row, principal, new Date());
     const updated = await tx.outcome.update({ where: { id: outcomeId, revision: row.revision }, data: { ...data, revision: { increment: 1 } } });
+    await indexLibraryOutcome(tx, updated, { previous: row });
     if (row.kind === "note" || updated.kind === "note") await syncOutcomeNoteMemory(tx, updated);
     if (row.status !== updated.status) await this.event(tx, "outcome.status_changed", outcomeId, actor, input.clientRequestId, { from: row.status, to: updated.status });
     await this.lifecycleChanged(tx, outcomeId);
@@ -1350,6 +1354,8 @@ export class OutcomeService {
         title: output.title,
         content: output.content,
         contentRef: output.contentRef,
+        ...(output.assetRef !== null ? { assetRef: output.assetRef as unknown as AssetRef } : {}),
+        ...(output.fileMeta !== null ? { fileMeta: output.fileMeta as unknown as OutcomeOutputFileMeta } : {}),
         createdAt: output.createdAt.toISOString(),
       })),
       evidence: row.evidence.map((entry) => ({

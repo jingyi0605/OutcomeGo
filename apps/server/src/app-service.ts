@@ -86,6 +86,7 @@ import { RunService } from "./services/run-service";
 import { ScreenService } from "./services/screen-service";
 import { SearchService } from "./services/search-service";
 import { ChannelLibraryService } from "./services/channel-library";
+import { LibraryService } from "./services/library-service";
 import { forwardServiceMethod, serviceEffect } from "./services/service-utils";
 import { verifyInferenceModelSelection } from "./services/inference-validation";
 import { isBotRunnable } from "./services/outcome-role-service";
@@ -157,6 +158,7 @@ export class AppService {
   readonly screens: ScreenService;
   readonly searchIndex: SearchService;
   readonly library: ChannelLibraryService;
+  readonly materials: LibraryService;
   readonly groupTasks: GroupTaskService;
   readonly snapshots: SnapshotService;
   readonly assets: AssetStore;
@@ -271,6 +273,7 @@ export class AppService {
       (outcome) => this.outcomeBriefs.warm(outcome),
       { enqueuePlan: (id, input, actor, context) => this.outcomeThreads.plan(id, input, actor, context) }
     );
+    this.materials = new LibraryService(this.prisma, this.assets, this.outcomes, this.workspaceRoot);
     this.channels = new ChannelService(
       this.prisma,
       this.messaging,

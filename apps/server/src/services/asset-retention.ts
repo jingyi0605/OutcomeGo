@@ -1,18 +1,6 @@
 import { Prisma } from "@outcomego/db";
 
-const ASSET_REFERENCE = /^(?:asset:|file:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}:[0-9]+:asset:)([a-f0-9]{64})$/;
-
-export const assetIdFromReference = (reference: string): string | null => ASSET_REFERENCE.exec(reference)?.[1] ?? null;
-
-/** Publication and deletion use the existing receipt asset lock in stable order. */
-export async function lockAssetReferences(tx: Prisma.TransactionClient, references: readonly string[]): Promise<string[]> {
-  const ids = [...new Set(references.flatMap(reference => {
-    const id = assetIdFromReference(reference);
-    return id ? [id] : [];
-  }))].sort();
-  for (const id of ids) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`human-receipt-asset:asset:${id}`}))`;
-  return ids;
-}
+export { assetIdFromReference, lockAssetReferences } from "@outcomego/db";
 
 /** The same authoritative query serves the initial scan and each locked unlink recheck. */
 export const referencedAssetIdsSql = Prisma.sql`
@@ -49,6 +37,14 @@ export const referencedAssetIdsSql = Prisma.sql`
     FROM "outcomego_outcome" AS outcome
     CROSS JOIN LATERAL jsonb_path_query(outcome.attachments, '$[*].assetId'::jsonpath) AS candidate
     WHERE jsonb_typeof(candidate) = 'string'
+    UNION ALL
+    SELECT output."assetRef"->>'assetId' AS "assetId"
+    FROM "outcomego_outcome_output" AS output
+    WHERE output."assetRef" IS NOT NULL AND jsonb_typeof(output."assetRef"->'assetId') = 'string'
+    UNION ALL
+    SELECT entry."assetId"
+    FROM "outcomego_library_entry" AS entry
+    WHERE entry."sourceKind" = 'direct_upload' AND entry."assetId" IS NOT NULL
     UNION ALL
     SELECT right(reference, 64) AS "assetId"
     FROM durable_references

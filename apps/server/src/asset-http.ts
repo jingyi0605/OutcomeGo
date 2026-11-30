@@ -10,8 +10,8 @@ const assetFileName = (value: string | null): string => {
     return codePoint < 0x20 || codePoint === 0x7f || character === '"' || character === "\\"
       ? "_"
       : character;
-  }).join("");
-  return safe.slice(0, 180) || "attachment";
+  }).slice(0, 180).join("");
+  return safe || "attachment";
 };
 
 /** HTTP header values are Latin-1/ASCII only; the UTF-8 name travels in `filename*`. */
@@ -35,6 +35,53 @@ const browserContentType = (mimeType: string): string =>
   /^text\//i.test(mimeType) && !/;\s*charset=/i.test(mimeType)
     ? `${mimeType}; charset=utf-8`
     : mimeType;
+
+export function rangedAttachmentResponse(request: Request, options: {
+  byteSize: number;
+  fileName: string | null;
+  mimeType: string;
+  inline?: boolean;
+  assetId?: string;
+  read: (start: number, end: number) => BodyInit;
+}) {
+  const { byteSize, assetId } = options;
+  const range = request.headers.get("range");
+  let start = 0;
+  let end = byteSize - 1;
+  let status = 200;
+  if (range) {
+    const match = range.match(/^bytes=(\d*)-(\d*)$/);
+    if (!match || (!match[1] && !match[2])) return rangeNotSatisfiable(byteSize);
+    if (!match[1]) {
+      const suffix = Number(match[2]);
+      if (!Number.isSafeInteger(suffix) || suffix <= 0) return rangeNotSatisfiable(byteSize);
+      start = Math.max(0, byteSize - suffix);
+    } else {
+      start = Number(match[1]);
+      end = match[2] ? Number(match[2]) : end;
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= byteSize) {
+      return rangeNotSatisfiable(byteSize);
+    }
+    end = Math.min(end, byteSize - 1);
+    status = 206;
+  }
+  const name = assetFileName(options.fileName);
+  const encodedName = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  const headers = {
+    ...corsHeaders,
+    "accept-ranges": "bytes",
+    "content-security-policy": "sandbox; default-src 'none'",
+    "content-disposition": `${options.inline ? "inline" : "attachment"}; filename="${asciiFallbackName(name)}"; filename*=UTF-8''${encodedName}`,
+    "content-length": String(end - start + 1),
+    "content-type": browserContentType(options.mimeType),
+    "cross-origin-resource-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    ...(assetId ? { "cache-control": "private, max-age=31536000, immutable", etag: `"${assetId}"` } : {}),
+    ...(status === 206 ? { "content-range": `bytes ${start}-${end}/${byteSize}` } : {}),
+  };
+  return new Response(request.method === "HEAD" || byteSize === 0 ? null : options.read(start, end), { status, headers });
+}
 
 export const assetResponse = async (
   assets: AssetStore,
@@ -103,52 +150,12 @@ export const assetResponse = async (
     };
   });
   const file = Bun.file(agentPath ?? assets.contentPath(assetId));
-  const range = request.headers.get("range");
-  let start = 0;
-  let end = metadata.byteSize - 1;
-  let status = 200;
-  if (range) {
-    const match = range.match(/^bytes=(\d*)-(\d*)$/);
-    if (!match || (!match[1] && !match[2])) return rangeNotSatisfiable(metadata.byteSize);
-    if (!match[1]) {
-      const suffix = Number(match[2]);
-      if (!Number.isSafeInteger(suffix) || suffix <= 0) {
-        return rangeNotSatisfiable(metadata.byteSize);
-      }
-      start = Math.max(0, metadata.byteSize - suffix);
-    } else {
-      start = Number(match[1]);
-      end = match[2] ? Number(match[2]) : end;
-    }
-    if (
-      !Number.isSafeInteger(start) ||
-      !Number.isSafeInteger(end) ||
-      start < 0 ||
-      end < start ||
-      start >= metadata.byteSize
-    ) {
-      return rangeNotSatisfiable(metadata.byteSize);
-    }
-    end = Math.min(end, metadata.byteSize - 1);
-    status = 206;
-  }
-  const name = assetFileName(url.searchParams.get("name"));
-  const inline = url.searchParams.get("download") !== "1" && metadata.kind !== "file";
-  const headers = {
-    ...corsHeaders,
-    "accept-ranges": "bytes",
-    "cache-control": "private, max-age=31536000, immutable",
-    "content-security-policy": "sandbox; default-src 'none'",
-    "content-disposition": `${inline ? "inline" : "attachment"}; filename="${asciiFallbackName(name)}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-    "content-length": String(end - start + 1),
-    "content-type": browserContentType(metadata.mimeType),
-    etag: `"${assetId}"`,
-    "cross-origin-resource-policy": "same-origin",
-    "x-content-type-options": "nosniff",
-    ...(status === 206 ? { "content-range": `bytes ${start}-${end}/${metadata.byteSize}` } : {}),
-  };
-  return new Response(request.method === "HEAD" ? null : file.slice(start, end + 1), {
-    status,
-    headers,
+  return rangedAttachmentResponse(request, {
+    byteSize: metadata.byteSize,
+    fileName: url.searchParams.get("name"),
+    mimeType: metadata.mimeType,
+    inline: url.searchParams.get("download") !== "1" && metadata.kind !== "file",
+    assetId,
+    read: (start, end) => file.slice(start, end + 1),
   });
 };

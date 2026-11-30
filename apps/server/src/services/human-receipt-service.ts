@@ -5,7 +5,7 @@ import {
 } from "@outcomego/contracts/human-work";
 import type { KnowledgeReference } from "@outcomego/contracts/knowledge";
 import type { Prisma, PrismaClient } from "@outcomego/db";
-import { appendOutcomeEvent, enqueueOutcomeTurn, transitionWorkItem, type ActorRef, type AgentMessaging, type AssetStore } from "@outcomego/messaging";
+import { appendOutcomeEvent, enqueueOutcomeTurn, indexLibraryReceipt, transitionWorkItem, type ActorRef, type AgentMessaging, type AssetStore } from "@outcomego/messaging";
 import type { HumanKnowledgeResolver } from "./human-knowledge-service";
 import { hashRequest, toJson } from "./service-utils";
 import { mapOutcomeError } from "./outcome-write";
@@ -141,6 +141,7 @@ export class HumanReceiptService implements HumanReviewPort {
           id: receiptId, workItemId, outcomeId: item.outcomeId, sequence: (last._max.sequence ?? 0) + 1,
           submittedBy: actor, payload: toJson(stored), assetRefs, sourceRefs: toJson(input.sourceRefs), observations: toJson(input.observations),
         } });
+        await indexLibraryReceipt(tx, receipt, item.outcome.ownerId, this.assets);
         await tx.outcomeHumanActionCard.update({ where: { workItemId }, data: { submittedAt: receipt.submittedAt } });
         await transitionWorkItem(tx, { workItemId, to: "submitted", reason: "human_receipt_submitted", actor });
         await transitionWorkItem(tx, { workItemId, to: "review_pending", reason: "human_receipt_review_required", actor });

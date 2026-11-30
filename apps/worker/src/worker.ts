@@ -66,6 +66,9 @@ import {
   automationContinuationRoute,
   automationContextRunId,
   reconcileRoutineExecution,
+  collectOutcomeOutputFiles,
+  materializeOutputAssets,
+  type OutputFileScope,
   settleOutcomeWorkItem,
   settleOutcomeThreadTurn,
   settleFinishedOutcomeThreadTurns,
@@ -574,6 +577,7 @@ export class WakeWorker {
   private agentStoreEtag: string | null = null;
   private pendingAgentStoreRecords = new Map<string, AgentDirectoryRecord>();
   private readonly transcriptFingerprints = new TranscriptFingerprintCache();
+  private outputMaterialization?: Promise<void>;
 
   constructor() {
     const databaseUrl = process.env.DATABASE_URL ?? "";
@@ -712,6 +716,7 @@ export class WakeWorker {
     await this.boss.stop({ graceful: true });
     await Promise.allSettled([...this.concurrentAutomations]);
     await Promise.allSettled([...this.memoryReviews.values()]);
+    await this.outputMaterialization;
     await this.prisma.$disconnect();
   }
 
@@ -1225,6 +1230,7 @@ export class WakeWorker {
     const batch = await recoverOutcomeWorkItems(this.prisma, {
       messaging: this.messaging, workspaceRoot: this.workspaceRoot,
       confirmedStoppedRunIds,
+      onSettledOutput: scope => this.queueOutputMaterialization(scope),
     }, this.outcomeRecoveryCursor);
     this.outcomeRecoveryCursor = batch.nextCursor;
   }
@@ -2220,9 +2226,36 @@ export class WakeWorker {
     }
   }
 
+  private async prepareSettlementOutputFiles(claimed: SettlementClaim) {
+    if (claimed.origin !== "outcome") return;
+    try {
+      const run = await this.prisma.run.findUnique({
+        where: { id: claimed.runId },
+        select: { outcomeWorkItem: { select: { id: true, outcomeId: true } } },
+      });
+      const item = run?.outcomeWorkItem;
+      if (item) return await collectOutcomeOutputFiles(this.workspaceRoot, {
+        workItemId: item.id, outcomeId: item.outcomeId,
+      }, true);
+    } catch (error) {
+      console.warn("outcome.output.preview_failed", { sourceKind: "outcome_output", runId: claimed.runId, code: (error as NodeJS.ErrnoException)?.code });
+    }
+  }
+
+  private queueOutputMaterialization(scope: OutputFileScope): void {
+    this.outputMaterialization = (this.outputMaterialization ?? Promise.resolve())
+      .then(() => materializeOutputAssets({
+        ...scope, prisma: this.prisma, assets: this.messaging.assets, workspaceRoot: this.workspaceRoot,
+      }))
+      .catch(error => console.warn("outcome.output.materialization_failed", {
+        sourceKind: "outcome_output", ...scope, code: (error as NodeJS.ErrnoException)?.code,
+      }));
+  }
+
   private async settleCompletedWake(claimed: SettlementClaim): Promise<void> {
     const needsMemoryReview = claimed.runtimeProfile === "agent" &&
       ["user", "group"].includes(claimed.origin ?? "") && claimed.inboxType !== "user.reaction";
+    const preparedOutputFiles = await this.prepareSettlementOutputFiles(claimed);
     const settlement = await this.prisma.$transaction(async (tx) => {
       await lockWakeAttempt(tx, claimed);
       if (!(await ownsWakeAttempt(tx, claimed, true))) return null;
@@ -2248,7 +2281,9 @@ export class WakeWorker {
       }
       const settledRoutine = await reconcileRoutineExecution(tx, claimed.runId);
       if (settledRoutine) await this.routines.afterExecution(tx, settledRoutine);
-      await settleOutcomeWorkItem(tx, claimed.runId, { messaging: this.messaging, workspaceRoot: this.workspaceRoot });
+      const outputFiles = await settleOutcomeWorkItem(tx, claimed.runId, {
+        messaging: this.messaging, workspaceRoot: this.workspaceRoot, preparedOutputFiles,
+      });
       if (claimed.origin === "outcome") await settleScheduledOutcomeRun(tx, claimed.runId);
       if (claimed.inboxType === "automation.wake_parent") await settleScheduledOutcomeDelivery(tx, claimed.runId);
       if (claimed.origin === "outcome_thread") await settleOutcomeThreadTurn(tx, claimed.runId, this.messaging);
@@ -2283,18 +2318,19 @@ export class WakeWorker {
       await this.messaging.scheduleTranscriptProjection(tx, [claimed.botId]);
       await this.completeSubagent(tx, claimed);
       if (claimed.runtimeProfile !== "subagent" && !["routine", "outcome", "outcome_thread"].includes(claimed.origin ?? "")) await settleRequestProgress(tx, this.messaging, claimed.botId, claimed.runId);
-      return "settled" as const;
+      return { outputFiles };
     });
     if (!settlement) return;
     if (settlement === "cancelled") {
       await this.fail(claimed, new TurnStoppedError("Turn was stopped before completion settled"));
       return;
     }
+    if (typeof settlement === "object" && settlement.outputFiles) this.queueOutputMaterialization(settlement.outputFiles);
     // A committed completion remains successful when delivery or file sync needs another pass.
     if (claimed.deliveryId) {
       await this.messaging.completeDelivery(claimed.deliveryId, "completed", undefined, claimed.runId);
     }
-    if (settlement === "settled" && needsMemoryReview) await this.reviewMemoryRun(claimed.runId);
+    if (typeof settlement === "object" && needsMemoryReview) await this.reviewMemoryRun(claimed.runId);
     await this.syncRoutineRunFile(claimed.botId, claimed.runId);
   }
 
@@ -2553,7 +2589,8 @@ export class WakeWorker {
     let priorityInterrupted = false;
     let projectedCompletion = false;
     let ignored = false;
-    await this.prisma.$transaction(async (tx) => {
+    const preparedOutputFiles = await this.prepareSettlementOutputFiles(claimed);
+    const outputFiles = await this.prisma.$transaction(async (tx) => {
       await lockWakeAttempt(tx, claimed);
       if (!(await ownsWakeAttempt(tx, claimed, true))) { ignored = true; return; }
       const current = await tx.run.findUnique({ where: { id: claimed.runId } });
@@ -2594,7 +2631,9 @@ export class WakeWorker {
       });
       const settledRoutine = await reconcileRoutineExecution(tx, claimed.runId);
       if (settledRoutine) await this.routines.afterExecution(tx, settledRoutine);
-      await settleOutcomeWorkItem(tx, claimed.runId, { messaging: this.messaging, workspaceRoot: this.workspaceRoot });
+      const settledOutputFiles = await settleOutcomeWorkItem(tx, claimed.runId, {
+        messaging: this.messaging, workspaceRoot: this.workspaceRoot, preparedOutputFiles,
+      });
       if (claimed.origin === "outcome") await settleScheduledOutcomeRun(tx, claimed.runId);
       if (claimed.origin === "outcome_thread") await settleOutcomeThreadTurn(tx, claimed.runId, this.messaging);
       if (priorityInterrupted) await this.redriveSupersededWake(tx, claimed);
@@ -2693,7 +2732,9 @@ export class WakeWorker {
       }
       await this.messaging.scheduleTranscriptProjection(tx, [claimed.botId]);
       await this.failSubagent(tx, claimed, failureDetails, interrupted, finalStatus === "cancelled");
+      return settledOutputFiles;
     });
+    if (outputFiles) this.queueOutputMaterialization(outputFiles);
     if (ignored) return;
     if (projectedCompletion) {
       await this.settleCompletedWake(claimed);

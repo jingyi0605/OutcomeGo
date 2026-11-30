@@ -6,6 +6,7 @@ import { appendOutcomeEvent, transitionWorkItem } from "./outcome-state";
 import { DEFERRED_BY_AGENT_REASON, dispatchQueuedOutcomeWorkItems, enqueueOutcomeTurn, settleOutcomeWorkItem, type OutcomeThreadRuntime } from "./outcome-threads";
 import { outcomeDispatchEnabled } from "./outcome-availability";
 import { createOutcomeDecision, isOutcomeDecisionRevisionActive } from "./outcome-decisions";
+import { collectOutcomeOutputFiles, type OutputFileScope } from "./outcome-output-assets";
 
 const actor = "system:outcome-recovery" as const;
 const terminal = ["completed", "failed", "cancelled", "accepted"];
@@ -41,11 +42,17 @@ export function routeOutcomeNextStep(fact: OutcomeNextFact) {
 export interface OutcomeRecoveryRuntime extends OutcomeThreadRuntime {
   /** Must confirm the exact old computer turn stopped before an expired owner can be replaced. */
   confirmedStoppedRunIds?: ReadonlySet<string>;
+  onSettledOutput?: (scope: OutputFileScope) => void;
 }
 export type OutcomeRecoveryAction = "resettle" | "resume_queued" | "needs_review" | "cancelled";
 
 /** The Outcome lock serializes classification with settlement, revision changes and continuation producers. */
-export async function recoverOutcomeWorkItem(tx: Prisma.TransactionClient, workItemId: string, runtime: OutcomeRecoveryRuntime): Promise<OutcomeRecoveryAction | null> {
+export async function recoverOutcomeWorkItem(
+  tx: Prisma.TransactionClient,
+  workItemId: string,
+  runtime: OutcomeRecoveryRuntime,
+  recordOutput?: (scope: OutputFileScope) => void,
+): Promise<OutcomeRecoveryAction | null> {
   const found = await tx.outcomeWorkItem.findUnique({ where: { id: workItemId }, select: { outcomeId: true } });
   if (!found) return null;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`outcome:${found.outcomeId}`}))`;
@@ -82,7 +89,7 @@ export async function recoverOutcomeWorkItem(tx: Prisma.TransactionClient, workI
     await tx.inboxEvent.updateMany({ where: { runId: { in: stale }, status: { in: ["pending", "processing"] } }, data: { status: "completed", completedAt: now } });
     await tx.botRunLease.deleteMany({ where: { runId: { in: stale }, expiresAt: { lte: now } } });
     // Reload the authoritative family after fencing the old executor.
-    return recoverOutcomeWorkItem(tx, item.id, runtime);
+    return recoverOutcomeWorkItem(tx, item.id, runtime, recordOutput);
   }
   const latest = family[0];
   const revisionActive = Boolean(item.contractRevision.approvedAt) && await isOutcomeDecisionRevisionActive(tx, item.outcomeId, item.contractRevisionId, item.id);
@@ -152,7 +159,8 @@ export async function recoverOutcomeWorkItem(tx: Prisma.TransactionClient, workI
     return write("resume_queued", "interrupted_thread_recovery");
   }
   if (latest && ["completed", "failed", "cancelled"].includes(latest.status) && !["external_result_unknown", "external_receipt_unknown", "state_inconsistent"].includes(item.statusReason ?? "")) {
-    await settleOutcomeWorkItem(tx, latest.id, runtime);
+    const outputScope = await settleOutcomeWorkItem(tx, latest.id, runtime);
+    if (outputScope) recordOutput?.(outputScope);
     const settled = await tx.outcomeWorkItem.findUniqueOrThrow({ where: { id: item.id } });
     if (settled.status !== item.status) return write("resettle", `run_${latest.status}`);
     return null;
@@ -188,9 +196,26 @@ export async function recoverOutcomeWorkItem(tx: Prisma.TransactionClient, workI
 export async function recoverOutcomeWorkItems(prisma: PrismaClient, runtime: OutcomeRecoveryRuntime, after?: string | null, outcomeId?: string) {
   const items = await prisma.outcomeWorkItem.findMany({
     where: { executorType: "agent", status: { in: ["queued", "running", "retry_pending", "waiting_decision", "waiting_human", "needs_review", "completed", "cancelled"] }, ...(after ? { id: { gt: after } } : {}), ...(outcomeId ? { outcomeId } : {}) },
-    orderBy: { id: "asc" }, take: OUTCOME_RECOVERY_BATCH_SIZE, select: { id: true, botId: true },
+    orderBy: { id: "asc" }, take: OUTCOME_RECOVERY_BATCH_SIZE,
+    select: {
+      id: true, botId: true, outcomeId: true, status: true,
+      runs: { where: { origin: "outcome", status: "completed" }, take: 1, select: { id: true } },
+      outputs: { where: { kind: "file" }, take: 1, select: { id: true } },
+    },
   });
-  for (const item of items) await prisma.$transaction(tx => recoverOutcomeWorkItem(tx, item.id, runtime), { timeout: 30_000 });
+  for (const item of items) {
+    const scope = { outcomeId: item.outcomeId, workItemId: item.id };
+    const mayRecordFiles = ["queued", "running", "retry_pending"].includes(item.status) ||
+      (item.status === "completed" && item.outputs.length === 0);
+    const preparedOutputFiles = mayRecordFiles && item.runs.length
+      ? await collectOutcomeOutputFiles(runtime.workspaceRoot ?? runtime.messaging.agentData.workspaceRoot, scope, true)
+      : undefined;
+    let recordedOutput: OutputFileScope | undefined;
+    await prisma.$transaction(tx => recoverOutcomeWorkItem(tx, item.id, {
+      ...runtime, preparedOutputFiles,
+    }, outputScope => { recordedOutput = outputScope; }), { timeout: 30_000 });
+    if (recordedOutput) runtime.onSettledOutput?.(recordedOutput);
+  }
   for (const botId of new Set(items.map(item => item.botId))) await prisma.$transaction(tx => dispatchQueuedOutcomeWorkItems(tx, runtime.messaging, botId));
   return { nextCursor: items.length === OUTCOME_RECOVERY_BATCH_SIZE ? items.at(-1)!.id : null, scanned: items.length };
 }

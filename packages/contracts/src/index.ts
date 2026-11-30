@@ -2135,6 +2135,7 @@ export class ApiError extends Error {
 export * from "./external-draft";
 export * from "./messages-send";
 export * from "./outcomes";
+export * from "./library";
 export * from "./outcome-plan";
 export * from "./group-tasks";
 export * from "./bot-recipe";

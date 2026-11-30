@@ -238,7 +238,8 @@ export async function outcomeActionData(tx: Tx, row: Outcome, input: ActOnOutcom
       if (row.kind === "note" && row.status === "active") return { status: "archived" };
       break;
     case "unarchive":
-      if (row.kind === "note" && row.status === "archived") return { status: "active" };
+      if (row.kind === "note" && (row.status === "archived" || row.status === "cancelled"))
+        return { status: "active", cancelledAt: null };
       break;
     case "cancel":
       if (activeTodo || suggestedTodo) return { ...endTodo, status: "cancelled", cancelledAt: now, kindMeta: toJson({ ...meta, expiresAt: null, dismissReason: "owner" }) };

@@ -8,6 +8,7 @@ import {
   questionScopeForReply,
   outcomeDispatchEnabled,
   readOutcomesEnabled,
+  indexLibraryMessage,
   type ActorRef,
 } from "@outcomego/messaging";
 import {
@@ -289,6 +290,7 @@ export class ChannelService {
             },
           },
         });
+        await indexLibraryMessage(tx, visibleMessage);
         if (input.goalMode) {
           if (!(await readOutcomesEnabled(tx))) {
             throw new ApiError(
@@ -527,6 +529,7 @@ export class ChannelService {
             },
           },
         });
+        await indexLibraryMessage(tx, message);
         await this.messaging.scheduleTranscriptProjection(
           tx,
           channel.members.map((member) => member.botId)

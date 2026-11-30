@@ -29,6 +29,12 @@ export { isReviewBatchEvidence, outcomeReviewBatchKey, readOutcomeReviewBatch, o
 export { appendOutcomeEvent, GOAL_SCHEDULE_CHANGED_TOPIC, publishGoalScheduleChanged, recomputeOutcomeStatus, transitionWorkItem, type ActorRef, type TransitionWorkItemInput } from "./outcome-state";
 export { startOutcomeThreadTurn, settleOutcomeThreadTurn, settleFinishedOutcomeThreadTurns, outcomeThreadContext, OUTCOME_THREAD_EVENT_TOPIC } from "./outcome-threads";
 export { enqueueOutcomeTurn, settleOutcomeWorkItem, emitReviewRequiredIfNeeded, enqueueOutcomePrereviewIfNeeded, dispatchQueuedOutcomeWorkItems, dispatchDueScheduledWorkItems, releaseHeldOutcomeTurn, DEFERRED_BY_AGENT_REASON, outcomeRunContext, type OutcomeThreadRuntime, type EnqueueOutcomeTurnInput, type EnqueueOutcomeTurnResult } from "./outcome-threads";
+export { collectOutcomeOutputFiles, materializeOutputAsset, materializeOutputAssets, openOutcomeOutputFile, resolveOutcomeOutputFile, type OutputFileScope } from "./outcome-output-assets";
+export {
+  backfillLibraryEntries, clearLibraryChannel, indexLibraryMessage, indexLibraryOutcome, indexLibraryOutput,
+  indexLibraryReceipt, libraryVisibleChannel, readLibraryAssetRef, readLibraryFileMeta,
+} from "./library-indexer";
+import { indexLibraryMessage } from "./library-indexer";
 export { dispatchDueOutcomeAdvice, dispatchDueScheduledOutcomes, enqueueOutcomePlan, scheduledOutcomeRunIsCurrent, settleScheduledOutcomeDelivery, settleScheduledOutcomeRun } from "./outcome-scheduler";
 export { OUTCOME_SCHEDULER_ACTOR } from "./outcome-roles";
 export { recoverOutcomeWorkItem, recoverOutcomeWorkItems, routeOutcomeNextStep, OUTCOME_RECOVERY_PROMPT, type OutcomeRecoveryRuntime, type OutcomeNextFact } from "./outcome-recovery";
@@ -2121,13 +2127,14 @@ export class AgentMessaging {
       content: input.content,
       createdAt: input.createdAt,
     };
+    const sourceClientId = `a2a:out:${input.messageKey}`;
     await tx.channelMessage.createMany({
       data: [
         {
           ...common,
           sender: "agent" as const,
           channelId: sourceDmChannelId,
-          clientId: `a2a:out:${input.messageKey}`,
+          clientId: sourceClientId,
           metadata: json({
             ...(input.attachments.length > 0 ? { attachments: input.attachments } : {}),
             toAgent: { id: input.target.id, name: input.target.name, kind: "agent" },
@@ -2145,6 +2152,12 @@ export class AgentMessaging {
         },
       ],
     });
+    if (input.attachments.length > 0) {
+      const sourceMessage = await tx.channelMessage.findUniqueOrThrow({
+        where: { channelId_clientId: { channelId: sourceDmChannelId, clientId: sourceClientId } },
+      });
+      await indexLibraryMessage(tx, sourceMessage);
+    }
     return { targetDmChannelId };
   }
 
@@ -3024,6 +3037,7 @@ export class AgentMessaging {
           }),
         },
       });
+      if (standalone) await indexLibraryMessage(tx, message);
       if (onPersisted) await onPersisted(tx, message.id);
       // A message also sent to an outside chat has reached the person where they are reading; a push
       // from the app would only repeat it.

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { posix } from "node:path";
 import { ApiError, type ServerInferenceSettings } from "@outcomego/contracts";
 import { PLAN_ADVICE_LIMITS } from "@outcomego/contracts/outcome-plan";
 import {
@@ -19,6 +18,8 @@ import { finalRunMessage, runGroupBackgroundWorkRunning } from "./automation-res
 import { appendOutcomeEvent, publishGoalScheduleChanged, recomputeOutcomeStatus, transitionWorkItem } from "./outcome-state";
 import { outcomeDispatchEnabled } from "./outcome-availability";
 import { createOutcomeDecision, isOutcomeDecisionRevisionActive, outcomeDecisionRevisionActiveSql } from "./outcome-decisions";
+import { collectOutcomeOutputFiles, type OutputFileScope, type PreparedOutputFiles } from "./outcome-output-assets";
+import { indexLibraryOutput } from "./library-indexer";
 
 export interface EnqueueOutcomeTurnInput {
   workItemId: string;
@@ -32,6 +33,7 @@ export type EnqueueOutcomeTurnResult =
 export interface OutcomeThreadRuntime {
   messaging: AgentMessaging;
   workspaceRoot?: string;
+  preparedOutputFiles?: PreparedOutputFiles;
 }
 const actor = "system:outcome-runtime" as const;
 /** The status reason of a task its agent deferred while it was running. */
@@ -284,31 +286,6 @@ export async function dispatchDueScheduledWorkItems(
   return { bots: botIds.length, released };
 }
 
-const TEXT_OUTPUT_EXTENSIONS = new Set([".txt", ".md", ".markdown", ".log", ".json", ".csv", ".tsv", ".yaml", ".yml"]);
-const outputFileContent = async (workspaceRoot: string, path: string): Promise<string | undefined> => {
-  const extension = path.slice(path.lastIndexOf(".")).toLowerCase();
-  if (!TEXT_OUTPUT_EXTENSIONS.has(extension)) return undefined;
-  try {
-    const content = await readFile(join(workspaceRoot, path), "utf8");
-    return content.length > 16_000 ? `${content.slice(0, 8_000)}\n[…]\n${content.slice(-8_000)}` : content;
-  } catch {
-    return undefined;
-  }
-};
-
-async function outputFiles(workspaceRoot: string, directory: string): Promise<string[]> {
-  let entries;
-  try { entries = await readdir(join(workspaceRoot, directory), { withFileTypes: true }); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
-  const paths: string[] = [];
-  for (const entry of entries) {
-    const path = posix.join(directory, entry.name);
-    if (entry.isDirectory()) paths.push(...await outputFiles(workspaceRoot, path));
-    else if (entry.isFile()) paths.push(path);
-  }
-  return paths.sort();
-}
-
 /**
  * Emits `outcome.review.required` idempotently per revision and, when a reviewer role is configured,
  * enqueues a holistic preliminary review turn once per results batch.
@@ -388,7 +365,7 @@ export async function enqueueOutcomePrereviewIfNeeded(
  * inventory files and drain capacity in the same transaction. Periodic worker
  * reconciliation repeats with runtime after a facts-only call or missed wake.
  */
-export async function settleOutcomeWorkItem(tx: Prisma.TransactionClient, runId: string, runtime?: OutcomeThreadRuntime): Promise<void> {
+export async function settleOutcomeWorkItem(tx: Prisma.TransactionClient, runId: string, runtime?: OutcomeThreadRuntime): Promise<OutputFileScope | undefined> {
   const run = await tx.run.findUnique({ where: { id: runId }, select: { outcomeWorkItemId: true } });
   if (!run?.outcomeWorkItemId) return;
   const item = await lockWorkItem(tx, run.outcomeWorkItemId);
@@ -412,27 +389,35 @@ export async function settleOutcomeWorkItem(tx: Prisma.TransactionClient, runId:
   if (!final) return;
   const to = final.status === "completed" ? "completed" : final.status === "cancelled" ? "cancelled"
     : final.status === "failed" ? "failed" : "needs_review";
+  let settledFiles: OutputFileScope | undefined;
   if (to === "completed") {
     const message = await finalRunMessage(tx, final.id);
-    const outputs: Array<{ dedupeKey: string; kind: "final_result" | "file"; content?: string; contentRef?: string; title: string }> = [];
+    const outputs: Array<Omit<Prisma.OutcomeOutputUncheckedCreateInput, "outcomeId" | "workItemId" | "runId">> = [];
     if (message) outputs.push({ dedupeKey: `final:${item.id}`, kind: "final_result", content: message, title: item.title });
     if (runtime) {
-      const directory = `outcomes/${item.outcomeId}/${item.id}`;
-      const outputRoot = runtime.workspaceRoot ?? runtime.messaging.agentData.workspaceRoot;
-      for (const path of await outputFiles(outputRoot, directory)) {
-        const content = await outputFileContent(outputRoot, path);
+      const scope = { outcomeId: item.outcomeId, workItemId: item.id };
+      const prepared = runtime.preparedOutputFiles;
+      const { files } = prepared?.workItemId === item.id && prepared.outcomeId === item.outcomeId
+        ? prepared
+        : await collectOutcomeOutputFiles(runtime.workspaceRoot ?? runtime.messaging.agentData.workspaceRoot, scope);
+      for (const { contentRef, content, fileMeta } of files) {
         outputs.push({
-          dedupeKey: `file:${item.id}:${path}`,
+          dedupeKey: `file:${item.id}:${contentRef}`,
           kind: "file",
-          contentRef: path,
-          title: posix.basename(path),
+          contentRef,
+          title: posix.basename(contentRef),
           ...(content !== undefined ? { content } : {}),
+          ...(fileMeta ? { fileMeta: { ...fileMeta } } : {}),
         });
       }
     }
     for (const output of outputs) {
       if (await tx.outcomeOutput.findUnique({ where: { dedupeKey: output.dedupeKey } })) continue;
       const created = await tx.outcomeOutput.create({ data: { outcomeId: item.outcomeId, workItemId: item.id, runId: final.id, ...output } });
+      if (created.kind === "file") {
+        await indexLibraryOutput(tx, created, item.outcome.ownerId, item.botId);
+        settledFiles = { outcomeId: item.outcomeId, workItemId: item.id };
+      }
       await appendOutcomeEvent(tx, "outcome.output.recorded", item.outcomeId, {
         actor, workItemId: item.id, runId: final.id, contractRevision: item.contractRevision.revision,
         idempotencyKey: output.dedupeKey, payload: { outputId: created.id, kind: output.kind },
@@ -493,6 +478,7 @@ export async function settleOutcomeWorkItem(tx: Prisma.TransactionClient, runId:
     await emitReviewRequiredIfNeeded(tx, item.outcomeId, item.contractRevisionId, item.contractRevision.revision, runtime?.messaging);
   }
   if (runtime) await dispatchQueuedOutcomeWorkItems(tx, runtime.messaging, item.botId, item.outcomeId);
+  return settledFiles;
 }
 
 /** The approved execution snapshot, separate from all main-chat history. */

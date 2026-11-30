@@ -78,6 +78,70 @@ describe.skipIf(!url)("durable Outcome asset retention", () => {
     }
   });
 
+  test("cleanup retains output assets and trashed uploads, then reclaims assets after upload and message deletion", async () => {
+    const service = new HumanWorkService(prisma, { resolve: async () => [] });
+    const fixture = await humanWorkScenario(prisma, service);
+    const root = await mkdtemp(join(tmpdir(), "outcomego-library-assets-"));
+    const assets = new AssetStore({ root });
+    const channelId = crypto.randomUUID();
+    const uploadEntryId = crypto.randomUUID();
+    const messageEntryId = crypto.randomUUID();
+    try {
+      const ingest = (name: string) => assets.ingestBytes({
+        fileName: `${name}.log`, bytes: Buffer.from(`Synthetic materials retention ${name}`),
+      });
+      const [outputRef, uploadRef, messageRef] = await Promise.all([ingest("output"), ingest("upload"), ingest("chat")]);
+      await prisma.outcomeOutput.create({ data: {
+        outcomeId: fixture.outcome.id, workItemId: fixture.agent.id,
+        kind: "file", title: outputRef.fileName, contentRef: outputRef.fileName,
+        dedupeKey: `file:${fixture.agent.id}:${outputRef.fileName}`, assetRef: outputRef,
+      } });
+      await prisma.libraryEntry.create({ data: {
+        id: uploadEntryId, ownerId: fixture.outcome.ownerId, kind: "file", sourceKind: "direct_upload",
+        origin: "user", dedupeKey: `upload:${uploadEntryId}`, title: uploadRef.fileName,
+        assetId: uploadRef.assetId, assetRef: uploadRef, trashedAt: new Date(),
+        outcomeLinks: { create: { outcomeId: fixture.outcome.id, relation: "manual" } },
+      } });
+      await prisma.channel.create({ data: { id: channelId, name: "Synthetic materials chat", kind: "group" } });
+      const message = await prisma.channelMessage.create({ data: {
+        channelId, sender: "user", metadata: { attachments: [messageRef] },
+      } });
+      await prisma.libraryEntry.create({ data: {
+        id: messageEntryId, kind: "file", sourceKind: "channel_message", origin: "user",
+        dedupeKey: `msg:${message.id}:${messageRef.assetId}`, title: messageRef.fileName,
+        channelId, channelMessageId: message.id, assetId: messageRef.assetId, assetRef: messageRef,
+      } });
+      const old = new Date(Date.now() - 25 * 60 * 60_000);
+      await Promise.all([outputRef, uploadRef, messageRef].flatMap(ref =>
+        [".blob", ".json"].map(extension => utimes(join(root, `${ref.assetId}${extension}`), old, old))
+      ));
+      const app = Object.assign(Object.create(AppService.prototype), {
+        prisma, assets,
+      }) as { pruneUnreferencedAssets(): Promise<void> };
+      await app.pruneUnreferencedAssets();
+      for (const ref of [outputRef, uploadRef, messageRef]) {
+        expect(await assets.metadata(ref.assetId)).toMatchObject({ assetId: ref.assetId });
+      }
+
+      await prisma.libraryEntry.delete({ where: { id: uploadEntryId } });
+      await prisma.channelMessage.delete({ where: { id: message.id } });
+      expect(await prisma.libraryOutcomeLink.count({ where: { entryId: uploadEntryId } })).toBe(0);
+      expect(await prisma.libraryEntry.findUniqueOrThrow({ where: { id: messageEntryId } }))
+        .toMatchObject({ channelMessageId: null, assetId: messageRef.assetId });
+      await app.pruneUnreferencedAssets();
+
+      expect(await assets.metadata(outputRef.assetId)).toMatchObject({ assetId: outputRef.assetId });
+      for (const ref of [uploadRef, messageRef]) {
+        await expect(assets.metadata(ref.assetId)).rejects.toMatchObject({ code: "asset_not_found" });
+      }
+    } finally {
+      await prisma.libraryEntry.deleteMany({ where: { id: { in: [uploadEntryId, messageEntryId] } } });
+      await prisma.channel.deleteMany({ where: { id: channelId } });
+      await prisma.bot.delete({ where: { id: fixture.bot.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("a real receipt committed after the cleanup snapshot retains its old asset", async () => {
     const knowledge = { resolve: async () => [] };
     const humanWork = new HumanWorkService(prisma, knowledge);

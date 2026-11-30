@@ -362,6 +362,7 @@ model Bot {
   externalOutboundDeliveries ExternalOutboundDelivery[]
   createdGroupTasks GroupTask[] @relation("GroupTaskCreator")
   ownedGroupTasks GroupTask[] @relation("GroupTaskAssignee")
+  libraryEntries LibraryEntry[]
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
@@ -744,6 +745,7 @@ model ChannelMessage {
   routineExecution RoutineExecution?  @relation("RoutineTriggerMessage")
   externalReceipts ExternalMessageReceipt[]
   externalDelivery ExternalOutboundDelivery?
+  libraryEntries LibraryEntry[]
   createdAt DateTime             @default(now())
 
   @@unique([channelId, clientId], map: "outcomego_channel_message_channel_id_client_id_key")
@@ -2071,6 +2073,8 @@ model Outcome {
   briefs            OutcomeBrief[]
   threads           OutcomeThread[]
   decisions         OutcomeDecision[]
+  libraryEntries    LibraryEntry[]
+  libraryLinks      LibraryOutcomeLink[]
   createdBy String @default("owner:local")
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
@@ -2329,6 +2333,8 @@ model OutcomeOutput {
   title String
   content String?
   contentRef String?
+  assetRef Json?
+  fileMeta Json?
   /// `final:<workItemId>` or `file:<workItemId>:<path>`, so a re-settled thread records each output once.
   dedupeKey String            @unique
   evidence   OutcomeEvidence[]
@@ -2336,6 +2342,99 @@ model OutcomeOutput {
 
   @@index([workItemId, createdAt], map: "outcomego_outcome_output_work_item_id_created_at_idx")
   @@map("outcomego_outcome_output")
+}
+
+enum LibraryEntryKind {
+  note
+  file
+
+  @@map("outcomego_library_entry_kind")
+}
+
+enum LibraryEntryOrigin {
+  user
+  bot
+
+  @@map("outcomego_library_entry_origin")
+}
+
+enum LibrarySourceKind {
+  outcome_note
+  channel_message
+  outcome_attachment
+  outcome_output
+  human_receipt
+  direct_upload
+
+  @@map("outcomego_library_source_kind")
+}
+
+enum LibraryOutcomeLinkRelation {
+  attachment
+  deliverable
+  receipt
+  manual
+
+  @@map("outcomego_library_outcome_link_relation")
+}
+
+model LibraryEntry {
+  id               String               @id @default(uuid()) @db.Uuid
+  ownerId          String?
+  kind             LibraryEntryKind
+  sourceKind       LibrarySourceKind
+  origin           LibraryEntryOrigin
+  dedupeKey        String               @unique
+  title            String
+  searchSnippet    String               @default("")
+  assetId          String?
+  assetRef         Json?
+  fileName         String?
+  mimeType         String?
+  byteSize         Int?
+  systemTags       String[]             @default([])
+  tags             String[]             @default([])
+  botId            String?              @db.Uuid
+  bot              Bot?                 @relation(fields: [botId], references: [id], onDelete: SetNull)
+  channelId        String?              @db.Uuid
+  channelMessageId String?              @db.Uuid
+  channelMessage   ChannelMessage?      @relation(fields: [channelMessageId], references: [id], onDelete: SetNull)
+  outcomeId        String?              @db.Uuid
+  outcome          Outcome?             @relation(fields: [outcomeId], references: [id], onDelete: SetNull)
+  workItemId       String?              @db.Uuid
+  outputId         String?              @db.Uuid
+  receiptId        String?              @db.Uuid
+  pinnedAt         DateTime?
+  lastOpenedAt     DateTime?
+  trashedAt        DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @default(now())
+  outcomeLinks     LibraryOutcomeLink[]
+
+  @@index([ownerId, trashedAt, pinnedAt, updatedAt, id], map: "outcomego_library_entry_browse_idx")
+  @@index([ownerId, kind, origin, trashedAt, updatedAt, id], map: "outcomego_library_entry_scope_idx")
+  @@index([ownerId, trashedAt, lastOpenedAt, id], map: "outcomego_library_entry_recent_idx")
+  @@index([assetId], map: "outcomego_library_entry_asset_id_idx")
+  @@index([outcomeId], map: "outcomego_library_entry_outcome_id_idx")
+  @@index([channelMessageId], map: "outcomego_library_entry_channel_message_id_idx")
+  @@index([outputId], map: "outcomego_library_entry_output_id_idx")
+  @@index([systemTags], type: Gin, map: "outcomego_library_entry_system_tags_gin_idx")
+  @@index([tags], type: Gin, map: "outcomego_library_entry_tags_gin_idx")
+  @@map("outcomego_library_entry")
+}
+
+model LibraryOutcomeLink {
+  id        String                     @id @default(uuid()) @db.Uuid
+  entryId   String                     @db.Uuid
+  entry     LibraryEntry               @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  outcomeId String                     @db.Uuid
+  outcome   Outcome                    @relation(fields: [outcomeId], references: [id], onDelete: Cascade)
+  relation  LibraryOutcomeLinkRelation
+  createdAt DateTime                   @default(now())
+
+  @@unique([entryId, outcomeId, relation], map: "outcomego_library_outcome_link_unique")
+  @@index([outcomeId, createdAt], map: "outcomego_library_outcome_link_outcome_idx")
+  @@map("outcomego_library_outcome_link")
 }
 
 model OutcomeEvidence {

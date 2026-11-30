@@ -5,6 +5,7 @@ import {
   type OutcomeSourceRef, type OutcomeStatus, type OutcomeStatusFor, type OutcomeSummary, type ReviewResult,
 } from "./outcome-view";
 import type { OutcomePlanAdvice } from "./outcome-plan";
+import type { AssetRef } from "./asset-ref";
 import type { OutcomeThreadTurnView } from "./outcome-thread";
 // Type-only: erased at build time, so it does not create a runtime cycle with index.ts (which re-exports this file).
 import type { RunStatus } from "./index";
@@ -811,7 +812,13 @@ export interface WorkItemView {
   updatedAt: string;
 }
 
-export interface OutputView {
+export interface OutcomeOutputFileMeta {
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+}
+
+export interface OutcomeOutputView {
   id: string;
   workItemId: string;
   runId: string | null;
@@ -819,8 +826,12 @@ export interface OutputView {
   title: string;
   content: string | null;
   contentRef: string | null;
+  assetRef?: AssetRef | null;
+  fileMeta?: OutcomeOutputFileMeta | null;
   createdAt: string;
 }
+
+export type OutputView = OutcomeOutputView;
 
 export interface EvidenceView {
   id: string;

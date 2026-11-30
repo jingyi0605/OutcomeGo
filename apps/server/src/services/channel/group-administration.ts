@@ -11,6 +11,7 @@ import type { PrismaClient } from "@outcomego/db";
 import {
   type AgentDataStore,
   type AgentMessaging,
+  clearLibraryChannel,
   cleanupRetiredAgent,
   GROUP_MAX_MEMBERS,
   lockGroupExecution,
@@ -244,6 +245,7 @@ export class GroupAdministration {
           where: { channelId },
           data: { channelId: null, deliveryId: null },
         });
+        await clearLibraryChannel(tx, channelId);
         await tx.channel.delete({ where: { id: channelId } });
         await appendEvent(tx, "channel.deleted", channelId, {
           channelId,

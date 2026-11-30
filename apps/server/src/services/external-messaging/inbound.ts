@@ -4,6 +4,7 @@ import type { AssetRef } from "@outcomego/contracts";
 import { Prisma, type ExternalMessagingBinding, type PrismaClient } from "@outcomego/db";
 import {
   type AgentMessaging,
+  indexLibraryMessage,
   MAX_MESSAGE_ASSETS,
   nextMessageAddress,
   type AssetStore,
@@ -329,6 +330,7 @@ export class ExternalInboundMessageService {
           } as unknown as Prisma.InputJsonValue,
         },
       });
+      await indexLibraryMessage(tx, visibleMessage);
       // The owner typed this: same priority and interruption as typing in the app.
       const delivery = await messaging.acceptDirectUserMessage(
         tx,

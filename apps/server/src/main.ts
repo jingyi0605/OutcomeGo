@@ -25,6 +25,7 @@ import { createActivityRoutes } from "./routes/activity";
 import { createScheduleRoutes } from "./routes/schedule";
 import { calendarFeedResponse, createCalendarFeedRoutes } from "./routes/calendar-feed";
 import { createExternalCalendarRoutes } from "./routes/external-calendar";
+import { libraryRoutes } from "./routes/library";
 import { outcomeRoutes } from "./routes/outcome";
 import { outcomeInboxRoutes } from "./routes/outcome-inbox";
 import { routineRoutes } from "./routes/routine";
@@ -368,6 +369,7 @@ const server = Bun.serve<VncConnection | NetworkConnection | VoiceConnectionData
         pluginMutationRoutes,
         botRoutes,
         routineRoutes,
+        libraryRoutes,
         outcomeRoutes,
         createActivityRoutes(app.activity, app.outcomes),
         createScheduleRoutes(app.schedule, app.outcomes),
@@ -402,3 +404,5 @@ process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 
 console.log(`OutcomeGo server listening on ${server.url}`);
+void app.materials.startBackfill()
+  .catch(error => console.warn("library.backfill.failed", { code: (error as { code?: string })?.code ?? "unexpected_error" }));
