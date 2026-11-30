@@ -1,0 +1,3 @@
+# Bun reads the bunfig.toml of the directory it runs in, so every directory with database tests has one.
+[test]
+preload = ["./scripts/check/test-preload.ts"]

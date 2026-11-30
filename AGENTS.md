@@ -32,6 +32,13 @@
 - Packaging must not start development servers, backend services, frontend servers, or rendering scripts.
 - Installing and launching on the Xiaomi device is a separate action handled by `bash scripts/android/run-xiaomi.sh`.
 
+## 数据库测试
+
+- 需要数据库的测试一律用 `bash scripts/test-db.sh <测试路径>` 运行。脚本启动一次性 PostgreSQL 容器、建表、运行测试，结束后删除容器；不带路径时运行全部工作区测试。需要本机 Docker。
+- 禁止把任何 `*_TEST_DATABASE_URL` 指向调试库（根目录 `.env` 的 `DATABASE_URL`）或任何需要保留数据的库。部分测试会 `TRUNCATE` 整张表。
+- `scripts/check/test-preload.ts` 在 `bun test` 启动时拒绝非本机的测试库，并从测试进程中移除非本机的 `DATABASE_URL`。本机上需要保留数据的库不在它的保护范围内。
+- 拦截通过各目录的 `bunfig.toml` 生效，Bun 只读取运行目录下的配置。请在仓库根目录或包目录运行 `bun test`，不要进入更深的子目录运行；新增包含数据库测试的包时同步添加 `bunfig.toml`。
+
 ## Remote Debug Computer
 
 The `computer` runtime (the pi agent loop, tool execution, voice narration and streamed speech) does not run on this Mac. `scripts/dev/debug.sh up` starts only the server and worker locally. The computer runs as a Docker container on a remote host, so a change under `apps/computer`, `packages/contracts`, `packages/shell-jobs`, `packages/plugin-sdk` or `packages/plugins` takes effect only after the remote copy is synced and the container is rebuilt.
