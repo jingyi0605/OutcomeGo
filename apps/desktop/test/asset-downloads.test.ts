@@ -6,6 +6,8 @@ const asset = {
   assetId: "a".repeat(64),
   fileName: "shipping-label.PDF",
 };
+const outcomeId = "11111111-1111-4111-8111-111111111111";
+const outputId = "22222222-2222-4222-8222-222222222222";
 const filesFor = (baseUrl: string) => [
   {
     fileName: asset.fileName,
@@ -54,6 +56,50 @@ describe("native attachment download validation", () => {
       expect(downloadAssetRequests([{ fileName: asset.fileName, url }], server)).toBeNull();
     }
     expect(downloadAssetRequests(filesFor(server), `${server}/team`)).toBeNull();
+  });
+
+  test("accepts output downloads but keeps them unavailable to local opening", () => {
+    const server = "https://openteam.example.test/team";
+    const output = `https://openteam.example.test/team/api/v0/outcomes/${outcomeId}/outputs/${outputId}/file`;
+    const file = { fileName: "result.zip", url: `${output}?download=1` };
+    expect(downloadAssetRequests([file], server, { allowOutputDownloads: true })).toEqual([file]);
+    const root = "http://127.0.0.1:8787";
+    const localFile = {
+      fileName: "result.pdf",
+      url: createOpenTeamClient({ baseUrl: root }).library.outcomeOutputFileUrl(outcomeId, outputId, true),
+    };
+    expect(downloadAssetRequests([localFile], root, { allowOutputDownloads: true })).toEqual([localFile]);
+    expect(downloadAssetRequests([localFile], root, { allowOutputDownloads: false })).toBeNull();
+    expect(downloadAssetRequests([{ ...file, url: output }], `${server}/`, { allowOutputDownloads: true }))
+      .toEqual([{ ...file, url: output }]);
+    expect(downloadAssetRequests([file], server)).toBeNull();
+    expect(downloadAssetRequests([file], server, { allowOutputDownloads: false })).toBeNull();
+    expect(downloadAssetRequests(filesFor(server), server, { allowOutputDownloads: false })).toEqual(filesFor(server));
+    for (const url of [
+      `${output}?name=result.zip`,
+      `${output}?download=0`,
+      `${output}?%64ownload=1`,
+      `${output}?download=1&`,
+      `${output}?`,
+      `${output}#section`,
+      `${output}?download=1#`,
+      `${output}/extra`,
+      output.replace("/team/", "/else/"),
+      output.replace("/team/", "/other/../team/"),
+      output.replace("/team/", "/other/%2e%2e/team/"),
+      output.replace("/outputs/", "/%2e/outputs/"),
+      output.replace("/outputs/", "/out\tputs/"),
+      output.replace("openteam.example.test", "user@openteam.example.test"),
+      output.replace("openteam.example.test", "@openteam.example.test"),
+      output.replace(outcomeId, "not-an-outcome"),
+      output.replace(outputId, "not-an-output"),
+    ]) {
+      expect(
+        downloadAssetRequests([{ fileName: "result.zip", url }], server, {
+          allowOutputDownloads: true,
+        })
+      ).toBeNull();
+    }
   });
 
   test("validates the whole batch and preserves the 24-file limit", () => {

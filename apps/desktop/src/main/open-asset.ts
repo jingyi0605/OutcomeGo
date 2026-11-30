@@ -231,7 +231,7 @@ export async function openAssetWith(
   sessionIsCurrent: () => Promise<boolean>,
   download: (directory: string, request: DownloadAssetRequest) => Promise<string>
 ) {
-  const request = downloadAssetRequests([value], serverUrl)?.[0];
+  const request = downloadAssetRequests([value], serverUrl, { allowOutputDownloads: false })?.[0];
   const extension = request && localAssetExtension(request.fileName);
   const action = parseAssetOpenAction(selection);
   if (!request || !extension || !action) throw new Error("Invalid file action");

@@ -1,3 +1,5 @@
+import { isTrustedOutputDownloadUrl } from "./download-assets";
+
 export interface DownloadAssetRequest {
   fileName: string;
   url: string;
@@ -19,7 +21,8 @@ const safeDownloadName = (value: string) => {
 /** Only the server selected through the main-frame connection IPC may receive credentials. */
 export const downloadAssetRequests = (
   value: unknown,
-  serverUrl: string | null
+  serverUrl: string | null,
+  options: { allowOutputDownloads?: boolean } = {}
 ): DownloadAssetRequest[] | null => {
   if (!serverUrl || !Array.isArray(value) || value.length === 0 || value.length > 24) return null;
   let server: URL;
@@ -32,21 +35,21 @@ export const downloadAssetRequests = (
   } catch {
     return null;
   }
-  const assetPath = `${server.pathname.replace(/\/+$/, "")}/api/v0/assets/`;
+  const basePath = server.pathname.replace(/\/+$/, "");
+  const assetPath = `${basePath}/api/v0/assets/`;
   const parsed = value.map((candidate): DownloadAssetRequest | null => {
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
     const request = candidate as Partial<DownloadAssetRequest>;
     if (typeof request.fileName !== "string" || typeof request.url !== "string") return null;
     try {
       const url = new URL(request.url);
-      if (
-        url.origin !== server.origin ||
-        url.username || url.password ||
-        !url.pathname.startsWith(assetPath) ||
-        !/^[a-f0-9]{64}$/.test(url.pathname.slice(assetPath.length))
-      ) {
-        return null;
-      }
+      const assetDownload =
+        url.origin === server.origin &&
+        !url.username && !url.password &&
+        url.pathname.startsWith(assetPath) &&
+        /^[a-f0-9]{64}$/.test(url.pathname.slice(assetPath.length));
+      if (!assetDownload &&
+        !(options.allowOutputDownloads === true && isTrustedOutputDownloadUrl(request.url, url, server))) return null;
     } catch {
       return null;
     }
