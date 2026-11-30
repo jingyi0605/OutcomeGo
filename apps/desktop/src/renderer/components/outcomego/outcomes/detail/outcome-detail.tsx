@@ -41,6 +41,7 @@ import type { OutcomeInboxItemView } from "@outcomego/contracts/outcome-inbox";
 import type { OutcomeExecutionBot } from "../outcome-execution-card";
 import { WorkThreadNavigation } from "../../../../lib/work-thread-navigation";
 import { MessageResponse } from "../../../ai-elements/message";
+import { OutcomeAnalysisResult } from "./outcome-analysis-result";
 
 export const evidenceCredibilityLabels = {
   deterministic_check: "Deterministic check",
@@ -476,6 +477,7 @@ export function OutcomeDetail({
   const plannerTurns = threadView?.turns ?? [];
   // Progress analysis runs on the planner's thread too, but it does not hold up the owner's own actions.
   const inspectionTurns = plannerTurns.filter((turn) => turn.planMode === "advice" && turn.purpose === "plan");
+  const visibleInspectionTurns = inChat ? inspectionTurns.slice(-1) : [...inspectionTurns].reverse();
   const plannerWaiting = plannerTurns.some(
     (turn) => !inspectionTurns.includes(turn) && (turn.status === "queued" || turn.status === "running")
   );
@@ -1284,19 +1286,15 @@ export function OutcomeDetail({
           </section>
         )}
       </div>
-      {!historicalReview && inspectionTurns.length > 0 && (
+      {!historicalReview && visibleInspectionTurns.length > 0 && (
         <section aria-label={translateCurrent("Analysis results")} className="space-y-2">
           <h3 className="text-sm font-medium">{translateCurrent("Analysis results")}</h3>
-          {[...inspectionTurns].reverse().map((turn) => (
-            <div key={turn.id} className="outcome-card space-y-1">
-              <p className="text-xs text-foreground-secondary">
-                {turn.workItemId && `${outcome.workItems.find((item) => item.id === turn.workItemId)?.title ?? turn.workItemId} · `}
-                {`${new Date(turn.createdAt).toLocaleString()} · ${translateCurrent(turn.status)}`}
-              </p>
-              {turn.planMode === "advice" && turn.result?.summary && <p className="whitespace-pre-wrap text-sm">{turn.result.summary}</p>}
-              {turn.reply && <p className="whitespace-pre-wrap text-sm">{turn.reply}</p>}
-              {turn.status === "failed" && <p className="text-xs">{turn.error?.message ?? translateCurrent("Analysis did not finish.")}</p>}
-            </div>
+          {visibleInspectionTurns.map((turn) => (
+            <OutcomeAnalysisResult
+              key={turn.id}
+              turn={turn}
+              taskTitle={turn.workItemId ? outcome.workItems.find((item) => item.id === turn.workItemId)?.title ?? turn.workItemId : undefined}
+            />
           ))}
         </section>
       )}

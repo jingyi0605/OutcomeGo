@@ -901,6 +901,57 @@ function threadServer() {
 }
 const button = (text: string) => [...host.querySelectorAll("button")].find((el) => el.textContent?.trim() === text);
 
+test("inline goal analysis shows only the latest summary and renders the full reply on demand", async () => {
+  const goal = { ...outcomeFixture, status: "accepted" as const };
+  const server = threadServer();
+  const advice = { schemaVersion: 1 as const, facts: [], gaps: [], recommendations: [] };
+  server.turns.push(
+    turn({ id: "older-analysis", purpose: "plan", planMode: "advice", status: "completed",
+      result: { ...advice, summary: "Earlier analysis" } }),
+    turn({ id: "latest-analysis", purpose: "plan", planMode: "advice", status: "completed",
+      result: { ...advice, summary: "目前状态为**草稿**，需要确认。" },
+      reply: "## Detailed findings\n\n- **Confirmed** the cause\n- Check the next step" }),
+  );
+  const goalClient = { ...client, ...server.client, get: async () => goal };
+  await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={goal} inChat client={goalClient} />);
+  const analysis = () => host.querySelector('section[aria-label="Analysis results"]')!;
+
+  await act(async () => { await import("../src/renderer/components/ai-elements/message-response"); });
+  expect(analysis().querySelector('[data-streamdown="strong"]')?.textContent).toBe("草稿");
+  expect(analysis().textContent).not.toContain("Earlier analysis");
+  expect(analysis().textContent).not.toContain("Detailed findings");
+  await expand("View details");
+  expect(analysis().querySelector("h2")?.textContent).toBe("Detailed findings");
+  expect(analysis().querySelector('ul li [data-streamdown="strong"]')?.textContent).toBe("Confirmed");
+
+  const disclosure = analysis().querySelector("details")!;
+  await act(async () => {
+    disclosure.open = false;
+    disclosure.dispatchEvent(new dom.window.Event("toggle"));
+  });
+  expect(analysis().textContent).not.toContain("Detailed findings");
+
+  await act(async () => root!.render(<I18nProvider><OutcomeDetail outcomeId={goal.id} initialOutcome={goal} client={goalClient} /></I18nProvider>));
+  expect(analysis().textContent).toContain("Earlier analysis");
+});
+
+test("legacy analysis without a structured summary uses a bounded preview without losing the reply", async () => {
+  const goal = { ...outcomeFixture, status: "accepted" as const };
+  const server = threadServer();
+  server.turns.push(turn({ purpose: "plan", planMode: "advice", status: "completed",
+    reply: `**Legacy analysis** ${"follow up ".repeat(25)}\n\n- Last finding` }));
+  await mount(<OutcomeDetail outcomeId={goal.id} initialOutcome={goal} inChat client={{ ...client, ...server.client, get: async () => goal }} />);
+  const analysis = host.querySelector('section[aria-label="Analysis results"]')!;
+  expect(analysis.textContent).toContain("Legacy analysis");
+  expect(analysis.textContent).toContain("…");
+  expect(analysis.textContent).not.toContain("**");
+  expect(analysis.textContent).not.toContain("Last finding");
+  await expand("View details");
+  await act(async () => { await import("../src/renderer/components/ai-elements/message-response"); });
+  expect(analysis.querySelector('[data-streamdown="strong"]')?.textContent).toBe("Legacy analysis");
+  expect(analysis.querySelector("li")?.textContent).toBe("Last finding");
+});
+
 test("the owner's words reach the goal's thread exactly as written; sending never approves the plan", async () => {
   let approvals = 0, revisions = 0, closed = 0;
   const server = threadServer();
