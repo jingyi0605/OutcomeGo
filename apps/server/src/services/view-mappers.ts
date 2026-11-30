@@ -51,6 +51,12 @@ export type BotWithConversation = Prisma.BotGetPayload<{
   };
 }>;
 
+/** Whether a bot has both its conversation and its direct chat, without which it has no view. */
+export const hasBotChat = (bot: {
+  conversation: unknown;
+  channelMemberships: ReadonlyArray<{ channel: { kind: string } }>;
+}) => Boolean(bot.conversation) && bot.channelMemberships.some(({ channel }) => channel.kind === "bot_dm");
+
 export const botConfiguredModel = (bot: {
   inferenceProvider?: string | null;
   inferenceModel?: string | null;

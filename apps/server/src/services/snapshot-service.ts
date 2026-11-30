@@ -23,7 +23,7 @@ import { clientBots, clientChannels } from "./snapshot/roster-queries";
 import { RuntimeHealth } from "./snapshot/runtime-health";
 import { channelViews, messageViews, roundViews, runViews, workspaceView } from "./snapshot/views";
 import { subagentActivityView } from "./subagent/view";
-import { toBotView } from "./view-mappers";
+import { hasBotChat, toBotView } from "./view-mappers";
 import { pendingOutcomeEvidenceEventSql } from "./outcome-event-retention";
 
 const DEFAULT_HISTORY_LIMIT = 100;
@@ -158,10 +158,7 @@ export class SnapshotService {
         notificationRouting: await notificationRouting(this.prisma, this.authMode),
         workspace: workspaceView(this.workspaceRoot),
         bots: bots
-          .filter((bot) => bot.conversation)
-          .filter((bot) =>
-            bot.channelMemberships.some((membership) => membership.channel.kind === "bot_dm")
-          )
+          .filter(hasBotChat)
           .map((bot) => toBotView(bot, globalInference)),
         channels: channelViews(
           channels,
@@ -249,10 +246,7 @@ export class SnapshotService {
       notificationRouting: await notificationRouting(this.prisma, this.authMode),
       workspace: workspaceView(this.workspaceRoot),
       bots: bots
-        .filter((bot) => bot.conversation)
-        .filter((bot) =>
-          bot.channelMemberships.some((membership) => membership.channel.kind === "bot_dm")
-        )
+        .filter(hasBotChat)
         .map((bot) => toBotView(bot, globalInference)),
       channels: channelViews(
         channels,
@@ -360,10 +354,7 @@ export class SnapshotService {
       notificationRouting: await notificationRouting(this.prisma, this.authMode),
       workspace: workspaceView(this.workspaceRoot),
       bots: bots
-        .filter((bot) => bot.conversation)
-        .filter((bot) =>
-          bot.channelMemberships.some((membership) => membership.channel.kind === "bot_dm")
-        )
+        .filter(hasBotChat)
         .map((bot) => toBotView(bot, globalInference)),
       channels: channelViews(
         channels,

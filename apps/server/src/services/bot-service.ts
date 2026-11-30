@@ -29,9 +29,11 @@ import {
   toJson,
 } from "./service-utils";
 import { verifyInferenceModelSelection } from "./inference-validation";
-import { type BotWithConversation, toBotView } from "./view-mappers";
+import { type BotWithConversation, hasBotChat, toBotView } from "./view-mappers";
 
 export class BotService {
+  private readonly reportedIncompleteBots = new Set<string>();
+
   constructor(
     private readonly prisma: PrismaClient,
     private readonly boss: PgBoss,
@@ -57,7 +59,15 @@ export class BotService {
         }),
         this.agentData.loadInferenceSettings?.({ allowUnconfigured: true }).catch(() => null) ?? null,
       ]);
-      return bots.map((bot) => toBotView(bot, globalInference));
+      return bots.flatMap((bot) => {
+        if (hasBotChat(bot)) return [toBotView(bot, globalInference)];
+        // Clients poll this list, so a damaged row is reported once rather than on every request.
+        if (!this.reportedIncompleteBots.has(bot.id)) {
+          this.reportedIncompleteBots.add(bot.id);
+          console.warn(`bot list: skipped bot ${bot.id}, which has no conversation or direct chat`);
+        }
+        return [];
+      });
     });
 
   create = (input: CreateBotInput, recipe?: BotRecipe) =>
