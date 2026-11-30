@@ -40,6 +40,7 @@ import type { InboxClient } from "../inbox/inbox-api";
 import type { OutcomeInboxItemView } from "@outcomego/contracts/outcome-inbox";
 import type { OutcomeExecutionBot } from "../outcome-execution-card";
 import { WorkThreadNavigation } from "../../../../lib/work-thread-navigation";
+import { MessageResponse } from "../../../ai-elements/message";
 
 export const evidenceCredibilityLabels = {
   deterministic_check: "Deterministic check",
@@ -569,12 +570,12 @@ export function OutcomeDetail({
             )}
           </p>
           {outcome.kind === "tracked" ? (
-            <p className="mt-1 text-[12px] opacity-70" data-outcome-tracked={outcome.autoClosedAt ? "closed" : "open"}>
+            <div className="mt-1 text-[12px] opacity-70" data-outcome-tracked={outcome.autoClosedAt ? "closed" : "open"}>
               {translateCurrent(
                 outcome.autoClosedAt ? "Closed automatically by its Bot" : "Tracked by its Bot"
               )}
-              {outcome.closeSummary ? ` · ${outcome.closeSummary}` : ""}
-            </p>
+              {outcome.closeSummary && <> · <MessageResponse textOnly>{outcome.closeSummary}</MessageResponse></>}
+            </div>
           ) : null}
           {!inChat && outcome.kind === "todo" && goalDue}
           {!inChat && dueNotice && (
@@ -923,7 +924,7 @@ export function OutcomeDetail({
                         <p className="font-medium">
                           {translateCurrent("Current phase")}: {activeProgress.phase}
                         </p>
-                        {activeProgress.summary && <p>{activeProgress.summary}</p>}
+                        {activeProgress.summary && <MessageResponse textOnly>{activeProgress.summary}</MessageResponse>}
                       </div>
                     )}
                     <p role="status">{translateCurrent(outcomeNextSteps[stage])}</p>
@@ -957,9 +958,9 @@ export function OutcomeDetail({
             </summary>
             <div className="mt-2 space-y-2">
               {outcome.plan.notes && (
-                <p className="rounded-md bg-subtle px-2.5 py-2 text-xs whitespace-pre-wrap">
-                  {outcome.plan.notes}
-                </p>
+                <div className="rounded-md bg-subtle px-2.5 py-2 text-xs">
+                  <MessageResponse textOnly>{outcome.plan.notes}</MessageResponse>
+                </div>
               )}
               {outcome.plan.tasks.map((task) => {
                 const assignedBot = bots.find((b) => b.id === task.botId);
@@ -1185,7 +1186,7 @@ export function OutcomeDetail({
                         {output.content && (
                           <details>
                             <summary>{translateCurrent("Read result")}</summary>
-                            <p className="whitespace-pre-wrap">{output.content}</p>
+                            <MessageResponse>{output.content}</MessageResponse>
                           </details>
                         )}
                         <details className="outcome-technical">
@@ -1220,7 +1221,7 @@ export function OutcomeDetail({
                         <span className="rounded-md bg-subtle px-2 py-0.5 text-[11px] text-foreground-secondary">
                           {translateCurrent(evidenceCredibilityLabels[e.credibility])}
                         </span>
-                        <p className="mt-2 whitespace-pre-wrap">{e.contentSummary}</p>
+                        <div className="mt-2"><MessageResponse textOnly>{e.contentSummary}</MessageResponse></div>
                         <p className="text-xs">
                           {revisionMaterialLabel(e.contractRevision, outcome.currentRevision)}
                         </p>

@@ -33,6 +33,7 @@ import { useOutcomeAttention } from "../../../../hooks/use-outcome-attention";
 import type { OutcomeClient } from "../../../../client/outcome-api";
 import { translateCurrent } from "../../../../lib/i18n-catalog";
 import { MessageResponse } from "../../../ai-elements/message";
+import { summarizeOutputContent } from "../outcome-text-preview";
 import { OutcomeAsset } from "../outcome-asset";
 import { outcomeAssetId } from "../outcome-asset-resource";
 import { OutcomeSourceInfo } from "../outcome-source-info";
@@ -66,45 +67,6 @@ const PREREVIEW_LABELS: Record<PrereviewSuggestion, string> = {
 
 const isAdvisoryCredibility = (credibility: EvidenceCredibility): boolean =>
   (ADVISORY_EVIDENCE_CREDIBILITY as readonly string[]).includes(credibility);
-
-/** Extracts a concise plain-text preview from Markdown output without truncating with CSS. */
-export function summarizeOutputContent(
-  content: string | null | undefined,
-  maxLength = 180
-): { preview: string; truncated: boolean } {
-  if (!content) return { preview: "", truncated: false };
-  const cleaned = content
-    .replace(/```[\s\S]*?```/g, " ")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        line.length > 0 &&
-        !/^[-_=]{3,}$/.test(line) &&
-        !/^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?$/.test(line)
-    )
-    .map((line) =>
-      line
-        .replace(/^\s{0,3}(?:#{1,6}\s*|>\s*|[-*+]\s+|\d+\.\s+)/, "")
-        .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-        .replace(/^\|+|\|+$/g, "")
-        .replace(/\s*\|\s*/g, " · ")
-        // Underscores inside a word belong to file names and identifiers, not to emphasis.
-        .replace(/[`*~]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
-        .trim()
-    )
-    .filter((line) => line.length > 0)
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!cleaned) return { preview: "", truncated: false };
-  if (cleaned.length <= maxLength) return { preview: cleaned, truncated: false };
-  const slice = cleaned.slice(0, maxLength);
-  const boundary = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf("。"), slice.lastIndexOf("，"));
-  const cut = boundary > maxLength * 0.55 ? slice.slice(0, boundary) : slice;
-  return { preview: `${cut.trim()}…`, truncated: true };
-}
 
 /** Parses server-stored `suggestion: reason` AI prereview summaries. */
 export function parsePrereviewSummary(contentSummary: string): {
@@ -264,14 +226,14 @@ function SavedResults({
       {items.map(({ criterion, check }) => (
         <li key={criterion.id}>
           <strong className="outcome-criterion-title">{criterion.statement}</strong>
-          <p className="outcome-prereview-note">
+          <div className="outcome-prereview-note">
             {check?.suggestion ? (
               <span className="outcome-prereview-badge" data-suggestion={check.suggestion}>
                 {translateCurrent(PREREVIEW_LABELS[check.suggestion])}
               </span>
             ) : null}
-            {check ? check.reason : translateCurrent("No preliminary check was saved for this criterion.")}
-          </p>
+            {check ? <MessageResponse textOnly>{check.reason}</MessageResponse> : translateCurrent("No preliminary check was saved for this criterion.")}
+          </div>
         </li>
       ))}
     </ul>
@@ -308,17 +270,19 @@ function SavedResults({
           <p className="font-medium">{translateCurrent("Execution reports · advisory")}</p>
           <ul className="outcome-brief-list">
             {reports.map((report) => {
-              const excerpt = summarizeOutputContent(report.content);
+              const content = report.content!;
+              const showDetails = content.length > 180;
+              const preview = showDetails ? summarizeOutputContent(content).preview : null;
               return (
                 <li key={report.id}>
                   <strong className="outcome-criterion-title">{report.title}</strong>
-                  <p>{excerpt.preview}</p>
-                  {excerpt.truncated && (
+                  {preview && <p>{preview}</p>}
+                  {showDetails ? (
                     <details className="outcome-technical">
                       <summary>{translateCurrent("Read result")}</summary>
-                      <MessageResponse textOnly>{report.content!}</MessageResponse>
+                      <MessageResponse textOnly>{content}</MessageResponse>
                     </details>
-                  )}
+                  ) : <MessageResponse textOnly>{content}</MessageResponse>}
                 </li>
               );
             })}
@@ -473,12 +437,12 @@ export function ReviewPanel({
       {items.map(({ criterion, result }) => (
         <li key={criterion.id}>
           <strong className="outcome-criterion-title">{criterion.statement}</strong>
-          <p className="outcome-prereview-note">
+          <div className="outcome-prereview-note">
             <span className="outcome-prereview-badge" data-suggestion={result.suggestion}>
               {translateCurrent(PREREVIEW_LABELS[result.suggestion])}
             </span>
-            {includeReason ? result.reason : null}
-          </p>
+            {includeReason && <MessageResponse textOnly>{result.reason}</MessageResponse>}
+          </div>
         </li>
       ))}
     </ul>
@@ -589,7 +553,9 @@ export function ReviewPanel({
               </p>
             ) : (
               <>
-                {!currentReview?.report && <p className="outcome-result-conclusion whitespace-pre-wrap">{outcome.prereview.summary}</p>}
+                {!currentReview?.report && (
+                  <div className="outcome-result-conclusion"><MessageResponse textOnly>{outcome.prereview.summary}</MessageResponse></div>
+                )}
                 {!currentReview?.report && outcome.prereview.attention.length > 0 && (
                   <div className="outcome-result-attention">
                     <strong className="outcome-result-attention-title">
@@ -597,7 +563,7 @@ export function ReviewPanel({
                     </strong>
                     <ul className="outcome-brief-list">
                       {outcome.prereview.attention.map((item, idx) => (
-                        <li key={`${item.criterionId ?? "item"}-${idx}`}>{item.question}</li>
+                        <li key={`${item.criterionId ?? "item"}-${idx}`}><MessageResponse textOnly>{item.question}</MessageResponse></li>
                       ))}
                     </ul>
                   </div>
@@ -714,7 +680,7 @@ export function ReviewPanel({
                   <p className="font-medium text-foreground-secondary">
                     {translateCurrent("Planner reply")}
                   </p>
-                  <p className="whitespace-pre-wrap">{latestPlannerTurn.reply}</p>
+                  <MessageResponse>{latestPlannerTurn.reply}</MessageResponse>
                 </div>
               )}
               {!plannerWaiting && latestPlannerTurn?.status === "failed" && (
@@ -845,7 +811,7 @@ export function ReviewPanel({
                                   : "AI prereview · advisory"
                               )}
                             </span>
-                            {prereview.reason && <p>{prereview.reason}</p>}
+                            {prereview.reason && <MessageResponse textOnly>{prereview.reason}</MessageResponse>}
                           </div>
                         )}
                         <div className="outcome-review-controls">

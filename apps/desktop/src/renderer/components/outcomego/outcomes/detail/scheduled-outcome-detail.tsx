@@ -12,6 +12,7 @@ import { OutcomeButton, OutcomeRefresh } from "../outcome-ui";
 import { UnifiedPlanPanel } from "../planning/unified-plan-panel";
 import { MessageFileAttachments } from "../../file-attachment";
 import { OutcomeEvolutionPanel, OutcomeRelationsPanel } from "./outcome-kind-panels";
+import { MessageResponse } from "../../../ai-elements/message";
 
 export type ScheduledOutcome = Extract<OutcomeDetail, { kind: "scheduled_once" }>;
 
@@ -80,6 +81,7 @@ export function ScheduledOutcomeDetail({ outcome, client, bots, thread, onChange
   }
 
   const { startedAt, deliveredAt, resultSummary } = outcome.kindMeta;
+  const runResult = resultSummary ?? outcome.closeSummary;
   const future = Date.parse(scheduledAt) > Date.now();
   const canEdit = (status === "scheduled" || status === "preparing" || status === "paused") && !startedAt;
   const advice = thread.view?.turns.filter((turn) => turn.planMode === "advice" && turn.outcomeRevision === revision).at(-1);
@@ -129,7 +131,7 @@ export function ScheduledOutcomeDetail({ outcome, client, bots, thread, onChange
         </div>
         <OutcomeRefresh busy={busy} onRefresh={() => { thread.reload(); void load(); }} />
       </header>
-      <p className="whitespace-pre-wrap break-words text-sm">{outcome.description}</p>
+      <div className="break-words text-sm"><MessageResponse textOnly>{outcome.description}</MessageResponse></div>
       {outcome.attachments.length > 0 && <MessageFileAttachments attachments={outcome.attachments} />}
       <OutcomeRelationsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />
       {(actionError || readError) && <p role="alert" className="text-sm text-destructive">{actionError ?? t("Could not load scheduled goals.")}</p>}
@@ -175,7 +177,7 @@ export function ScheduledOutcomeDetail({ outcome, client, bots, thread, onChange
       {(startedAt || outcome.closeSummary) && <section aria-label={t("Run result")} className="outcome-card space-y-2 text-sm">
         <h3 className="font-medium">{t("Run result")}</h3>
         {startedAt && <p><time dateTime={startedAt}>{new Date(startedAt).toLocaleString()}</time> · {t(deliveredAt ? "Reminder sent" : "Reminder not yet sent")}</p>}
-        {(resultSummary ?? outcome.closeSummary) && <p className="whitespace-pre-wrap break-words">{resultSummary ?? outcome.closeSummary}</p>}
+        {runResult && <MessageResponse textOnly>{runResult}</MessageResponse>}
       </section>}
     </article>
   );

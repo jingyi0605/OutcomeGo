@@ -7,6 +7,7 @@ import { useI18n } from "../../../../lib/i18n";
 import { refreshOutcomeViews } from "../../../../lib/outcome-events";
 import { OutcomeButton } from "../outcome-ui";
 import { outcomeErrorMessage } from "../planning/outcome-client";
+import { MessageResponse } from "../../../ai-elements/message";
 import { attentionVerbs, type AttentionRow } from "./dashboard-state";
 
 export type GoalFocusClient = Partial<Pick<OutcomeClient, "get" | "brief" | "approve">>;
@@ -123,13 +124,13 @@ export function GoalFocusDetail({
   } else if (report) {
     body = (
       <div className="outcome-dash-detail">
-        <p className="outcome-result-conclusion whitespace-pre-wrap">{report.summary}</p>
+        <div className="outcome-result-conclusion"><MessageResponse textOnly>{report.summary}</MessageResponse></div>
         {!!report.attention?.length && (
           <div className="outcome-result-attention">
             <strong className="outcome-result-attention-title">{t("Needs your attention")}</strong>
             <ul className="outcome-brief-list">
               {report.attention.map((question, index) => (
-                <li key={index}>{question}</li>
+                <li key={index}><MessageResponse textOnly>{question}</MessageResponse></li>
               ))}
             </ul>
           </div>

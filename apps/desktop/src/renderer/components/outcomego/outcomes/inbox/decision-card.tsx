@@ -445,20 +445,21 @@ export function DecisionCardView({
                 <p>
                   {t("Status")}: {t(decision.status)} · {t("Revision")} {decision.contractRevision}
                 </p>
-                <p>
-                  <strong>{t("Completed")}</strong>: {t(decision.completedSummary)}
-                </p>
-                <p>
-                  <strong>{t("Current problem")}</strong>:{" "}
-                  {t(decision.problemSummary) || t("No unresolved problem.")}
-                </p>
-                {longNextStep && <p className="whitespace-pre-wrap">{t(fullNextStep)}</p>}
+                <div>
+                  <strong>{t("Completed")}</strong>: {" "}
+                  <MessageResponse textOnly>{t(decision.completedSummary)}</MessageResponse>
+                </div>
+                <div>
+                  <strong>{t("Current problem")}</strong>: {" "}
+                  <MessageResponse textOnly>{t(decision.problemSummary) || t("No unresolved problem.")}</MessageResponse>
+                </div>
+                {longNextStep && <MessageResponse textOnly>{t(fullNextStep)}</MessageResponse>}
                 {decision.expiresAt && (
                   <p>
                     {t("Expires")}: {new Date(decision.expiresAt).toLocaleString()}
                   </p>
                 )}
-                {decision.recommendation && <p>{decision.recommendation.reason}</p>}
+                {decision.recommendation && <MessageResponse textOnly>{decision.recommendation.reason}</MessageResponse>}
                 {decision.options.map((option) => (
                   <p key={option.id}>
                     {t(option.label)}: {t(option.reason ?? option.consequence)} · {option.source}

@@ -1274,7 +1274,7 @@ button.outcome-chat-card-main:hover {
 .outcome-brief-list strong {
   font-weight: 500;
 }
-.outcome-brief-list p {
+.outcome-brief-list :is(p, .outcome-brief-copy) {
   margin-top: 3px;
   color: var(--brief-muted);
 }

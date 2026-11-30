@@ -2,6 +2,7 @@ import type { OutcomePlanAdvice } from "@outcomego/contracts/outcome-plan";
 import type { OutcomeThreadTurnView } from "@outcomego/contracts/outcome-thread";
 import { useI18n } from "../../../../lib/i18n";
 import { OutcomeButton } from "../outcome-ui";
+import { MessageResponse } from "../../../ai-elements/message";
 
 function latestAdvice(turns: readonly OutcomeThreadTurnView[], fallback?: OutcomePlanAdvice | null) {
   return [...turns].reverse().find((turn) => turn.planMode === "advice" && turn.result)?.result as OutcomePlanAdvice | undefined ?? fallback ?? null;
@@ -67,13 +68,13 @@ export function UnifiedPlanPanel({
       {pending && <p role="status" aria-live="polite">{t(scheduled ? "Advice queued…" : "Plan queued…")}</p>}
       {result && (
         <div className="space-y-3 text-sm">
-          <p className="outcome-result-conclusion whitespace-pre-wrap break-words">{result.summary}</p>
+          <div className="outcome-result-conclusion break-words"><MessageResponse textOnly>{result.summary}</MessageResponse></div>
           {confirmRecommendations.length > 0 && (
             <div className="outcome-result-attention">
               <strong className="outcome-result-attention-title">{t("Needs your confirmation")}</strong>
               <ul className="outcome-brief-list">
                 {confirmRecommendations.map((item, index) => (
-                  <li key={`confirm:${item.action}:${index}`}>{item.action}</li>
+                  <li key={`confirm:${item.action}:${index}`}><MessageResponse textOnly>{item.action}</MessageResponse></li>
                 ))}
               </ul>
             </div>
@@ -83,7 +84,7 @@ export function UnifiedPlanPanel({
               <h4 className="text-xs font-medium text-foreground-secondary">{t("Suggested next steps")}</h4>
               <ul className="mt-1 list-disc space-y-1 pl-4">
                 {l1NextSteps.map((item, index) => (
-                  <li key={`next:${item.action}:${index}`}>{item.action}</li>
+                  <li key={`next:${item.action}:${index}`}><MessageResponse textOnly>{item.action}</MessageResponse></li>
                 ))}
               </ul>
             </div>
@@ -101,12 +102,12 @@ export function UnifiedPlanPanel({
                     <ul className="mt-1 list-disc space-y-1.5 pl-4">
                       {detailRecommendations.map((item, index) => (
                         <li key={`detail:${item.action}:${index}`}>
-                          <span>{item.action}</span>
+                          <MessageResponse textOnly>{item.action}</MessageResponse>
                           {item.needsOwnerConfirm && (
                             <span className="ml-1.5 text-xs text-foreground-secondary">· {t("Needs your confirmation")}</span>
                           )}
                           {item.reason && (
-                            <p className="mt-0.5 text-xs text-foreground-secondary whitespace-pre-wrap break-words">{item.reason}</p>
+                            <div className="mt-0.5 break-words text-xs text-foreground-secondary"><MessageResponse textOnly>{item.reason}</MessageResponse></div>
                           )}
                         </li>
                       ))}
@@ -120,7 +121,7 @@ export function UnifiedPlanPanel({
                     <ul className="mt-1 list-disc space-y-1.5 pl-4">
                       {result.facts.map((fact, index) => (
                         <li key={`fact:${fact.statement}:${index}`}>
-                          <span className="whitespace-pre-wrap break-words">{fact.statement}</span>
+                          <MessageResponse textOnly>{fact.statement}</MessageResponse>
                           <p className="mt-0.5 text-xs text-foreground-secondary break-all">
                             {fact.source}{fact.verifiedAt ? ` · ${fact.verifiedAt}` : ""}
                           </p>
@@ -143,5 +144,5 @@ export function UnifiedPlanPanel({
 }
 
 function PlanList({ title, items }: { title: string; items: readonly string[] }) {
-  return <div><h4 className="text-xs font-medium text-foreground-secondary">{title}</h4><ul className="mt-1 list-disc space-y-1 pl-4">{items.map((item, index) => <li key={`${item}:${index}`}>{item}</li>)}</ul></div>;
+  return <div><h4 className="text-xs font-medium text-foreground-secondary">{title}</h4><ul className="mt-1 list-disc space-y-1 pl-4">{items.map((item, index) => <li key={`${item}:${index}`}><MessageResponse textOnly>{item}</MessageResponse></li>)}</ul></div>;
 }

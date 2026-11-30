@@ -138,7 +138,7 @@ export function OutcomeResultReportContent({ report }: { report: OutcomeResultSu
             <section aria-label={translateCurrent("Needs your attention")} className="outcome-result-attention">
               <strong className="outcome-result-attention-title">{translateCurrent("Needs your attention")}</strong>
               <ul className="outcome-brief-list">
-                {report.attention.map((question, index) => <li key={index}>{question}</li>)}
+                {report.attention.map((question, index) => <li key={index}><MessageResponse textOnly>{question}</MessageResponse></li>)}
               </ul>
             </section>
           )}

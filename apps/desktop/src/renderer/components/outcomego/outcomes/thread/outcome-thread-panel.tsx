@@ -6,6 +6,8 @@ import type { OutcomeClient } from "../../../../client/outcome-api";
 import { OutcomeRequestIds, outcomeErrorMessage } from "../planning/outcome-client";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../../ui/dialog";
 import { OutcomeButton } from "../outcome-ui";
+import { MessageResponse } from "../../../ai-elements/message";
+import { summarizeOutputContent } from "../outcome-text-preview";
 
 /**
  * The goal's own thread with its bot: what the owner said, and what the bot answered. Everything the owner
@@ -35,6 +37,8 @@ export function OutcomeThreadPanel({
   const ids = useRef(new OutcomeRequestIds());
   if (!client.thread || !client.sendThreadMessage) return null;
   const canWrite = composer && !closed;
+  const latestTurn = view?.turns.at(-1);
+  const latestPreview = summarizeOutputContent(latestTurn?.reply ?? latestTurn?.trigger).preview;
   // Without a composer an empty thread has nothing to show.
   if (!canWrite && view && view.turns.length === 0 && !view.reviewTurns?.length && !error) return null;
   const send = client.sendThreadMessage;
@@ -73,7 +77,7 @@ export function OutcomeThreadPanel({
             <span className="min-w-0 flex-1 text-left">
               <span className="block">{t("Conversation with the planner")}</span>
               <span className="block truncate text-xs text-muted-foreground">
-                {view?.turns.at(-1)?.reply ?? view?.turns.at(-1)?.trigger ?? t("View conversation history")}
+                {latestPreview || t("View conversation history")}
               </span>
             </span>
             <ChevronRight size={13} aria-hidden="true" />
@@ -109,7 +113,7 @@ export function OutcomeThreadPanel({
             {turn.trigger}
           </p>
           {turn.status === "completed" && turn.reply && (
-            <p className="max-w-[85%] whitespace-pre-wrap text-[13px]">{turn.reply}</p>
+            <div className="max-w-[85%] text-[13px]"><MessageResponse>{turn.reply}</MessageResponse></div>
           )}
           {turn.status === "completed" && !turn.reply && (
             <p className="text-xs opacity-70">{t("The bot finished without a message.")}</p>
@@ -144,7 +148,7 @@ export function OutcomeThreadPanel({
                   </span>
                 )}
               </div>
-              {turn.reply && <p className="whitespace-pre-wrap">{turn.reply}</p>}
+              {turn.reply && <MessageResponse>{turn.reply}</MessageResponse>}
               {turn.status === "failed" && (
                 <p role="alert" className="text-xs text-destructive">
                   {turn.purpose === "review"

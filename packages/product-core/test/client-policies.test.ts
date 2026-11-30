@@ -84,6 +84,8 @@ describe("shared client presentation and editing policy", () => {;
   test("shares the base Markdown fast path and advanced feature detection", () => {
     expect(messageContainsMarkdownSyntax("plain_identifier_123")).toBe(false);
     expect(messageContainsMarkdownSyntax("Use **shared** policy")).toBe(true);
+    expect(messageContainsMarkdownSyntax("目前状态为**草稿（draft）**，还未执行。")).toBe(true);
+    expect(messageContainsMarkdownSyntax("Use a*b in the expression")).toBe(false);
     expect(
       messageContainsMarkdownSyntax(
         "Here are the rows.\n\n| Item | Count |\n|---|---:|\n| Lantern | 12 |"

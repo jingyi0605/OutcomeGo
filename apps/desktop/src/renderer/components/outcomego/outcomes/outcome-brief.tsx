@@ -23,6 +23,7 @@ import { useI18n } from "../../../lib/i18n";
 import { OutcomeButton } from "./outcome-ui";
 import { OutcomeSourceInfo } from "./outcome-source-info";
 import { outcomeProgressSteps } from "./outcome-progress";
+import { MessageResponse } from "../../ai-elements/message";
 
 type Readiness = "met" | "unmet" | "unknown";
 type Condition = { title: string; status: Readiness; explanation: string; quote?: string };
@@ -56,10 +57,10 @@ function BriefList({ items, kind }: { items: OutcomeBriefItem[]; kind: "risk" | 
               label={kind === "risk" ? "Not assessed" : "Not scheduled"}
             />
           </div>
-          <p>
-            {item.explanation}
+          <div className="outcome-brief-copy">
+            <MessageResponse textOnly>{item.explanation}</MessageResponse>
             <OutcomeSourceInfo text={item.quote} name={item.title} />
-          </p>
+          </div>
         </li>
       ))}
     </ul>
@@ -270,16 +271,16 @@ export function OutcomeBriefView({
             t(loading ? "Preparing a short overview…" : "Short overview unavailable")
           }
         >
-          <p>
-            {brief?.background.explanation ??
+          <div>
+            <MessageResponse textOnly>{brief?.background.explanation ??
               t(
                 "The original description is available below; its prerequisites have not been verified."
-              )}
+              )}</MessageResponse>
             <OutcomeSourceInfo
               text={outcome.description}
               name={t("Background and original request")}
             />
-          </p>
+          </div>
         </BriefSection>
         <BriefSection
           icon={ShieldCheck}
@@ -317,10 +318,10 @@ export function OutcomeBriefView({
                   <strong>{item.title}</strong>
                   <Status value={item.status} />
                 </div>
-                <p>
-                  {item.explanation}
+                <div className="outcome-brief-copy">
+                  <MessageResponse textOnly>{item.explanation}</MessageResponse>
                   <OutcomeSourceInfo text={item.quote ?? item.explanation} name={item.title} />
-                </p>
+                </div>
               </li>
             ))}
           </ul>
@@ -377,8 +378,8 @@ export function OutcomeBriefView({
                           <strong>{step.title}</strong>
                           <CompletionStatus status={step.status} />
                         </div>
-                        <p>
-                          {step.summary ?? t("Status comes from the saved task record.")}
+                        <div className="outcome-brief-copy">
+                          <MessageResponse textOnly>{step.summary ?? t("Status comes from the saved task record.")}</MessageResponse>
                           <OutcomeSourceInfo
                             name={step.title}
                             text={[
@@ -391,7 +392,7 @@ export function OutcomeBriefView({
                               .filter(Boolean)
                               .join("\n")}
                           />
-                        </p>
+                        </div>
                       </li>
                     ))}
                   </ol>

@@ -13,6 +13,7 @@ import { OutcomeButton } from "../outcome-ui";
 import { outcomeStatusLabels } from "../outcome-list";
 import type { OutcomeExecutionBot } from "../outcome-execution-card";
 import { toLocalInput } from "../timeline/schedule-edit";
+import { MessageResponse } from "../../../ai-elements/message";
 
 type ConversionTarget = Exclude<OutcomeKind, "tracked">;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -361,7 +362,7 @@ export function TodoDetailPanel({
   return (
     <section aria-label={t("To-do actions")} className="outcome-card space-y-3">
       <h3 className="font-medium">{t("To-do")}</h3>
-      {outcome.description && <p className="whitespace-pre-wrap break-words text-sm">{outcome.description}</p>}
+      {outcome.description && <div className="break-words text-sm"><MessageResponse textOnly>{outcome.description}</MessageResponse></div>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground-secondary">
         {outcome.dueAt && <span>{t("Due")}: {new Date(outcome.dueAt).toLocaleString()}</span>}
         {outcome.scheduledAt && <span>{t("Scheduled")}: {new Date(outcome.scheduledAt).toLocaleString()}</span>}

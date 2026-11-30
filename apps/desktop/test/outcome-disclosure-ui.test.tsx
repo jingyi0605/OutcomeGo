@@ -659,7 +659,7 @@ test("recorded risks are optional, concise first and source text one level deepe
     "Not assessed"
   );
   const info = host.querySelector('button[aria-label="Source for Data loss"]')!;
-  expect(info.parentElement?.tagName).toBe("P");
+  expect(info.parentElement?.textContent).toContain("Removing an active");
   await click("Source for Data loss");
   expect(document.body.textContent).toContain("RAW_RISK_SOURCE");
 });
@@ -967,10 +967,11 @@ test("compact planner preview opens full history and sends the owner's exact wor
   const server = threadServer();
   server.turns.push(
     turn({ id: "first", trigger: "旧请求", status: "completed", reply: "旧回复" }),
-    turn({ id: "second", trigger: "新请求", status: "completed", reply: "最新回复" })
+    turn({ id: "second", trigger: "新请求", status: "completed", reply: "这是**最新回复**，请确认。" })
   );
   await mount(<OutcomeThreadPanel outcomeId={semanticGoal.id} client={{ ...client, ...server.client }} compact />);
   expect(host.textContent).toContain("最新回复");
+  expect(host.textContent).not.toContain("**最新回复**");
   expect(host.textContent).not.toContain("旧回复");
   const box = host.querySelector('textarea[aria-label="Message to the bot"]') as HTMLTextAreaElement;
   await act(async () => {
@@ -983,7 +984,9 @@ test("compact planner preview opens full history and sends the owner's exact wor
   await act(async () => {
     host.querySelector("button[aria-haspopup=dialog]")!.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
   });
+  await act(async () => { await import("../src/renderer/components/ai-elements/message-response"); });
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("旧回复");
+  expect(document.body.querySelector('[role="dialog"] [data-streamdown="strong"]')?.textContent).toBe("最新回复");
 });
 
 test("a failed turn says so, and a finished goal keeps its record but takes no more messages", async () => {
@@ -2035,7 +2038,7 @@ test("accepted outcome review footer reflects accepted state rather than pending
 
 test("summarizeOutputContent strips Markdown tables and code blocks into a readable summary", async () => {
   const { summarizeOutputContent } = await import(
-    "../src/renderer/components/outcomego/outcomes/detail/review-panel"
+    "../src/renderer/components/outcomego/outcomes/outcome-text-preview"
   );
   const { preview, truncated } = summarizeOutputContent(
     "## Disk usage\n| Share | Reclaimable |\n| --- | --- |\n| cache | 120 GB |\n```sh\ndf -h\n```"

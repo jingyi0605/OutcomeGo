@@ -22,6 +22,7 @@ import { OutcomeRequestIds } from "../planning/outcome-client";
 import { responseStatus } from "../inbox/decision-state";
 import { useI18n } from "../../../../lib/i18n";
 import { OutcomeAsset } from "../outcome-asset";
+import { MessageResponse } from "../../../ai-elements/message";
 
 export function HumanAction({
   workItemId,
@@ -223,7 +224,7 @@ export function HumanAction({
               </div>
               <details className="outcome-now-context">
                 <summary>{t("Why this is needed")}</summary>
-                <p className="mt-2 whitespace-pre-wrap">{card.purpose}</p>
+                <div className="mt-2"><MessageResponse textOnly>{card.purpose}</MessageResponse></div>
               </details>
             </section>
             <div className="outcome-brief-facts">
@@ -392,7 +393,7 @@ export function HumanAction({
                   <p>
                     {t("Pause reason")}: {card.draft.reason}
                   </p>
-                  <p className="whitespace-pre-wrap">{card.draft.draftSummary}</p>
+                  <MessageResponse textOnly>{card.draft.draftSummary}</MessageResponse>
                 </ActionSection>
               )}
               <ActionSection

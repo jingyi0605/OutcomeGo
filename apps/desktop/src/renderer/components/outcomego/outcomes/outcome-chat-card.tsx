@@ -23,6 +23,7 @@ import type { OutcomeExecutionBot } from "./outcome-execution-card";
 import { OutcomeRouteView, type OutcomeDetailRoute } from "./inbox/outcome-route-view";
 import { prefetchOutcomeCardData } from "./inbox/outcome-card-cache";
 import { subscribeOutcomeRefresh } from "../../../lib/outcome-events";
+import { MessageResponse } from "../../ai-elements/message";
 
 const OutcomeDetailModal = lazy(() => import("./inbox/outcome-detail-modal"));
 
@@ -269,7 +270,7 @@ export function OutcomeChatCardView({
               <h4>{t(title)}</h4>
               <ul>
                 {texts.map((text, index) => (
-                  <li key={index}>{text}</li>
+                  <li key={index}><MessageResponse textOnly>{text}</MessageResponse></li>
                 ))}
               </ul>
             </div>
