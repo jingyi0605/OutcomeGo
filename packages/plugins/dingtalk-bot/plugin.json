@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "key": "dingtalk-bot",
+  "version": "0.1.0",
+  "name": "DingTalk App Bot",
+  "description": "Chat with your Bot in DingTalk, receive notifications in a direct chat, and trigger routines from new messages.",
+  "publisher": "OutcomeGo",
+  "category": "Inbox & Collaboration",
+  "featured": false,
+  "components": [
+    "mcp",
+    "skills"
+  ],
+  "homepageUrl": "https://open.dingtalk.com",
+  "icon": "assets/icon.png",
+  "installationSteps": [
+    "Create and publish an internal app with a robot, enable Stream mode, and grant the required messaging permissions.",
+    "Select the OutcomeGo Bot to bind and enable conversations. Fill in the app credentials, then connect.",
+    "Ask the bound Bot in OutcomeGo for the pairing code. Send the exact code in a DingTalk direct chat with the app bot.",
+    "Use a single connection per app. To pair with a different user, remove the account and reconnect.",
+    "Send a message in a new chat before looking for it in the chat list. Reconnect existing accounts after upgrading to a version that supports new-message triggers."
+  ],
+  "setup": {
+    "kind": "none",
+    "connectionKey": "app",
+    "title": "Connect a DingTalk app bot",
+    "description": "Bind and enable an OutcomeGo Bot before connecting. Use one connection per app.",
+    "steps": [
+      "Create and publish an internal app with a robot, enable Stream mode, and grant the required messaging permissions.",
+      "Select the OutcomeGo Bot to bind and enable conversations. Fill in the app credentials, then connect.",
+      "Ask the bound Bot in OutcomeGo for the pairing code. Send the exact code in a DingTalk direct chat with the app bot.",
+      "Use a single connection per app. To pair with a different user, remove the account and reconnect.",
+      "Send a message in a new chat before looking for it in the chat list. Reconnect existing accounts after upgrading to a version that supports new-message triggers."
+    ],
+    "fields": [
+      {
+        "key": "DINGTALK_CLIENT_ID",
+        "label": "Client ID",
+        "type": "string",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "DINGTALK_CLIENT_SECRET",
+        "label": "Client Secret",
+        "type": "string",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "DINGTALK_ROBOT_CODE",
+        "label": "Robot code",
+        "type": "string",
+        "required": true,
+        "secret": true
+      }
+    ],
+    "requiredScopes": []
+  },
+  "connections": [
+    {
+      "key": "app",
+      "name": "DingTalk App Bot",
+      "transport": "stdio",
+      "auth": "none",
+      "endpoint": "",
+      "tools": [],
+      "configuration": {
+        "command": "bun",
+        "args": [
+          "${PLUGIN_ROOT}/connector/server.mjs"
+        ],
+        "env": {
+          "DINGTALK_CLIENT_ID": "${DINGTALK_CLIENT_ID}",
+          "DINGTALK_CLIENT_SECRET": "${DINGTALK_CLIENT_SECRET}",
+          "DINGTALK_ROBOT_CODE": "${DINGTALK_ROBOT_CODE}"
+        }
+      },
+      "persistentState": true,
+      "messaging": {
+        "platform": "dingtalk",
+        "inbound": {
+          "pollTool": "poll_inbound",
+          "maxWaitSeconds": 20
+        },
+        "outbound": {
+          "deliverTool": "deliver_message",
+          "maxTextChars": 600
+        }
+      },
+      "notifications": {
+        "platform": "dingtalk",
+        "deliverTool": "deliver_notification",
+        "maxTextChars": 600
+      },
+      "events": {
+        "source": "plugin",
+        "pollTool": "poll_events",
+        "longPoll": true
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "dingtalk-bot",
+      "description": "Check pairing or find observed DingTalk chats for routine subscriptions.",
+      "path": "skills/dingtalk-bot"
+    }
+  ]
+}

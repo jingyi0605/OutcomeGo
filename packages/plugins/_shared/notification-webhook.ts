@@ -1,0 +1,213 @@
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  PLUGIN_NOTIFICATION_CATEGORIES,
+  type PluginNotificationDeliveryInput,
+  type PluginNotificationDeliveryResult,
+} from "@outcomego/plugin-sdk";
+import { createToolValidator } from "@outcomego/plugin-sdk/json-schema";
+
+type Notification = PluginNotificationDeliveryInput["notification"];
+type DeliveryResult = PluginNotificationDeliveryResult;
+type WebhookFetch = (url: URL, init: RequestInit) => Promise<Response>;
+
+export const DELIVER_TOOL = "deliver_notification";
+const SENT = { status: "sent" } as const;
+const HTTP_TIMEOUT_MS = 10_000;
+const HTTP_REJECTION_MESSAGES: Readonly<Record<number, string>> = {
+  404: "找不到群机器人的 Webhook，请重新复制官方地址。",
+  410: "群机器人的 Webhook 已失效，请重新复制官方地址。",
+  413: "群通知超出了平台的报文大小限制。",
+  415: "平台拒绝了群通知的报文类型。",
+};
+
+const deliverySchema = {
+  type: "object",
+  properties: {
+    deliveryId: { type: "string" },
+    notification: {
+      type: "object",
+      properties: {
+        category: { type: "string", enum: [...PLUGIN_NOTIFICATION_CATEGORIES, "test"] },
+        title: { type: "string" },
+        body: { type: "string" },
+        occurredAt: { type: "string" },
+      },
+      required: ["category", "title", "body", "occurredAt"],
+      additionalProperties: false,
+    },
+  },
+  required: ["deliveryId", "notification"],
+  additionalProperties: false,
+} as const;
+
+const validateDelivery = createToolValidator(deliverySchema);
+
+export function notificationFailure(
+  code: string,
+  message: string,
+  retryable = false,
+  retryAfterSeconds?: number
+): DeliveryResult {
+  return {
+    status: "failed",
+    code,
+    message,
+    retryable,
+    ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+  };
+}
+
+export function parseWebhookUrl(value: string): URL | null {
+  // Require a direct HTTPS authority and reject fragments and URL parser cleanup of input.
+  if (!/^https:\/\/[a-z0-9.]+(?::443)?\//i.test(value) || /[\s#\\\p{Cc}]/u.test(value)) return null;
+  return URL.parse(value);
+}
+
+type WebhookOptions = {
+  url: string;
+  secret: string;
+  fetch?: WebhookFetch;
+  now?: () => number;
+};
+
+type NotificationWebhook = {
+  parseUrl(value: string): URL | null;
+  invalidUrlMessage: string;
+  limits: readonly { count: number; windowMs: number }[];
+  rateLimitDelaySeconds: number;
+  request(url: URL, secret: string, notification: Notification, timestampMs: number): object;
+  responseCode(body: Record<string, unknown>): number | undefined;
+  responseFailure(code: number, body: Record<string, unknown>): DeliveryResult | undefined;
+  isRateLimited(code: number): boolean;
+};
+
+function retryAfter(header: string | null, now: number): number | undefined {
+  if (header === null) return;
+  const seconds = /^\d+$/.test(header)
+    ? Number(header)
+    : Math.ceil((Date.parse(header) - now) / 1000);
+  if (Number.isSafeInteger(seconds)) return Math.max(1, seconds);
+}
+
+export function createNotificationWebhook(provider: NotificationWebhook, options: WebhookOptions) {
+  const webhookUrl = provider.parseUrl(options.url);
+  const send = options.fetch ?? fetch;
+  const now = options.now ?? Date.now;
+  const attempts: number[] = [];
+  const longestWindow = Math.max(...provider.limits.map(({ windowMs }) => windowMs));
+  let blockedUntil = 0;
+
+  return async (input: PluginNotificationDeliveryInput, signal?: AbortSignal): Promise<DeliveryResult> => {
+    if (!webhookUrl) return notificationFailure("invalid_webhook_url", provider.invalidUrlMessage);
+    if (!options.secret.trim()) return notificationFailure("missing_signing_secret", "请填写群机器人的签名密钥。");
+
+    const timestamp = now();
+    while (attempts.length && attempts[0]! <= timestamp - longestWindow) attempts.shift();
+    let availableAt = blockedUntil;
+    for (const { count, windowMs } of provider.limits) {
+      const oldest = attempts[attempts.length - count];
+      if (oldest !== undefined) availableAt = Math.max(availableAt, oldest + windowMs);
+    }
+    if (availableAt > timestamp) {
+      return notificationFailure("rate_limited", "已达到群机器人的发送频率限制。", true,
+        Math.ceil((availableAt - timestamp) / 1000));
+    }
+    attempts.push(timestamp);
+
+    const url = new URL(webhookUrl);
+    const timeout = AbortSignal.timeout(HTTP_TIMEOUT_MS);
+    try {
+      const response = await send(url, {
+        method: "POST",
+        body: JSON.stringify(provider.request(url, options.secret, input.notification, timestamp)),
+        headers: { "Content-Type": "application/json" },
+        redirect: "manual",
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      });
+
+      function rateLimited(code: string): DeliveryResult {
+        const receivedAt = now();
+        const delay = retryAfter(response.headers.get("Retry-After"), receivedAt) ?? provider.rateLimitDelaySeconds;
+        blockedUntil = Math.max(blockedUntil, receivedAt + delay * 1000);
+        return notificationFailure(code, "平台限制了群机器人的发送频率。", true, delay);
+      }
+
+      if (response.status === 429) {
+        await response.body?.cancel();
+        return rateLimited("http_429");
+      }
+      if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel();
+        return notificationFailure("invalid_webhook_url", "Webhook 地址返回了重定向，请重新复制群机器人的官方地址。");
+      }
+      if (response.status >= 500 || response.status === 408) {
+        await response.body?.cancel();
+        return notificationFailure("http_" + response.status, "平台暂时无法接收群通知。", true);
+      }
+
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+      if (body && typeof body === "object" && !Array.isArray(body)) {
+        const data = body as Record<string, unknown>;
+        const code = provider.responseCode(data);
+        if (typeof code === "number" && Number.isSafeInteger(code)) {
+          if (response.ok && code === 0) return SENT;
+          if (code !== 0) {
+            if (provider.isRateLimited(code)) return rateLimited(String(code));
+            const failure = provider.responseFailure(code, data);
+            if (failure) return failure;
+            const message = HTTP_REJECTION_MESSAGES[response.status];
+            return message
+              ? notificationFailure(String(code), message)
+              : notificationFailure(String(code), "平台返回了未识别的错误，暂时无法确认投递结果。", true);
+          }
+        }
+      }
+
+      if (!response.ok) {
+        const message = HTTP_REJECTION_MESSAGES[response.status];
+        return message
+          ? notificationFailure("http_" + response.status, message)
+          : notificationFailure("http_" + response.status, "暂时无法确认平台是否接收了群通知。", true);
+      }
+      return notificationFailure("invalid_webhook_response", "无法确认平台是否接收了群通知。", true);
+    } catch {
+      return timeout.aborted
+        ? notificationFailure("webhook_timeout", "群通知请求超时。", true)
+        : notificationFailure("webhook_network_error", "无法连接群机器人的 Webhook。", true);
+    }
+  };
+}
+
+export async function serveNotificationWebhook(
+  name: string,
+  deliver: ReturnType<typeof createNotificationWebhook>
+) {
+  const server = new Server({ name, version: "0.1.0" }, { capabilities: { tools: {} } });
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [{
+      name: DELIVER_TOOL,
+      description: "Deliver an OutcomeGo notification to the configured group webhook.",
+      _meta: { "outcomego/hostOnly": true, "openteam/hostOnly": true },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      inputSchema: deliverySchema,
+    }],
+  }));
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
+    if (params.name !== DELIVER_TOOL || !validateDelivery(params.arguments ?? {}).valid) {
+      return { isError: true, content: [{ type: "text", text: "Invalid notification tool call." }] };
+    }
+    const result = await deliver(params.arguments as unknown as PluginNotificationDeliveryInput, signal);
+    return {
+      structuredContent: result,
+      content: [{ type: "text", text: JSON.stringify(result) }],
+    };
+  });
+  await server.connect(new StdioServerTransport());
+}

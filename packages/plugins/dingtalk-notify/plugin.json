@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "key": "dingtalk-notify",
+  "version": "0.1.0",
+  "name": "DingTalk Group Notifications",
+  "description": "Send OutcomeGo notifications to a DingTalk group with a signed custom bot webhook.",
+  "publisher": "OutcomeGo",
+  "category": "Inbox & Collaboration",
+  "featured": false,
+  "components": [
+    "mcp"
+  ],
+  "homepageUrl": "https://open.dingtalk.com",
+  "icon": "assets/icon.png",
+  "installationSteps": [
+    "Add a custom bot in the DingTalk group and enable signature verification.",
+    "Copy the HTTPS Webhook URL and signing secret from the bot's settings, then connect.",
+    "If keyword filtering is enabled, set the keyword to OutcomeGo or turn off keyword filtering.",
+    "If IP filtering is enabled, allow the Bot Computer's public outbound IP address."
+  ],
+  "setup": {
+    "kind": "none",
+    "connectionKey": "webhook",
+    "title": "Connect a DingTalk group",
+    "description": "Use one connection per group custom bot. Notification text is sent to the platform.",
+    "documentationUrl": "https://open.dingtalk.com/document/robots/customize-robot-security-settings",
+    "steps": [
+      "Add a custom bot in the DingTalk group and enable signature verification.",
+      "Copy the HTTPS Webhook URL and signing secret from the bot's settings, then connect.",
+      "If keyword filtering is enabled, set the keyword to OutcomeGo or turn off keyword filtering.",
+      "If IP filtering is enabled, allow the Bot Computer's public outbound IP address."
+    ],
+    "fields": [
+      {
+        "key": "DINGTALK_WEBHOOK_URL",
+        "label": "Webhook URL",
+        "type": "string",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "DINGTALK_WEBHOOK_SECRET",
+        "label": "Signing secret",
+        "type": "string",
+        "required": true,
+        "secret": true
+      }
+    ],
+    "requiredScopes": []
+  },
+  "connections": [
+    {
+      "key": "webhook",
+      "name": "DingTalk Group Notifications",
+      "transport": "stdio",
+      "auth": "none",
+      "endpoint": "",
+      "tools": [],
+      "configuration": {
+        "command": "bun",
+        "args": [
+          "${PLUGIN_ROOT}/connector/server.mjs"
+        ],
+        "env": {
+          "DINGTALK_WEBHOOK_URL": "${DINGTALK_WEBHOOK_URL}",
+          "DINGTALK_WEBHOOK_SECRET": "${DINGTALK_WEBHOOK_SECRET}"
+        }
+      },
+      "notifications": {
+        "deliverTool": "deliver_notification",
+        "maxTextChars": 600,
+        "platform": "dingtalk"
+      }
+    }
+  ],
+  "skills": []
+}

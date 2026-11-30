@@ -1,0 +1,15 @@
+{
+  "DingTalk App Bot": "钉钉应用机器人",
+  "Connect a DingTalk app bot": "连接钉钉应用机器人",
+  "Chat with your Bot in DingTalk, receive notifications in a direct chat, and trigger routines from new messages.": "在钉钉中与机器人单聊、接收通知，并通过新消息触发例行任务。",
+  "Bind and enable an OutcomeGo Bot before connecting. Use one connection per app.": "先绑定并启用 OutcomeGo 机器人，再连接应用。一个应用对应一个连接。",
+  "Check pairing or find observed DingTalk chats for routine subscriptions.": "检查配对状态，或查找可供例行任务订阅的已观察钉钉会话。",
+  "Create and publish an internal app with a robot, enable Stream mode, and grant the required messaging permissions.": "创建并发布带机器人的企业内部应用，启用Stream 模式并授予所需的消息权限。",
+  "Select the OutcomeGo Bot to bind and enable conversations. Fill in the app credentials, then connect.": "选择要绑定的 OutcomeGo 机器人并启用对话。填写应用凭据后连接。",
+  "Ask the bound Bot in OutcomeGo for the pairing code. Send the exact code in a DingTalk direct chat with the app bot.": "在 OutcomeGo 中向已绑定的机器人索取配对码，再到钉钉单聊中向应用机器人发送完整配对码。",
+  "Use a single connection per app. To pair with a different user, remove the account and reconnect.": "一个应用只能接入一个连接。更换配对人时请移除账户后重新连接。",
+  "Send a message in a new chat before looking for it in the chat list. Reconnect existing accounts after upgrading to a version that supports new-message triggers.": "新会话收到一条消息后才会出现在列表。升级到支持新消息触发的版本后，请重新连接已有账户。",
+  "Client ID": "客户端 ID",
+  "Client Secret": "客户端密钥",
+  "Robot code": "机器人编码"
+}

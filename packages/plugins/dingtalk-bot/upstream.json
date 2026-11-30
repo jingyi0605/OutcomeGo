@@ -1,0 +1,4 @@
+{
+  "origin": "openteam",
+  "description": "OpenTeam app bot connector using the official DingTalk Node SDK for inbound messages."
+}

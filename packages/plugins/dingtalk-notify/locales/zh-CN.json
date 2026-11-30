@@ -1,0 +1,13 @@
+{
+  "Inbox & Collaboration": "收件箱与协作",
+  "DingTalk Group Notifications": "钉钉群通知",
+  "Send OutcomeGo notifications to a DingTalk group with a signed custom bot webhook.": "通过启用签名校验的群自定义机器人，将 OutcomeGo 通知发送到钉钉群。",
+  "Connect a DingTalk group": "连接钉钉群",
+  "Use one connection per group custom bot. Notification text is sent to the platform.": "每个群自定义机器人使用一个连接。通知文本将发送到平台。",
+  "Add a custom bot in the DingTalk group and enable signature verification.": "在钉钉群中添加自定义机器人并开启加签。",
+  "Copy the HTTPS Webhook URL and signing secret from the bot's settings, then connect.": "从机器人设置复制 HTTPS Webhook 地址和签名密钥，然后连接。",
+  "If keyword filtering is enabled, set the keyword to OutcomeGo or turn off keyword filtering.": "如果启用了关键词限制，请将关键词设为 OutcomeGo，或关闭关键词限制。",
+  "If IP filtering is enabled, allow the Bot Computer's public outbound IP address.": "如果启用了 IP 限制，请放行机器人电脑的公网出口 IP。",
+  "Webhook URL": "Webhook 地址",
+  "Signing secret": "签名密钥"
+}

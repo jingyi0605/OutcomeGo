@@ -19,16 +19,18 @@
   "dependencies": {
     "@huggingface/tokenizers": "0.2.0",
     "@js-temporal/polyfill": "0.5.1",
+    "@larksuiteoapi/node-sdk": "1.77.0",
     "@modelcontextprotocol/sdk": "1.30.0",
     "@outcomego/plugin-sdk": "workspace:*",
+    "dingtalk-stream": "2.1.6-beta.1",
     "fflate": "0.8.3",
     "html-to-text": "9.0.5",
     "imapflow": "2.4.2",
     "nodemailer": "10.1.1",
     "postal-mime": "2.6.1",
-    "xlsx": "file:../../vendor/sheetjs/xlsx-0.20.3.tgz",
     "qrcode": "1.5.4",
-    "qrcode-generator": "2.0.4"
+    "qrcode-generator": "2.0.4",
+    "xlsx": "file:../../vendor/sheetjs/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/html-to-text": "9.0.4",
