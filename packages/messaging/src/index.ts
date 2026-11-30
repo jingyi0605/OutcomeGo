@@ -16,6 +16,8 @@ export {
 export { INDEPENDENT_RUN_ORIGINS, OPEN_REQUEST_WORKER_STATUSES, ACTIVE_REQUEST_WORKER_WHERE, activeRequestRunWhere, ensureRequestForTask, reportRequestProgress, settleRequestProgress, recoverRequestProgress, dispatchRequestChecks, stopRequestProgress, requestProgressSnapshot, requestWakeAllowed, requestIsStopped, continueRequest, lockRequestClaim } from "./request-progress";
 import { continueRequest, requestProgressSnapshot } from "./request-progress";
 export { publishRequestNotification, notifyRequestsNeedingOwner } from "./request-notifications";
+export { PLUGIN_NOTIFICATION_TOPIC, type PluginNotificationPayload } from "./plugin-notifications";
+export { pluginNotificationIsDeliverable, pushNotificationFactIsCurrent } from "./notification-delivery";
 export { assertBackgroundRequestDeliveryAllowed } from "./background-request-delivery";
 import { assertBackgroundRequestDeliveryAllowed } from "./background-request-delivery";
 import { renderTaskProgressContext } from "@outcomego/contracts/task-progress";
@@ -61,7 +63,7 @@ import { hasActivePlannerRole } from "./outcome-roles";
 import { AUTOMATION_RUN_INSTRUCTIONS, automationContinuationRoute } from "./automation-results";
 import { join } from "node:path";
 import { publishChannelNotification, publishMessageNotification } from "./notifications";
-export { publishChannelNotification, publishMessageNotification, markSettlementMessage, runHasOpenWork, HELD_NOT_FINAL, settlementMessageSql, notificationMessageIsSettlement, publishOutcomeNotification, publishRequiredDecisionNotification, reconcileOutcomeDecisionNotifications, channelNotificationStates } from "./notifications";
+export { publishChannelNotification, publishMessageNotification, markSettlementMessage, runHasOpenWork, HELD_NOT_FINAL, settlementMessageSql, notificationMessageIsSettlement, publishOutcomeNotification, publishRequiredDecisionNotification, reconcileOutcomeDecisionNotifications, channelNotificationStates, messageNotificationBody } from "./notifications";
 import { messagePreviewText } from "@outcomego/contracts/message-preview";
 import { defaultTaskConfiguration, type TaskConfiguration } from "@outcomego/contracts/task-configuration";
 import { combinedGraphicalWorkerPrompt } from "./graphical-worker-prompts";

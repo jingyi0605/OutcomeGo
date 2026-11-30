@@ -11,14 +11,34 @@ import {
 import type { BotMessageNotifyLevel } from "@outcomego/contracts/notification-presence";
 import { channelMessageSummary } from "@outcomego/product-core/channel-events";
 import { Prisma } from "@outcomego/db";
+import { notificationChannelAllows } from "./notification-delivery";
+import {
+  enqueuePluginNotification, NOTIFICATION_DELAY_MS, OUTCOME_NOTIFICATION_MERGE_MS,
+  PLUGIN_NOTIFICATION_TOPIC, outcomeNotificationIsMergeable,
+} from "./plugin-notifications";
 
 type NotificationInput = Omit<AgentNotificationPayload, "badgeCount" | "notificationSequence">;
+
+const actionCardTypes = ["widget", "secret-request", "computer-handoff", "user-form"];
+const outboundCardTypes = ["external-draft", "imessage-send"];
+
+function messageNotificationCategory(metadata: Record<string, unknown>): "action" | "message" {
+  const { type, cardState } = metadata;
+  if (typeof type === "string" && (
+    actionCardTypes.includes(type) ||
+    (outboundCardTypes.includes(type) && cardState !== "sending") ||
+    (type === "bot-template" && cardState === "draft")
+  )) return "action";
+  return "message";
+}
 
 /** Persist activity once, then fan out the same identity to every registered device. */
 export const publishChannelNotification = async (
   tx: Prisma.TransactionClient,
   key: string,
-  input: NotificationInput
+  input: NotificationInput,
+  pluginCategory?: "action" | "message",
+  pluginOnly = false
 ): Promise<void> => {
   input = {
     ...input,
@@ -40,7 +60,6 @@ export const publishChannelNotification = async (
     channel.archivedAt ||
     channel.hiddenFromSidebar ||
     channel.kind === "agent_dm" ||
-    // The reply already reached the user in their outside chat, and the conversation is hidden on mobile.
     channel.kind === "external_dm"
   )
     return;
@@ -56,6 +75,15 @@ export const publishChannelNotification = async (
       color: /^#[0-9a-f]{6}$/i.test(bot.color) ? bot.color : "#4f7cff",
     },
   };
+  // External replies recorded in the home chat only fan out to plugin subscriptions.
+  if (pluginOnly) {
+    if (!channel.notificationsMuted && pluginCategory && input.kind === "message" && input.messageId) {
+      await enqueuePluginNotification(tx, {
+        ...input, kind: "message", messageId: input.messageId, category: pluginCategory, factKey: key,
+      }, new Date());
+    }
+    return;
+  }
   const created = await tx.channelNotification.createMany({
     data: {
       key,
@@ -82,6 +110,11 @@ export const publishChannelNotification = async (
     },
   });
   if (channel.notificationsMuted) return;
+  if (pluginCategory && payload.kind === "message" && payload.messageId) {
+    await enqueuePluginNotification(tx, {
+      ...payload, kind: "message", messageId: payload.messageId, category: pluginCategory, factKey: key,
+    }, activity.createdAt);
+  }
   const disabledAuth = process.env.OUTCOMEGO_AUTH_MODE?.trim().toLowerCase() === "disabled";
   const devices = await tx.pushDevice.findMany({
     where: disabledAuth
@@ -101,7 +134,7 @@ export const publishChannelNotification = async (
         target: id,
         payload: payload as unknown as Prisma.InputJsonValue,
         // Let the foreground client's read receipt overtake an alert before it is sent.
-        availableAt: new Date(Date.now() + 1_500),
+        availableAt: new Date(Date.now() + NOTIFICATION_DELAY_MS),
       })),
       skipDuplicates: true,
     });
@@ -147,7 +180,7 @@ export const publishMessageNotification = async (
     ...(metadata.branched === true ? { threadMessageId: message.id } : {}),
     title,
     body,
-  });
+  }, messageNotificationCategory(metadata), "externalDelivery" in metadata);
 };
 
 /** Refresh a progress message's pending alert without allocating another activity or push. */
@@ -188,7 +221,7 @@ export const runHasOpenWork = async (
   );
 };
 
-/** Marks a push set aside by "final summary only" alerts, so settlement can release it. */
+/** Marks a delivery set aside by "final summary only" alerts, so settlement can release it. */
 export const HELD_NOT_FINAL = "not_final";
 
 /**
@@ -203,15 +236,22 @@ export const markSettlementMessage = async (
     SET "metadata" = COALESCE("metadata", '{}'::jsonb) || '{"settled": true}'::jsonb
     WHERE "id" = ${messageId}::uuid AND NOT (COALESCE("metadata", '{}'::jsonb) ? 'settled')`;
   if (!marked) return;
-  // With "final summary only" alerts, this message's push was set aside while it still looked like
-  // progress. Its activity already exists, so publishing cannot allocate another push; send the
-  // held one now. The delivery check still drops it if the message has been read meanwhile.
+  // Release both kinds of delivery that were held while the message still looked like progress.
+  // The delivery check still drops them if the message has been read meanwhile.
   await tx.$executeRaw`UPDATE "outcomego_outbox_delivery"
     SET "status" = 'pending', "deliveredAt" = NULL, "error" = NULL,
       "availableAt" = CURRENT_TIMESTAMP + interval '1.5 seconds'
-    WHERE "topic" = 'push.notification' AND "status" = 'delivered'
+    WHERE "topic" IN ('push.notification', ${PLUGIN_NOTIFICATION_TOPIC}) AND "status" = 'delivered'
       AND "error"->>'held' = ${HELD_NOT_FINAL} AND "payload"->>'messageId' = ${messageId}`;
 };
+
+/** Whether the message is an action card. Expects the message row to be aliased `m`. */
+export const actionNotificationCardSql = Prisma.sql`(
+  m.metadata->>'type' IN (${Prisma.join(actionCardTypes)})
+  OR (m.metadata->>'type' IN (${Prisma.join(outboundCardTypes)})
+    AND COALESCE(m.metadata->>'cardState', 'pending') <> 'sending')
+  OR (m.metadata->>'type' = 'bot-template' AND m.metadata->>'cardState' = 'draft')
+)`;
 
 /**
  * A Bot message that closes a turn or waits on the owner: the replies "final summary only" alerts
@@ -224,10 +264,7 @@ export const settlementMessageSql = Prisma.sql`(
   -- own send omitted end_turn, such as a room turn that fell back to its final text.
   OR m.metadata->'settled' = 'true'::jsonb
   OR m.metadata ? 'draftOutcomeNotification'
-  OR m.metadata->>'type' IN ('widget', 'secret-request', 'computer-handoff', 'user-form')
-  OR (m.metadata->>'type' IN ('external-draft', 'imessage-send')
-    AND COALESCE(m.metadata->>'cardState', 'pending') <> 'sending')
-  OR (m.metadata->>'type' = 'bot-template' AND m.metadata->>'cardState' = 'draft')
+  OR ${actionNotificationCardSql}
 )`;
 
 /** Whether the alert's message is a settlement; false when the message no longer exists. */
@@ -365,20 +402,28 @@ export async function publishOutcomeNotification(
   await tx.event.create({ data: { topic: "notification.created", entityId: input.channelId, payload: payload as unknown as Prisma.InputJsonValue } });
   const disabledAuth = process.env.OUTCOMEGO_AUTH_MODE?.trim().toLowerCase() === "disabled";
   const { notificationRouting } = await import("./notification-presence");
-  const routing = await notificationRouting(tx, disabledAuth ? "disabled" : "required");
   const bot = await tx.bot.findUnique({ where: { id: input.botId } });
   // Keep the durable fact even when existing preferences suppress proactive alerts.
-  if (!routing.smartEnabled || !bot?.notificationsEnabled) return;
+  if (!bot?.notificationsEnabled) return;
+  const channel = await tx.channel.findUnique({ where: { id: input.channelId } });
+  if (notificationChannelAllows(bot, channel)) {
+    const { category: outcomeCategory, ...fact } = payload;
+    await enqueuePluginNotification(tx, {
+      ...fact, outcomeCategory,
+      category: outcomeCategory === "completed" || outcomeCategory === "failed" ? "result" : "action",
+    }, activity.createdAt);
+  }
+  if (!(await notificationRouting(tx, disabledAuth ? "disabled" : "required")).smartEnabled) return;
   const devices = await tx.pushDevice.findMany({ where: disabledAuth ? { enabled: true, authRequired: false } : {
     enabled: true, authRequired: true, authSession: { is: { expiresAt: { gt: new Date() } } },
   }, select: { id: true } });
   // Decisions are independent actions, exempt from aggregation (004.3 §33/43).
-  const mergeable = input.priority < 4 && !input.decisionId;
+  const mergeable = outcomeNotificationIsMergeable(input);
   let mergeSequence: bigint | null = null;
   if (mergeable) {
     const previous = await tx.channelNotification.findFirst({ where: {
       channelId: input.channelId, kind: "outcome", key: { not: input.factKey }, revoked: false,
-      createdAt: { gte: new Date(activity.createdAt.getTime() - 60_000) },
+      createdAt: { gte: new Date(activity.createdAt.getTime() - OUTCOME_NOTIFICATION_MERGE_MS) },
       AND: [ { payload: { path: ["outcomeId"], equals: input.outcomeId } }, { payload: { path: ["contractRevision"], equals: input.contractRevision } },
         { payload: { path: ["category"], equals: input.category } }, { payload: { path: ["priority"], lt: 4 } } ],
     }, orderBy: { sequence: "desc" } });
@@ -398,13 +443,13 @@ export async function publishOutcomeNotification(
     const unmerged = devices.filter(device => !mergedTargets.has(device.id));
     if (unmerged.length) await tx.outboxDelivery.createMany({ data: unmerged.map(device => ({
       deliveryKey: `notification:outcome:${activity.sequence}:${device.id}`, topic: "push.notification", target: device.id,
-      payload: payload as unknown as Prisma.InputJsonValue, availableAt: new Date(Date.now() + 60_000),
+      payload: payload as unknown as Prisma.InputJsonValue, availableAt: new Date(Date.now() + OUTCOME_NOTIFICATION_MERGE_MS),
     })), skipDuplicates: true });
     return;
   }
   if (devices.length) await tx.outboxDelivery.createMany({ data: devices.map(device => ({
     deliveryKey: `notification:outcome:${activity.sequence}:${device.id}`, topic: "push.notification", target: device.id,
-    payload: payload as unknown as Prisma.InputJsonValue, availableAt: new Date(Date.now() + (mergeable ? 60_000 : 1_500)),
+    payload: payload as unknown as Prisma.InputJsonValue, availableAt: new Date(Date.now() + (mergeable ? OUTCOME_NOTIFICATION_MERGE_MS : NOTIFICATION_DELAY_MS)),
   })), skipDuplicates: true });
 }
 

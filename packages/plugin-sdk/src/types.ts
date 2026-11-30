@@ -132,6 +132,13 @@ export interface PluginMessaging {
    */
   replyWindow?: { hours: number };
 }
+/** Host-only delivery of user-configured notifications through a packaged connector. */
+export interface PluginNotifications {
+  deliverTool: string;
+  maxTextChars: number;
+  platform: string;
+}
+
 export interface PluginConnectorDefinition {
   key: string;
   name: string;
@@ -146,6 +153,7 @@ export interface PluginConnectorDefinition {
   runtimeAssets?: PluginRuntimeAsset[];
   deviceLink?: PluginDeviceLink;
   messaging?: PluginMessaging;
+  notifications?: PluginNotifications;
   persistentState?: boolean;
   oauth?: {
     clientType: "public" | "confidential";

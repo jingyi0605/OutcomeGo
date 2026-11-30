@@ -188,3 +188,54 @@ test("a connection the computer could not answer for returns to ready, and a pen
     await service.close();
   }
 });
+
+test("packaged discovery and background health omit notification delivery tools", async () => {
+  const connection = {
+    id: crypto.randomUUID(),
+    connectorKey: "channel",
+    transport: "stdio",
+    status: "ready",
+    configuration: {},
+    updatedAt: new Date(),
+    toolSnapshot: [],
+    installation: {
+      status: "installed",
+      manifest: {
+        key: "test-channel",
+        name: "Test channel",
+        skills: [],
+        connections: [{ key: "channel", notifications: { deliverTool: "deliver", platform: "test", maxTextChars: 500 } }],
+      },
+    },
+  };
+  const prisma = {
+    pluginConnection: {
+      findMany: async () => [connection],
+      findUnique: async () => connection,
+    },
+  } as unknown as PrismaClient;
+  const tools = [
+    { name: "deliver", inputSchema: { type: "object" } },
+    { name: "other_private", _meta: { "openteam/hostOnly": true } },
+    { name: "public_read", inputSchema: { type: "object" } },
+  ];
+  const service = new PluginService(prisma, async () => Response.json({ state: "ready", tools }));
+  const internal = service as unknown as {
+    refreshLocalConnections(): Promise<void>;
+    markReady(connection: unknown, tools: unknown[]): Promise<void>;
+    transport: {
+      discoverStdio(connection: unknown): Promise<Array<{ name: string }>>;
+      stdioRuntime(connection: unknown): Promise<object>;
+    };
+  };
+  internal.transport.stdioRuntime = async () => ({});
+  let snapshot: unknown[] | undefined;
+  internal.markReady = async (_, tools) => { snapshot = tools; };
+  try {
+    expect((await internal.transport.discoverStdio(connection)).map((tool) => tool.name)).toEqual(["public_read"]);
+    await internal.refreshLocalConnections();
+    expect(snapshot).toMatchObject([{ name: "public_read" }]);
+  } finally {
+    await service.close();
+  }
+});

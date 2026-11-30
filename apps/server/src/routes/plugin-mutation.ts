@@ -9,6 +9,7 @@ import {
   InstallPluginInput,
   UpdatePluginEnvironmentInput,
   PutExternalMessagingInput,
+  PluginNotificationSubscriptionUpdate,
   RenamePluginAccountInput,
   SetMcpInstructionsInput,
 } from "@outcomego/contracts";
@@ -109,6 +110,15 @@ export async function pluginMutationRoutes(context: RouteContext): Promise<Respo
 }
 
 const routes = [
+  bodyRoute(
+    "PUT",
+    /^\/api\/plugin-connections\/([^/]+)\/notifications$/,
+    PluginNotificationSubscriptionUpdate,
+    ({ app }, id, input) => app.putPluginNotifications(id, input)
+  ),
+  effectRoute("POST", /^\/api\/plugin-connections\/([^/]+)\/notifications\/test$/, ({ app }, id) =>
+    app.testPluginNotification(id)
+  ),
   bodyRoute(
     "POST",
     "/api/plugins/install",

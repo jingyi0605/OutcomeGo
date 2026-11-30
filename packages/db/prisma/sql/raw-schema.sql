@@ -87,6 +87,22 @@ ALTER TABLE "outcomego_external_outbound_delivery" ADD CONSTRAINT "outcomego_ext
   )
 );
 
+-- Plugin notification subscriptions (specs/005.6).
+ALTER TABLE "outcomego_plugin_notification_subscription" DROP CONSTRAINT IF EXISTS "outcomego_plugin_notification_subscription_valid";
+ALTER TABLE "outcomego_plugin_notification_subscription" ADD CONSTRAINT "outcomego_plugin_notification_subscription_valid" CHECK (
+  "categories" IS NOT NULL
+  AND array_ndims("categories") = 1
+  AND cardinality("categories") > 0
+  AND "categories" <@ ARRAY['action', 'result', 'todo', 'message']
+  AND cardinality("categories") = (
+    ('action' = ANY("categories"))::int
+    + ('result' = ANY("categories"))::int
+    + ('todo' = ANY("categories"))::int
+    + ('message' = ANY("categories"))::int
+  )
+  AND "botMessageLevel" IN ('final_only', 'every_message')
+);
+
 -- Trigger functions ------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.outcomego_notify_event()

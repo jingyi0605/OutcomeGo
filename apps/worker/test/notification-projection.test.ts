@@ -39,9 +39,12 @@ const notificationProjection = ({
         keys.add(data.key);
         return { count };
       },
-      findUniqueOrThrow: async () => ({ sequence: BigInt(keys.size) }),
+      findUniqueOrThrow: async () => ({ sequence: BigInt(keys.size), createdAt: new Date() }),
     },
-    $queryRaw: async () => [{ count: 0n }],
+    $queryRaw: async (query: { text: string } | TemplateStringsArray) => {
+      const sql = "text" in query ? query.text : query.join("?");
+      return sql.includes("outcomego_plugin_notification_subscription") ? [] : [{ count: 0n }];
+    },
     run: {
       findUniqueOrThrow: async () => ({ status }),
       findUnique: async () => ({ bot, channel: originChannel }),

@@ -42,6 +42,8 @@ const manifestHostTools = (manifest: unknown, connectorKey: string): Set<string>
     if (typeof events.pollTool === "string") tools.add(events.pollTool as string);
     const drafts = record(value.drafts);
     if (typeof drafts.tool === "string") tools.add(drafts.tool as string);
+    const notificationTool = record(value.notifications).deliverTool;
+    if (typeof notificationTool === "string") tools.add(notificationTool);
     const messaging = record(value.messaging);
     const pollTool = record(messaging.inbound).pollTool;
     const deliverTool = record(messaging.outbound).deliverTool;
@@ -65,42 +67,55 @@ const isCredentialOnlyConnector = (connection: NamespaceConnection): boolean => 
   });
 };
 
+const visibleTools = (connection: NamespaceConnection): Record<string, unknown>[] => {
+  const hidden = manifestHostTools(connection.installation.manifest, connection.connectorKey);
+  return Array.isArray(connection.toolSnapshot)
+    ? connection.toolSnapshot.map(record).filter((tool) => {
+        const meta = record(tool._meta);
+        return typeof tool.name === "string" && !hidden.has(tool.name) &&
+          meta["outcomego/hostOnly"] !== true && meta["openteam/hostOnly"] !== true;
+      })
+    : [];
+};
+
+const isNotificationConnector = (connection: NamespaceConnection): boolean => {
+  const connections = record(connection.installation.manifest).connections;
+  return Array.isArray(connections) && connections.some((candidate) => {
+    const connector = record(candidate);
+    return connector.key === connection.connectorKey && typeof record(connector.notifications).deliverTool === "string";
+  });
+};
+
+const hidesNamespace = (connection: NamespaceConnection, tools: readonly unknown[]): boolean =>
+  isCredentialOnlyConnector(connection) || (tools.length === 0 && isNotificationConnector(connection));
+
 /** One shape for the turn-start catalog and every mid-turn refresh. */
 export function pluginDynamicNamespaces(
   connections: readonly NamespaceConnection[],
   namespaces: ReadonlyMap<string, string>
 ): PluginDynamicNamespace[] {
-  return connections
-    .filter((connection) => !isCredentialOnlyConnector(connection))
-    .map((connection) => ({
-    name: namespaces.get(connection.id)!,
-    description: connectionDisplayName(connection),
-    namespaceStatus: namespaceStatus(connection.status),
-    ...(connection.status !== "ready" && connection.statusMessage
-      ? { statusMessage: connection.statusMessage.slice(0, 500) }
-      : {}),
-    fileTransfers: fileTransferCapabilities(connection.installation.pluginKey),
-    tools: Array.isArray(connection.toolSnapshot)
-      ? connection.toolSnapshot.flatMap((candidate) => {
-          const tool = record(candidate);
-          if (typeof tool.name !== "string") return [];
-          if (
-            manifestHostTools(connection.installation.manifest, connection.connectorKey).has(tool.name) ||
-            record(tool._meta)["openteam/hostOnly"] === true
-          )
-            return [];
-          const source = `${connection.installation.pluginKey}/${connection.connectorKey}`;
-          return [{
-            connectionId: connection.id,
-            name: tool.name,
-            description: typeof tool.description === "string" ? tool.description : "",
-            inputSchema: record(tool.inputSchema),
-            source,
-            readOnly: isReadonlyConnectorRead({ ...tool, name: tool.name, source }),
-          }];
-        })
-      : [],
-  }));
+  return connections.flatMap((connection) => {
+    const tools = visibleTools(connection);
+    if (hidesNamespace(connection, tools)) return [];
+    const source = `${connection.installation.pluginKey}/${connection.connectorKey}`;
+    return [{
+      name: namespaces.get(connection.id)!,
+      description: connectionDisplayName(connection),
+      namespaceStatus: namespaceStatus(connection.status),
+      ...(connection.status !== "ready" && connection.statusMessage
+        ? { statusMessage: connection.statusMessage.slice(0, 500) }
+        : {}),
+      fileTransfers: fileTransferCapabilities(connection.installation.pluginKey),
+      tools: tools.map((tool) => ({
+        connectionId: connection.id,
+        name: tool.name as string,
+        description: typeof tool.description === "string" ? tool.description : "",
+        inputSchema: record(tool.inputSchema),
+        source,
+        readOnly: isReadonlyConnectorRead({ ...tool, name: tool.name as string, source }),
+      })),
+    }];
+  });
 }
 
 /** The reference's always-follow section for saved connector instructions, from connected accounts only. */
@@ -109,7 +124,7 @@ export function connectorCustomInstructionsSection(
   namespaces: ReadonlyMap<string, string>
 ): string {
   const entries = connections
-    .filter((connection) => connection.status === "ready" && !isCredentialOnlyConnector(connection))
+    .filter((connection) => connection.status === "ready" && !hidesNamespace(connection, visibleTools(connection)))
     .flatMap((connection) => {
       const instructions = connection.instructions?.trim() || getDefaultMcpCustomInstruction(connection.name);
       return instructions ? [`- ${connectionDisplayName(connection)}, namespace ${namespaces.get(connection.id)}: ${instructions}`] : [];

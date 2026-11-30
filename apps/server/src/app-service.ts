@@ -1,3 +1,6 @@
+import { PluginNotificationDispatcher } from "./services/plugin-notifications/dispatcher";
+import { PluginNotificationSubscriptionService } from "./services/plugin-notifications/subscriptions";
+import type { PluginNotificationSubscriptionUpdate } from "@outcomego/contracts";
 import { OutcomeService } from "./services/outcome-service";
 import { ReplyPreviews } from "./services/reply-previews";
 import { lockAssetReferences, referencedAssetIdsSql } from "./services/asset-retention";
@@ -170,6 +173,8 @@ export class AppService {
   private readonly pluginEvents: PluginEventPoller;
   private readonly externalBindings: ExternalMessagingBindingService;
   private readonly externalPoller: ExternalInboundPoller;
+  private readonly pluginNotificationDispatcher: PluginNotificationDispatcher;
+  private readonly pluginNotificationSubscriptions: PluginNotificationSubscriptionService;
   private readonly externalDelivery: ExternalDeliveryService;
   private readonly externalReminders: ExternalReminderService;
   private assetCleanupTimer: ReturnType<typeof setInterval> | null = null;
@@ -407,8 +412,14 @@ export class AppService {
       }),
       instanceId,
     });
-    this.plugins.beforeConnectionsRemoved = (tx, ids) =>
-      ids.reduce<Promise<void>>((done, id) => done.then(() => this.externalDelivery.prepareConnectionRemoval(tx, id)), Promise.resolve());
+    this.pluginNotificationDispatcher = new PluginNotificationDispatcher(this.prisma, this.plugins.callHostTool);
+    this.pluginNotificationSubscriptions = new PluginNotificationSubscriptionService(this.prisma, this.plugins.callHostTool);
+    this.plugins.onConnectionDisconnected = (tx, id) => this.pluginNotificationSubscriptions.disconnected(tx, id);
+    this.plugins.onConnectionReady = (tx, id) => this.pluginNotificationSubscriptions.ready(tx, id);
+    this.plugins.beforeConnectionsRemoved = async (tx, ids) => {
+      for (const id of ids) await this.externalDelivery.prepareConnectionRemoval(tx, id);
+      await this.pluginNotificationSubscriptions.remove(tx, ids);
+    };
     this.durableState = new DurableStateService(
       this.prisma,
       this.routines,
@@ -515,6 +526,7 @@ export class AppService {
       this.deliveryRecoveryTimer.unref?.();
       this.pluginEvents.start();
       this.externalPoller.start();
+      this.pluginNotificationDispatcher.start();
       // Settles deliveries a previous process left unfinished, now and every 30 seconds.
       this.externalDelivery.startRecovery();
       this.externalReminders.start();
@@ -591,6 +603,7 @@ export class AppService {
       }
       await this.pluginEvents.stop();
       await this.externalPoller.stop();
+      await this.pluginNotificationDispatcher.stop();
       this.externalDelivery.stopRecovery();
       this.externalReminders.stop();
       await this.voice.stopGroupDeliveryWatcher();
@@ -930,6 +943,15 @@ export class AppService {
   restartPluginConnection = forwardServiceMethod(() => this.plugins.restart);
 
   renamePluginAccount = forwardServiceMethod(() => this.plugins.renameAccount);
+
+  pluginNotifications = (connectionId: string) =>
+    serviceEffect(() => this.pluginNotificationSubscriptions.get(connectionId));
+
+  putPluginNotifications = (connectionId: string, input: PluginNotificationSubscriptionUpdate) =>
+    serviceEffect(() => this.pluginNotificationSubscriptions.put(connectionId, input));
+
+  testPluginNotification = (connectionId: string) =>
+    serviceEffect(() => this.pluginNotificationSubscriptions.test(connectionId));
 
   externalMessaging = (connectionId: string) => serviceEffect(() => this.externalBindings.get(connectionId));
 

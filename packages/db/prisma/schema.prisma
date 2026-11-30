@@ -1266,6 +1266,7 @@ model PluginConnection {
   activities    PluginActivity[]
   invocations   PluginInvocation[]
   bitwardenReadApprovals BitwardenReadApproval[]
+  notificationSubscription PluginNotificationSubscription?
   externalMessagingBinding ExternalMessagingBinding?
   externalChannelMappings ExternalChannelMapping[]
   externalMessageReceipts ExternalMessageReceipt[]
@@ -1278,6 +1279,24 @@ model PluginConnection {
 
 
 
+
+model PluginNotificationSubscription {
+  id String @id @default(uuid()) @db.Uuid
+  connectionId String @unique(map: "outcomego_plugin_notification_subscription_connection_id_key") @db.Uuid
+  connection PluginConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade, map: "outcomego_plugin_notification_subscription_connection_id_fkey")
+  enabled Boolean @default(true)
+  categories String[] @default(["action", "result", "todo", "message"])
+  botMessageLevel String @default("final_only")
+  pausedByDisconnectAt DateTime?
+  lastSucceededAt DateTime?
+  lastErrorCode String?
+  lastErrorMessage String?
+  lastErrorAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("outcomego_plugin_notification_subscription")
+}
 
 model PluginActivity {
   id String              @id @default(uuid()) @db.Uuid

@@ -38,6 +38,9 @@ export async function pluginQueryRoutes(context: RouteContext): Promise<Response
 }
 
 const routes = [
+  effectRoute("GET", /^\/api\/plugin-connections\/([^/]+)\/notifications$/, ({ app }, id) =>
+    app.pluginNotifications(id)
+  ),
   effectRoute("GET", "/api/plugins", ({ app }) => app.pluginSettings()),
   effectRoute("GET", /^\/api\/plugin-connections\/([^/]+)\/messaging$/, ({ app }, id) => app.externalMessaging(id)),
 ];

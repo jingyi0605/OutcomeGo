@@ -91,3 +91,21 @@ test("Bitwarden credential instances never enter MCP dynamic namespaces or conne
   expect(pluginDynamicNamespaces([bw], names)).toEqual([]);
   expect(connectorCustomInstructionsSection([bw], names)).toBe("");
 });
+
+test("a notification-only connection has no bot namespace or custom instructions", () => {
+  const notify = connection("a", {
+    installation: {
+      pluginKey: "notify",
+      manifest: { connections: [{ key: "google-calendar", notifications: { deliverTool: "deliver" } }] },
+    },
+    toolSnapshot: [
+      { name: "deliver" },
+      { name: "private_tool", _meta: { "outcomego/hostOnly": true } },
+    ],
+    instructions: "Private instructions",
+  });
+  expect(pluginDynamicNamespaces([notify], names)).toEqual([]);
+  expect(connectorCustomInstructionsSection([notify], names)).toBe("");
+  const withPublicTool = { ...notify, toolSnapshot: [...notify.toolSnapshot, { name: "public_read" }] };
+  expect(pluginDynamicNamespaces([withPublicTool], names)[0]?.tools.map((tool) => tool.name)).toEqual(["public_read"]);
+});

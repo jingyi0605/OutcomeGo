@@ -11,3 +11,4 @@ export * from "./templates";
 export * from "./runtime-components";
 export * from "./upstream";
 export * from "./messaging-limits";
+export * from "./notifications";
