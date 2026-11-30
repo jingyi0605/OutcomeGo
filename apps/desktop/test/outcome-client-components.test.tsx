@@ -28,12 +28,13 @@ if (!windowDescriptor) {
 }
 const [
   { DecisionCardView }, { OutcomeInbox }, { HumanAction },
-  { OutcomeEvolutionPanel, OutcomeRelationsPanel, NotePanel, TodoDetailPanel }, { RecoveryDiagnostics }, { ReviewPanel },
+  { OutcomeEvolutionPanel, OutcomeRelationsPanel, TodoDetailPanel }, { NotePanel }, { RecoveryDiagnostics }, { ReviewPanel },
 ] = await Promise.all([
   import("../src/renderer/components/outcomego/outcomes/inbox/decision-card"),
   import("../src/renderer/components/outcomego/outcomes/inbox/outcome-inbox"),
   import("../src/renderer/components/outcomego/outcomes/human-work/human-action"),
   import("../src/renderer/components/outcomego/outcomes/detail/outcome-kind-panels"),
+  import("../src/renderer/components/outcomego/outcomes/detail/note-panel"),
   import("../src/renderer/components/outcomego/outcomes/inbox/recovery-diagnostics"),
   import("../src/renderer/components/outcomego/outcomes/detail/review-panel"),
 ]).finally(() => {
@@ -170,7 +171,7 @@ test("cancelled ideas render no evolution controls while active ones expose full
   expect(activeHtml).toContain("Note");
 });
 
-test("unified detail panels render split children, parent source note, failed triage retry, note calendar/archive, and todo actions", () => {
+test("unified detail panels render split children, parent source note, note editing, and todo actions", () => {
   const noteOutcome = {
     ...exploreFixture,
     kind: "note" as const,
@@ -213,15 +214,14 @@ test("unified detail panels render split children, parent source note, failed tr
   const noteHtml = render(
     createElement(NotePanel, {
       outcome: noteOutcome,
-      client: { plan: async () => ({}) } as unknown as OutcomeClient,
-      busy: false,
+      client: {} as OutcomeClient,
+      bots: [{ id: fixtureIds.bot, name: "Bot" }],
       onSaved() {},
     })
   );
-  expect(noteHtml).toContain("Retry sorting");
-  expect(noteHtml).toContain("Calendar time (optional)");
-  expect(noteHtml).toContain("Archive note");
-  expect(noteHtml).toContain("Cancel note");
+  expect(noteHtml).toContain('aria-label="Note title"');
+  expect(noteHtml).toContain('aria-label="Note body"');
+  expect(noteHtml).toContain("Convert to outcome goal");
 
   const todoHtml = render(
     createElement(TodoDetailPanel, {
