@@ -22,7 +22,7 @@
 - 每个渠道插件只有一个连接器，配置字段放插件级 `setup`（`connectionKey` 指向该连接器），沿用现有桌面端详情页。
 - 宿主：Bun + TypeScript，PostgreSQL（Prisma），现有 `OutboxDelivery` 表。
 - 桌面端：Electron + React，文案需进入 i18n 目录。
-- 平台接口事实以 [接口事实记录](docs/20261130-钉钉飞书开放平台接口事实.md) 为准，标记“待实测”的内容在实现前确认。
+- 平台接口事实以 [接口事实记录](docs/20261130-钉钉飞书开放平台接口事实.md) 为准，标记“待实测”的内容在统一验收时确认，若平台行为与假设不符，先修订规格再修改代码。
 
 ### 1.4 与现有机制的关系
 
@@ -232,7 +232,7 @@ Bot Computer 上的连接器进程
 
 | 方法与路径 | 作用 | 错误 |
 | --- | --- | --- |
-| `GET /api/plugin-connections/:id/notifications` | 返回 `{ supported, subscription }`；`subscription` 未开启时为 `null` | 连接不存在 404 |
+| `GET /api/plugin-connections/:id/notifications` | 返回 `{ supported, subscription }`。尚无订阅记录时返回 `null`，已关闭的订阅仍返回设置及最近投递状态 | 连接不存在 404 |
 | `PUT /api/plugin-connections/:id/notifications` | 创建或更新订阅；关闭通知传 `enabled: false` | 连接器不支持通知 409；类别为空 400 |
 | `POST /api/plugin-connections/:id/notifications/test` | 立即投递 `test` 通知并返回结果，无需已开启订阅 | 连接器不支持通知或连接未就绪 409 |
 
@@ -263,7 +263,7 @@ Bot Computer 上的连接器进程
 | 消息 | 机器人名或群名 | 文本消息取 `ChannelMessage.content` 前 800 字；卡片取现有 `messageNotificationBody` 摘要 |
 | 测试 | `【测试】OutcomeGo 通知` | 固定说明 |
 
-每条消息（含测试）结尾固定为“请打开 OutcomeGo 处理”。超过 `maxTextChars` 时截断正文中段，标题和结尾保留。链接是否附带见 §8.2。
+每条消息（含测试）结尾固定为“请打开 OutcomeGo 处理”。超过 `maxTextChars` 时优先截断正文中段。若仅标题和结尾仍超限，保留结尾和标题开头（含类别前缀），在标题末尾加省略号。链接是否附带见 §8.2。
 
 #### 3.3.5 群通知插件的 `webhook` 连接器（阶段 1）
 
@@ -294,7 +294,7 @@ Bot Computer 上的连接器进程
 进程与状态：
 
 - 网络或平台错误时在进程内重连，不退出进程（进程退出会把连接置为故障，轮询器只处理就绪连接，不会自动恢复）。
-- 电脑重建后进程靠对话轮询重新拉起，因此收消息要求对话保持启用；对话关闭时通知仍可发送（按需启动进程，走开放接口）。
+- 电脑重建后，对话轮询会重新拉起已启用对话的就绪连接。声明了 `events` 的就绪连接还会由事件轮询拉起，即使对话关闭。关闭对话会停止向绑定机器人投递所有者单聊，匹配订阅的事件仍可唤醒例行任务，通知仍可按需启动连接器发送。
 - 配对关系、去重记录和队列放在 `OPENTEAM_PLUGIN_STATE_DIR`。去重记录保留 7 天且最多 10000 条。
 
 配对与工具：
@@ -305,13 +305,13 @@ Bot Computer 上的连接器进程
 - 首版对话只处理文本，其他类型按 Spec 009 记为媒体失败。
 - 安装说明提示同一应用只能接入一个连接。
 
-事件字段（阶段 3）：`id` 为平台消息 ID，超过 150 字符时改用其 SHA-256；`kind` 为 `message.mention` 或 `message.received`；`resourceId` 为会话 ID，`actor` 为发送者 ID（触发器匹配上限 200 字符，任务 2.1 确认实际长度）；`text` 含发送者名和正文。轮询使用 `longPoll`。
+事件字段（阶段 3）：`id` 为平台消息 ID，超过 150 字符时改用其 SHA-256；`kind` 为 `message.mention` 或 `message.received`；`resourceId` 为会话 ID，`actor` 为发送者 ID，超过触发器匹配上限 200 字符时使用 SHA-256（任务 2.1 确认实际长度），`list_chats` 返回与事件相同的会话 ID；`text` 含发送者名和正文。轮询使用 `longPoll`。飞书通过应用身份的群列表接口列出机器人所在群，并保留已观察会话作为接口暂不可用时的来源；钉钉群和两个平台的非所有者单聊由收到的消息发现。
 
 #### 3.3.7 回复去重（阶段 2）
 
 覆盖需求：8
 
-对话回复发出时不建通知，但运行结束时 Worker 会为该轮最后一条消息补建通知，所以必须在发送前去重。对类别为 `message` 且带消息标识的记录，按 `channelMessageId` 查 `ExternalOutboundDelivery`，取其连接清单中的 `messaging.platform`：
+对话回复发出时不建通知。按 Spec 009 的 D13，对话外发消息存入机器人的主会话并带有 `externalDelivery`。Worker 完成投影时沿用主会话的结论标记，为最后一条外发消息补建插件通知；原有的外部单聊手机推送和通知活动继续禁用。插件通知入队沿用机器人和会话的通知开关，并在实际投递前去重。对类别为 `message` 且带消息标识的记录，按 `channelMessageId` 查 `ExternalOutboundDelivery`，取其连接清单中的 `messaging.platform`：
 
 | 条件 | 处理 |
 | --- | --- |
@@ -454,7 +454,7 @@ Bot Computer 上的连接器进程
 - 钉钉群机器人限频较低，“每条消息”级别可能长时间积压。
 - 插件更新后连接需手动重连，所有者没注意时超过 24 小时的通知会丢弃。
 - 长连接需要连接器进程常驻；中断期间平台消息是否补发需实测。
-- 官方 SDK 能否被 `Bun.build` 打包并在 Bun 下建立长连接未验证。
+- 两款官方 SDK 已通过本地 `Bun.build` 打包，远端 Bun 下建立长连接待实测。
 - 同一应用接入多处时平台随机投递给其中一个客户端。
 
 ### 8.2 待确认项
