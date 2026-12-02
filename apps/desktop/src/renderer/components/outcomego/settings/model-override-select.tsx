@@ -191,9 +191,14 @@ export function ModelOverrideSelect({
       </div>
 
       {effectiveModel && (
-        <p className="text-[11px] text-foreground-secondary">
-          {t("Effective model")}: {effectiveModel.providerId} / {effectiveModel.modelId}
-          {effectiveModel.reasoning ? ` · ${t(reasoningLabel(effectiveModel.reasoning))}` : ""}
+        <p className="wrap-anywhere text-[11px] leading-4 text-muted-foreground">
+          {t("Effective model")}:{" "}
+          <span className="font-medium text-foreground-secondary">
+            {effectiveModel.providerId} / {effectiveModel.modelId}
+          </span>
+          {effectiveModel.reasoning && (
+            <span className="whitespace-nowrap"> · {t(reasoningLabel(effectiveModel.reasoning))}</span>
+          )}
         </p>
       )}
       {(fallbackWarning || configuredUnavailable) && (

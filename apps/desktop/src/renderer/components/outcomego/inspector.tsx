@@ -412,27 +412,26 @@ function BotSettings({
             </p>
           )}
         </div>
-        <div className="grid gap-[4px] pt-1">
-          <Label className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground">
+        <div className="grid min-w-0 gap-1.5 px-2 pt-1">
+          <Label className="text-[12px] font-normal leading-[18px] text-muted-foreground">
             {t("Model")}
           </Label>
-          <div className="px-1">
-            <ModelOverrideSelect
-              ariaLabel={t("Bot model")}
-              defaultLabel={t("Use global model")}
-              value={bot.model ?? null}
-              effectiveModel={bot.effectiveModel ?? null}
-              fallbackWarning={
-                bot.inferenceFallback
-                  ? t("Configured model is unavailable; falling back cleanly.")
-                  : null
-              }
-              onChange={async (model) => {
-                await onUpdate({ model });
-              }}
-            />
-          </div>
-          <p className="px-2 text-[11px] leading-4 text-muted-foreground">
+          <ModelOverrideSelect
+            ariaLabel={t("Bot model")}
+            className="w-full"
+            defaultLabel={t("Use global model")}
+            value={bot.model ?? null}
+            effectiveModel={bot.effectiveModel ?? null}
+            fallbackWarning={
+              bot.inferenceFallback
+                ? t("Configured model is unavailable; falling back cleanly.")
+                : null
+            }
+            onChange={async (model) => {
+              await onUpdate({ model });
+            }}
+          />
+          <p className="text-[11px] leading-4 text-pretty text-muted-foreground">
             {t("Choose a dedicated model suited to this bot's role, or clear to follow global settings.")}
           </p>
         </div>
