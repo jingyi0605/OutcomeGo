@@ -99,6 +99,7 @@ function BotSettings({
   const { t } = useI18n();
   const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);
+  const [savingNotifications, setSavingNotifications] = useState(false);
   // Voice IDs are provider-specific, so the picker follows the server's selected provider.
   const [voiceProvider, setVoiceProvider] = useState<string | null>(null);
   const [serverVoice, setServerVoice] = useState("");
@@ -265,6 +266,29 @@ function BotSettings({
             onChange={(event) => queue({ ...draft, name: event.target.value })}
             placeholder={t("Bob")}
             value={draft.name}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3 py-2 pr-2">
+          <Label
+            className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
+            htmlFor={`bot-notifications-${bot.id}`}
+          >
+            {t("Notifications")}
+          </Label>
+          <Switch
+            id={`bot-notifications-${bot.id}`}
+            checked={bot.notificationsEnabled}
+            disabled={savingNotifications}
+            onCheckedChange={async (notificationsEnabled) => {
+              setSavingNotifications(true);
+              try {
+                await onUpdate({ notificationsEnabled });
+              } catch {
+                return;
+              } finally {
+                setSavingNotifications(false);
+              }
+            }}
           />
         </div>
         <div className="grid gap-[2px]">
