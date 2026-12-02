@@ -27,6 +27,36 @@ class HttpMobileGatewayTest {
     }
 
     @Test
+    fun fallbackAlertsUseTheServerProjectionEvenWhenUnreadActivityIsNewer() {
+        val channel = Json.parseToJsonElement(
+            """
+            {
+              "unreadCount": 3,
+              "notificationState": {
+                "notificationCursor": "9007199254740995",
+                "notifications": [
+                  {"notificationSequence":"9007199254740994","title":"Group","body":"From an enabled bot"},
+                  {"notificationSequence":"9007199254740993","title":"Group","body":"Older alert"}
+                ]
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        assertEquals(
+            ConversationNotificationState(
+                cursor = 9007199254740995L,
+                latestAlert = ConversationAlert(9007199254740994L, "Group", "From an enabled bot"),
+            ),
+            channel.getValue("notificationState").jsonObject.conversationNotificationState(),
+        )
+        val muted = Json.parseToJsonElement(
+            """{"notificationCursor":"9007199254740995","notifications":[]}""",
+        ).jsonObject
+        assertEquals(ConversationNotificationState(9007199254740995L, null), muted.conversationNotificationState())
+    }
+
+    @Test
     fun botIdFromDirectKeyStripsTheServerBotPrefix() {
         val channel = Json.parseToJsonElement("""{"directKey":"bot:bot-123"}""").jsonObject
 

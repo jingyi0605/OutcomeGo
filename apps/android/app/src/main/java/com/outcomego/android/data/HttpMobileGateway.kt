@@ -556,6 +556,7 @@ class HttpMobileGateway(context: Context) :
                     notificationsMuted = channel.boolean("notificationsMuted"),
                     memberBotIds = channel.arrayAt("members").mapNotNull { it.jsonObjectOrNull()?.string("botId")?.takeIf(String::isNotBlank) },
                     notificationsEnabled = bot?.boolean("notificationsEnabled", true) ?: true,
+                    notificationState = channel.objectAt("notificationState").conversationNotificationState(),
                     imageGenerationEnabled = bot?.imageGenerationEnabled(),
                     botIcon = bot?.string("icon").orEmpty(),
                     botInstructions = bot?.string("instructions").orEmpty(),
@@ -877,6 +878,16 @@ private fun JsonElement.jsonObjectOrNull(): JsonObject? = runCatching { jsonObje
 internal fun JsonObject.imageGenerationEnabled(): Boolean? =
     (this["imageGenerationEnabled"] as? JsonPrimitive)?.booleanOrNull
 private fun JsonElement.jsonArrayOrEmpty(): List<JsonElement>? = runCatching { jsonArray }.getOrNull()
+
+internal fun JsonObject.conversationNotificationState(): ConversationNotificationState? {
+    val cursor = string("notificationCursor").toLongOrNull() ?: return null
+    val latestAlert = arrayAt("notifications").mapNotNull { element ->
+        val alert = element.jsonObjectOrNull() ?: return@mapNotNull null
+        val sequence = alert.string("notificationSequence").toLongOrNull() ?: return@mapNotNull null
+        ConversationAlert(sequence, alert.string("title"), alert.string("body"))
+    }.maxByOrNull { it.sequence }
+    return ConversationNotificationState(cursor, latestAlert)
+}
 
 internal fun JsonObject.parseRichMessage(id: String, body: String): RichMessage? {
     val richText = this["richText"]?.jsonObjectOrNull()

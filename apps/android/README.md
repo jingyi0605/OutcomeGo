@@ -35,22 +35,11 @@ ANDROID_SERIAL=emulator-5554 bash scripts/android/qa.sh instrumentation
 
 The full local sequence is available with `ANDROID_RUN_INSTRUMENTATION=1 bash scripts/android/qa.sh all`.
 
-## Notifications
+## 通知
 
-The Android client supports FCM when the deployment supplies Firebase Android
-client configuration and the worker supplies its server-side FCM credentials.
-This repository intentionally does not contain a Firebase project configuration
-file. Without one, the app uses a local notification fallback while its
-authenticated sync connection is alive: unread-count increases in other
-conversations produce local alerts with conversation tap targets. The fallback
-cannot wake a process that Android has terminated, so it does not replace FCM
-for reliable background delivery.
+部署提供 Firebase Android 客户端配置并为 worker 配置服务端 FCM 凭据后，Android 客户端即可接收 FCM 推送。仓库内没有 Firebase 项目配置。没有 FCM 时，只要已登录的同步连接仍在运行，Android 就会根据服务端返回的通知列表为其他会话显示本地提醒。该列表已应用机器人通知和群聊免打扰设置。点按提醒会打开对应会话。应用进程被 Android 终止后，后台投递依赖 FCM。
 
-To enable FCM, add the Firebase Android app configuration through the deployment
-build process, typically as `google-services.json` for the `com.outcomego.android`
-application, and keep the worker credentials outside the repository. Verify
-both the credential-free payload tests and a real device delivery test before
-calling Android notifications complete.
+启用 FCM 时，在部署构建流程中为 `com.outcomego.android` 应用提供 Firebase 配置（通常是 `google-services.json`），并将 worker 凭据保存在仓库外。验证通知功能时，运行无需凭据的载荷测试，并在真机上验证推送投递。
 
 ## One-click run/debug on the Xiaomi phone
 

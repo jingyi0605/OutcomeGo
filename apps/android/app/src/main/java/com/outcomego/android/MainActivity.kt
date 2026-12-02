@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
     private lateinit var platform: AndroidPlatformRuntime
     private var lastReadMarker: String? = null
-    private var localUnreadSnapshot: Map<String, Int>? = null
+    private var localNotificationCursors: Map<String, Long>? = null
     private var localNotificationSessionKey: String? = null
     private val sessionStore by lazy { AndroidSecureSessionStore(this) }
 
@@ -81,36 +81,33 @@ class MainActivity : ComponentActivity() {
             viewModel.state.collect { state ->
                 if (state.session == null) {
                     platform.setBackgroundSyncWanted(false)
-                    localUnreadSnapshot = null
+                    localNotificationCursors = null
                     localNotificationSessionKey = null
                     return@collect
                 }
                 val sessionKey = "${state.session.server}|${state.session.accountName}"
                 if (localNotificationSessionKey != sessionKey) {
                     localNotificationSessionKey = sessionKey
-                    localUnreadSnapshot = null
+                    localNotificationCursors = null
                 }
-                val current = state.conversations.associate { it.id to it.unread }
-                val previous = localUnreadSnapshot
+                val previous = localNotificationCursors
+                localNotificationCursors = state.conversations.mapNotNull { conversation ->
+                    conversation.notificationState?.let { conversation.id to it.cursor }
+                }.toMap()
                 val notificationsEnabled = state.features.settings.notifications.messages ||
                     state.features.settings.notifications.mentions ||
                     state.features.settings.notifications.routineRuns
                 platform.setBackgroundSyncWanted(notificationsEnabled)
                 if (previous != null && notificationsEnabled) {
-                    state.conversations
-                        .filter {
-                            !it.notificationsMuted && it.id != state.activeConversationId &&
-                                it.unread > (previous[it.id] ?: 0)
+                    state.conversations.forEach { conversation ->
+                        val alert = conversation.notificationState?.latestAlert ?: return@forEach
+                        if (conversation.id != state.activeConversationId &&
+                            alert.sequence > (previous[conversation.id] ?: 0L)
+                        ) {
+                            platform.showLocalNotification(conversation.id, alert.title, alert.body)
                         }
-                        .forEach { conversation ->
-                            platform.showLocalNotification(
-                                conversation.id,
-                                conversation.title,
-                                conversation.preview ?: "New activity",
-                            )
-                        }
+                    }
                 }
-                localUnreadSnapshot = current
             }
         }
         setContent {

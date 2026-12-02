@@ -41,6 +41,7 @@ data class Conversation(
     val working: Boolean = false,
     val notificationsMuted: Boolean = false,
     val imageGenerationEnabled: Boolean? = null,
+    val notificationState: ConversationNotificationState? = null,
 ) {
     /** Text shown under the title: the latest message, else the bot/channel description. */
     val preview: String?
@@ -50,6 +51,17 @@ data class Conversation(
     val hasCustomAvatar: Boolean
         get() = hasAvatar || !avatarPath.isNullOrBlank()
 }
+
+data class ConversationNotificationState(
+    val cursor: Long,
+    val latestAlert: ConversationAlert?,
+)
+
+data class ConversationAlert(
+    val sequence: Long,
+    val title: String,
+    val body: String,
+)
 
 /** What a bot is doing in a channel right now; drives the "typing" indicator in the chat. */
 enum class ChannelActivity {
