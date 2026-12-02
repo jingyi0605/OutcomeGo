@@ -4,6 +4,9 @@ import {
   thinkingActivity,
   advanceActivity,
   activityElapsedLabel,
+  generatedImageFileName,
+  isGeneratingImage,
+  pendingImageGeneration,
 } from "../../src/renderer/lib/thinking-activity";
 const item = (patch: Partial<RunItemView> = {}): RunItemView => ({
   id: "item",
@@ -40,6 +43,28 @@ test("only the user delivery tool marks composing; internal text and arguments s
   expect(
     thinkingActivity([item({ content: { tool: "unknown", arguments: { token: "secret" } } })])
   ).toBe("Working");
+});
+test("image generation stays active through concurrent activity and ends with the tool", () => {
+  const image = item({ content: { tool: "GenerateImage" } });
+  const reasoning = item({ id: "later", kind: "reasoning", createdAt: "2026-09-19T00:00:01Z" });
+  expect(isGeneratingImage([image, reasoning])).toBe(true);
+  expect(isGeneratingImage([item({ content: null, title: "GenerateImage" })])).toBe(true);
+  for (const status of ["pending", "completed", "failed", "cancelled"] as const) {
+    expect(isGeneratingImage([{ ...image, status }, reasoning])).toBe(false);
+  }
+  expect(isGeneratingImage([item({ kind: "reasoning", content: { tool: "GenerateImage" } })])).toBe(false);
+  expect(isGeneratingImage()).toBe(false);
+});
+test("a finished image waits for its own attachment", () => {
+  const finished = item({
+    status: "completed",
+    content: { tool: "GenerateImage", result: { details: { path: "/workspace/generated-images/sunset.png" } } },
+  });
+  expect(generatedImageFileName(finished)).toBe("sunset.png");
+  expect(generatedImageFileName({ ...finished, status: "failed" })).toBeUndefined();
+  expect(pendingImageGeneration([finished], new Set(["cover.png"]))).toBe("delivering");
+  expect(pendingImageGeneration([finished], new Set(["sunset.png"]))).toBeNull();
+  expect(pendingImageGeneration([{ ...finished, status: "running" }], new Set())).toBe("generating");
 });
 test("caption holds coalesce rapid updates and preserve semantic elapsed time", () => {
   const first = { text: "Thinking", since: 0, previous: null };

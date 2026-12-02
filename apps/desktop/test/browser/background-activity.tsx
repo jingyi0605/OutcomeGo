@@ -11,10 +11,20 @@ import type {
 import { CLIENT_CAPABILITIES } from "@outcomego/contracts/capabilities";
 import { ChatPane } from "../../src/renderer/components/outcomego/chat-pane";
 import { TooltipProvider } from "../../src/renderer/components/ui/tooltip";
+import { I18nProvider } from "../../src/renderer/lib/i18n";
+import { translateCurrent } from "../../src/renderer/lib/i18n-catalog";
 import "../../src/renderer/styles.css";
 
-// No server or desktop bridge: exercise the shipping chat with synthetic activity.
-window.fetch = async () => {
+const imageBytes = Uint8Array.from(
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR9sAAAAASUVORK5CYII="),
+  (byte) => byte.charCodeAt(0)
+);
+let imageTransfer: Promise<void> | null = null;
+window.fetch = async (input) => {
+  if (imageTransfer && /\/api\/v0\/assets\/[ab]{64}\?/.test(String(input))) {
+    await imageTransfer;
+    return new Response(imageBytes, { headers: { "content-type": "image/png" } });
+  }
   throw new Error("Network disabled in background activity test");
 };
 const bot = {
@@ -59,7 +69,7 @@ const task: SubagentActivityView = {
   createdAt: channel.createdAt,
   updatedAt: channel.createdAt,
 };
-const messages = [
+let messages = [
   {
     id: "ack",
     sequence: "1",
@@ -91,38 +101,52 @@ const items = new Map<string, RunItemView[]>([
     ],
   ],
 ]);
+const imageItem: RunItemView = {
+  id: "image",
+  runId: run.id,
+  kind: "tool",
+  status: "running",
+  title: null,
+  content: { tool: "GenerateImage" },
+  createdAt: channel.createdAt,
+  updatedAt: channel.createdAt,
+};
 const root = createRoot(document.getElementById("root")!);
 let activeRun: RunView | undefined;
 let parkedRuns: RunView[] = [];
 let tasks = [task];
+let transcriptBehind = false;
 const draw = () =>
   root.render(
     <StrictMode>
-      <TooltipProvider>
-        <main style={{ width: "min(100%, 800px)", height: "100vh", margin: "auto" }}>
-          <ChatPane
-            channel={channel}
-            selectedBot={bot}
-            botById={botById}
-            agentNameById={names}
-            capabilities={CLIENT_CAPABILITIES}
-            messages={messages}
-            runs={activeRun ? [...parkedRuns, activeRun] : parkedRuns}
-            activeRun={activeRun}
-            subagents={[...tasks]}
-            itemsByRun={items}
-            runtime={{
-              server: "ready",
-              database: "ready",
-              queue: "ready",
-              computer: "ready",
-              inference: "ready",
-            }}
-            mutate={async (operation) => operation()}
-            focusMessage={null}
-          />
-        </main>
-      </TooltipProvider>
+      <I18nProvider>
+        <TooltipProvider>
+          <main style={{ width: "min(100%, 800px)", height: "100vh", margin: "auto" }}>
+            <ChatPane
+              channel={channel}
+              selectedBot={bot}
+              botById={botById}
+              agentNameById={names}
+              capabilities={CLIENT_CAPABILITIES}
+              messages={messages}
+              runs={activeRun ? [...parkedRuns, activeRun] : parkedRuns}
+              activeRun={activeRun}
+              transcriptBehind={transcriptBehind}
+              subagents={[...tasks]}
+              itemsByRun={items}
+              runtime={{
+                server: "ready",
+                database: "ready",
+                queue: "ready",
+                computer: "ready",
+                inference: "ready",
+              }}
+              mutate={async (operation) => operation()}
+              focusMessage={null}
+            />
+          </main>
+        </TooltipProvider>
+      </I18nProvider>
     </StrictMode>
   );
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -131,9 +155,18 @@ const caption = () =>
     ?.textContent ?? null;
 const reports: string[] = [];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+async function expectVisible(selector: string) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const element = document.querySelector(selector);
+    if (element && getComputedStyle(element).visibility === "visible") return;
+    await pause(50);
+  }
+  throw new Error(`Expected visible ${selector}`);
+}
 async function expectCaption(expected: string | null, scenario: string) {
   draw();
   await pause(50);
+  const expectedText = expected === null ? null : translateCurrent(expected);
   let shimmerState: string | undefined;
   for (let i = 0; i < 60; i++) {
     const label = document.querySelector("[data-bot-thinking] .bot-thinking-label");
@@ -150,7 +183,7 @@ async function expectCaption(expected: string | null, scenario: string) {
         Number(getComputedStyle(label).opacity) === 1 &&
         shimmerState === (reducedMotion ? "none" : "running"));
     const idle = expected !== null || !document.querySelector("[data-bot-thinking]");
-    if (caption() === expected && readable && idle) {
+    if (caption() === expectedText && readable && idle) {
       if (expected === null && /Waiting for a result|Follow-up scheduled|Follow-up pending/.test(document.body.innerText)) {
         throw new Error(`${scenario}: parked work must have no status`);
       }
@@ -160,13 +193,22 @@ async function expectCaption(expected: string | null, scenario: string) {
     await pause(50);
   }
   throw new Error(
-    `${scenario}: expected ${JSON.stringify(expected)}, received ${JSON.stringify(caption())}` +
+    `${scenario}: expected ${JSON.stringify(expectedText)}, received ${JSON.stringify(caption())}` +
       (shimmerState ? ` with shimmer ${shimmerState}` : "")
   );
 }
 
-if (new URLSearchParams(location.search).has("manual")) draw();
-else
+const query = new URLSearchParams(location.search);
+if (query.has("manual")) {
+  if (query.get("manual") === "image") {
+    activeRun = run;
+    items.set(run.id, [imageItem]);
+    document.documentElement.dataset.theme = query.has("dark") ? "dark" : "light";
+    document.documentElement.classList.toggle("dark", query.has("dark"));
+    messages[0] = { ...messages[0]!, content: "I’ll generate the sunset now." };
+  }
+  draw();
+} else {
   (async () => {
     parkedRuns = [
       { ...run, id: "old-follow-up", status: "completed", requestState: "waiting", requestNextCheckAt: "2099-11-04T08:00:00Z" },
@@ -193,6 +235,65 @@ else
       tasks = [task];
       activeRun = run;
       await expectCaption("Searching the web", `${theme}: foreground caption takes priority`);
+      const searchItems = items.get(run.id)!;
+      items.set(run.id, [...searchItems, imageItem]);
+      await expectCaption("Generating a photo", `${theme}: active image tool has a dedicated caption`);
+      const canvas = document.querySelector(".image-generation-activity");
+      const light = canvas?.querySelector(".image-generation-activity-light");
+      if (!canvas || !light || canvas.getBoundingClientRect().height < 80 ||
+        getComputedStyle(light).animationName !== (reducedMotion ? "none" : "image-generation-light")) {
+        throw new Error(`${theme}: image canvas must be visible and respect motion preferences`);
+      }
+      for (const status of ["completed", "failed", "cancelled"]) {
+        items.set(run.id, [imageItem]);
+        await expectCaption("Generating a photo", `${theme}: active image canvas before ${status}`);
+        items.set(run.id, [...searchItems, { ...imageItem, status }]);
+        await expectCaption("Searching the web", `${theme}: image ${status} restores the caption`);
+        if (document.querySelector(".image-generation-activity")) {
+          throw new Error(`${theme}: image canvas persisted after ${status}`);
+        }
+      }
+      const fileName = "sunset.png";
+      items.set(run.id, [imageItem]);
+      await expectCaption("Generating a photo", `${theme}: generation starts the handoff`);
+      items.set(run.id, [{
+        ...imageItem,
+        status: "completed",
+        content: { tool: "GenerateImage", result: { details: { path: `/workspace/generated-images/${fileName}` } } },
+      }]);
+      await expectCaption("Preparing the image", `${theme}: canvas remains after tool completion`);
+      parkedRuns = [{ ...run, status: "completed" }];
+      activeRun = undefined;
+      transcriptBehind = true;
+      await expectCaption("Preparing the image", `${theme}: canvas remains while transcript catches up`);
+      await expectVisible(".image-generation-activity:not([data-overlay])");
+      let releaseImage!: () => void;
+      imageTransfer = new Promise((resolve) => { releaseImage = resolve; });
+      const earlierMessages = messages;
+      messages = [...messages, {
+        ...messages[0]!,
+        id: "generated-image-message",
+        sequence: "2",
+        content: "",
+        metadata: { attachments: [{
+          assetId: (theme === "light" ? "a" : "b").repeat(64),
+          fileName, kind: "image", mimeType: "image/png", byteSize: imageBytes.byteLength,
+          width: 1200, height: 900,
+        }] },
+      }];
+      transcriptBehind = false;
+      draw();
+      await expectVisible("[data-image-tile] .image-generation-activity[data-overlay]:not([data-ready])");
+      if (document.querySelectorAll(".image-generation-activity").length !== 1) {
+        throw new Error(`${theme}: expected a single canvas during attachment loading`);
+      }
+      releaseImage();
+      await expectVisible("[data-image-tile]:has(.image-generation-activity[data-ready]) img");
+      reports.push(`${theme}: the attachment replaces the canvas once the image loads`);
+      imageTransfer = null;
+      messages = earlierMessages;
+      parkedRuns = [];
+      items.set(run.id, searchItems);
       activeRun = undefined;
       await expectCaption(
         "Working in the background",
@@ -273,3 +374,4 @@ else
         JSON.stringify({ error: String(error), stack: error.stack, reports })
     )
   );
+}

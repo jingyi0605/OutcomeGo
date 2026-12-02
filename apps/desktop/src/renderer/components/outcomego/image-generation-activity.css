@@ -1,0 +1,89 @@
+.image-generation-activity {
+  --image-wait-base: #edf4f8;
+  --image-wait-dot: #345886;
+  --image-wait-glow: #a8dbc9;
+  --image-wait-halo: #c7c5f2;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: min(267px, 80%, calc(100% - 82px));
+  aspect-ratio: 4 / 3;
+  margin: 3px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--image-wait-dot) 14%, transparent);
+  border-radius: 12px;
+  background: linear-gradient(155deg, var(--background), var(--image-wait-base));
+}
+
+.group-activity-content + .image-generation-activity {
+  margin-inline-start: 30px;
+}
+
+.image-generation-activity[data-overlay] {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  margin: 0;
+  pointer-events: none;
+}
+
+.image-generation-activity[data-ready] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.image-generation-activity[data-ready] > * {
+  animation-play-state: paused;
+}
+
+.dark .image-generation-activity {
+  --image-wait-base: #172332;
+  --image-wait-dot: #a4bbf2;
+  --image-wait-glow: #326e66;
+  --image-wait-halo: #4c477d;
+}
+
+.image-generation-activity-light,
+.image-generation-activity-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.image-generation-activity-light {
+  inset: -38%;
+  background:
+    radial-gradient(ellipse at 33% 60%, var(--image-wait-glow), transparent 49%),
+    radial-gradient(ellipse at 67% 40%, var(--image-wait-halo), transparent 51%);
+  opacity: 0.78;
+}
+
+.image-generation-activity-dots {
+  background: radial-gradient(circle at center, var(--image-wait-dot) 1px, transparent 1.65px)
+    0 0 / 11px 11px;
+  mask-image: radial-gradient(ellipse at center, #000 8%, #0008 42%, transparent 76%);
+  opacity: 0.48;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .image-generation-activity[data-overlay] {
+    transition: opacity 180ms ease-out, visibility 180ms;
+  }
+
+  .image-generation-activity-light {
+    animation: image-generation-light 6s ease-in-out infinite alternate;
+  }
+
+  .image-generation-activity-dots {
+    animation: image-generation-dots 3.6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes image-generation-light {
+  from { transform: translate(-12%, 7%) rotate(-11deg) scale(0.9); }
+  to { transform: translate(9%, -6%) rotate(12deg) scale(1.12); }
+}
+
+@keyframes image-generation-dots {
+  from { opacity: 0.32; }
+  to { opacity: 0.66; }
+}

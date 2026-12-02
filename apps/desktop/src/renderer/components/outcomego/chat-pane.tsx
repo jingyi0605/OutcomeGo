@@ -5,7 +5,8 @@ import { isOutcomeUpdateCardMetadata, parseOutcomeChatCard } from "@outcomego/co
 import { OutcomeRequestIds } from "./outcomes/planning/outcome-client";
 import { ResourceActivityProvider } from "../../hooks/resource-activity";
 import { ThinkingCaption } from "./thinking-caption";
-import { thinkingActivity } from "../../lib/thinking-activity";
+import { generatedImageFileName, pendingImageGeneration, thinkingActivity } from "../../lib/thinking-activity";
+import { ImageGenerationCanvas } from "./image-generation-canvas";
 import { EXECUTING_ASYNC_TASK_STATUSES } from "../../lib/async-tasks";
 import {
   firstUnreadMessageId,
@@ -143,7 +144,7 @@ import {
 } from "../ui/dropdown-menu";
 import { BotAvatar } from "./avatar";
 import { EmojiPanel, EmojiPicker, MoreEmojiIcon, QUICK_REACTIONS } from "./emoji/picker";
-import { MessageImageGallery } from "./image-attachment";
+import { type DisplayImage, MessageImageGallery } from "./image-attachment";
 import { isWindowVisible } from "../../lib/window-visibility";
 
 const RichMessage = lazy(() =>
@@ -362,15 +363,18 @@ interface MessageTimelineEntry {
 
 const streamedReplyKey = (runId: string, clientId: string) => `reply:${runId}:${clientId}`;
 
-const messageImages = (message: ChannelMessageView) =>
-  messageAssets(message)
+const messageImages = (message: ChannelMessageView, sourceRunItems?: readonly RunItemView[]) => {
+  const generatedFiles = sourceRunItems?.map(generatedImageFileName);
+  return messageAssets(message)
     .filter((attachment) => attachment.kind === "image")
     .map((attachment) => ({
       url: api.assetUrl(attachment),
       alt: attachment.alt ?? attachment.fileName,
       width: attachment.width,
       height: attachment.height,
+      generated: generatedFiles?.includes(attachment.fileName),
     }));
+};
 
 const copyMessage = (message: ChannelMessageView) => {
   if (!navigator.clipboard) return;
@@ -406,6 +410,7 @@ const MessageRow = memo(function MessageRow({
   streaming,
   delivery,
   sendingSinceMs,
+  sourceRunItems,
   onCancelSend,
   onDeleteSend,
   onResendSend,
@@ -434,6 +439,7 @@ const MessageRow = memo(function MessageRow({
   streaming?: boolean;
   delivery: DurableSendRecord | null;
   sendingSinceMs: number | null;
+  sourceRunItems?: readonly RunItemView[];
   onCancelSend: (nonce: string) => Promise<void>;
   onDeleteSend: (nonce: string) => Promise<void>;
   onResendSend: (nonce: string) => Promise<void>;
@@ -468,8 +474,8 @@ const MessageRow = memo(function MessageRow({
   const stagedFileAttachments = stagedAttachments.filter(
     (attachment) => attachment.kind !== "image" || !attachment.previewUri
   );
-  const images = [
-    ...messageImages(message),
+  const images: DisplayImage[] = [
+    ...messageImages(message, sourceRunItems),
     ...stagedImageAttachments.map((attachment) => ({
       url: attachment.previewUri as string,
       alt: attachment.alt ?? attachment.fileName,
@@ -614,7 +620,7 @@ const MessageRow = memo(function MessageRow({
         <Message
           className={`group/message${separatedFromPrevious && !hasAgentGutter ? " mt-3" : ""}`}
           data-group-author={hasAgentGutter || undefined}
-          data-enter={entranceActive ? "new" : undefined}
+          data-enter={entranceActive && !images.some((image) => image.generated) ? "new" : undefined}
           data-message-address={channelMessageAddress(message)}
           data-message-id={message.id}
           data-reply-preview={streaming ? "" : undefined}
@@ -924,6 +930,7 @@ const BotThinkingSlot = memo(function BotThinkingSlot({
   group = false,
   groupActivity,
   groupStart = false,
+  imageWaiting = false,
 }: {
   bot?: BotView;
   phase: ThinkingPhase;
@@ -931,6 +938,7 @@ const BotThinkingSlot = memo(function BotThinkingSlot({
   group?: boolean;
   groupActivity?: GroupActivity;
   groupStart?: boolean;
+  imageWaiting?: boolean;
 }) {
   const { t } = useI18n();
   const name = bot?.name ?? t("Bot");
@@ -938,7 +946,11 @@ const BotThinkingSlot = memo(function BotThinkingSlot({
   return (
     <div
       aria-hidden={!mounted}
-      className={cn("flex h-9 shrink-0 items-center", groupStart && "mt-3")}
+      className={cn(
+        "flex shrink-0",
+        imageWaiting ? "flex-col" : "h-9 items-center",
+        groupStart && "mt-3"
+      )}
       data-active={phase === "visible" || undefined}
       data-bot-thinking-slot=""
       data-phase={phase}
@@ -950,6 +962,7 @@ const BotThinkingSlot = memo(function BotThinkingSlot({
           aria-hidden={phase === "exiting" || undefined}
           className={cn(
             "bot-thinking-content flex min-w-0 items-center gap-2",
+            imageWaiting && "h-9",
             group && "group-activity-content"
           )}
           data-bot-thinking=""
@@ -966,6 +979,7 @@ const BotThinkingSlot = memo(function BotThinkingSlot({
           )}
         </div>
       ) : null}
+      {mounted && imageWaiting && <ImageGenerationCanvas />}
     </div>
   );
 });
@@ -1693,6 +1707,26 @@ export const ChatPane = memo(function ChatPane({
     committedGroupRuns.current = retained;
     return groupChatActivity(activeRuns, botById, itemsByRun, retained);
   }, [botById, channel.id, channel.kind, itemsByRun, runs]);
+  const lastImageRun = useRef<string | null>(null);
+  const imageActivity = (() => {
+    for (const run of runs) {
+      if (run.channelId !== channel.id) continue;
+      if (run.status !== "running" &&
+        !(run.status === "completed" && transcriptBehind && lastImageRun.current === run.id)) continue;
+      const items = itemsByRun.get(run.id);
+      if (!items?.length) continue;
+      const delivered = new Set(mainMessages.flatMap((message) =>
+        message.sender === "agent" && message.sourceRunId === run.id
+          ? messageAssets(message).filter((asset) => asset.kind === "image").map((asset) => asset.fileName)
+          : []
+      ));
+      const status = pendingImageGeneration(items, delivered);
+      if (status) return { runId: run.id, botId: run.botId, status };
+    }
+    return null;
+  })();
+  lastImageRun.current = imageActivity?.runId ?? null;
+  const imageStatus = imageActivity?.status;
   const hasBackgroundTask = useMemo(
     () =>
       channel.kind === "bot_dm" &&
@@ -1711,12 +1745,12 @@ export const ChatPane = memo(function ChatPane({
   );
   const finishingStream = latestMessageWasStreamed && activeRun &&
     latestMessage?.sourceRunId === activeRun.id && messageMetadata(latestMessage).end_turn === true;
-  const suppressThinking = Boolean(visiblePreview) || finishingStream;
-  const wantsThinkingIndicator = groupActivity
+  const suppressThinking = !imageStatus && (Boolean(visiblePreview) || finishingStream);
+  const wantsThinkingIndicator = Boolean(imageStatus) || (groupActivity
     ? groupActivity.workers.length + groupActivity.readers.length > 0
     : Boolean(
         (activeRun || hasBackgroundTask) && !(visibleMessages.length === 0 && onboardingInProgress)
-      );
+      ));
   // A run usually starts from a message this transcript has not received yet.
   // Appearing first, the indicator would then be pushed down by that message.
   // Only its appearance waits; an indicator already showing stays put.
@@ -1732,15 +1766,12 @@ export const ChatPane = memo(function ChatPane({
     thinkingShownRef.current = thinkingPhase !== "hidden";
   }, [thinkingPhase]);
   const thinkingText = useMemo(() => {
-    return (
-      groupActivity?.text ??
-      (hasBackgroundTask && !activeRun
-        ? t("Working in the background")
-        : // `thinkingActivity` returns English sentinels ("Thinking"/"Working"/"Typing")
-          // that other code compares by identity, plus already-translated tool captions.
-          t(thinkingActivity(activeRun ? itemsByRun.get(activeRun.id) : undefined)))
-    );
-  }, [activeRun, groupActivity, hasBackgroundTask, itemsByRun, t]);
+    if (imageStatus === "generating") return t("Generating a photo");
+    if (imageStatus === "delivering") return t("Preparing the image");
+    if (groupActivity) return groupActivity.text;
+    if (hasBackgroundTask && !activeRun) return t("Working in the background");
+    return t(thinkingActivity(activeRun ? itemsByRun.get(activeRun.id) : undefined));
+  }, [activeRun, imageStatus, groupActivity, hasBackgroundTask, itemsByRun, t]);
   const unreadMessageId = firstUnreadMessageId(mainMessages, unreadVisit.current.through);
   const lastThinkingText = useRef({ channelId: channel.id, text: thinkingText });
   if (showThinkingIndicator || lastThinkingText.current.channelId !== channel.id) {
@@ -1756,7 +1787,7 @@ export const ChatPane = memo(function ChatPane({
         : 40
       : 0;
   const renderedTimeline = useMemo(() => {
-    const transcriptTimeline = timeline;
+    let transcriptTimeline = timeline;
     if (visiblePreview) {
       const id = streamedReplyKey(visiblePreview.runId, visiblePreview.clientId);
       const createdAt = activeRun?.createdAt ?? transcriptTimeline.at(-1)?.createdAt ?? channel.createdAt;
@@ -1781,7 +1812,7 @@ export const ChatPane = memo(function ChatPane({
         delivery: null,
         streaming: true,
       };
-      return [...transcriptTimeline, entry];
+      transcriptTimeline = [...transcriptTimeline, entry];
     }
     if (!thinkingMounted) return transcriptTimeline;
     return [
@@ -1792,11 +1823,11 @@ export const ChatPane = memo(function ChatPane({
         createdAt:
           activeRun?.createdAt ?? transcriptTimeline.at(-1)?.createdAt ?? channel.createdAt,
         phase: thinkingPhase,
-        bot: activeRun ? botById.get(activeRun.botId) : selectedBot,
+        bot: imageActivity ? botById.get(imageActivity.botId) : activeRun ? botById.get(activeRun.botId) : selectedBot,
       },
     ];
-  }, [activeRun, botById, channel.createdAt, channel.id, selectedBot, thinkingMounted, thinkingPhase, timeline, visiblePreview]);
-  const latestEntry = renderedTimeline.at(-1);
+  }, [activeRun, botById, channel.createdAt, channel.id, imageActivity?.botId, selectedBot, thinkingMounted, thinkingPhase, timeline, visiblePreview]);
+  const latestEntry = renderedTimeline.at(visiblePreview && thinkingMounted ? -2 : -1);
   const messageGroups = latestEntry?.type === "message" && latestEntry.streaming
     ? [...mainMessages, latestEntry.message]
     : mainMessages;
@@ -1944,6 +1975,7 @@ export const ChatPane = memo(function ChatPane({
                             bot={entry.bot}
                             phase={entry.phase}
                             activity={lastThinkingText.current.text}
+                            imageWaiting={entry.phase === "visible" && Boolean(imageStatus)}
                             group={channel.kind === "group"}
                             groupStart={
                               channel.kind === "group" &&
@@ -2022,6 +2054,9 @@ export const ChatPane = memo(function ChatPane({
                               })()
                             )}
                             message={entry.message}
+                            sourceRunItems={entry.message.sender === "agent" && entry.message.sourceRunId
+                              ? itemsByRun.get(entry.message.sourceRunId)
+                              : undefined}
                             delivery={entry.delivery}
                             sendingSinceMs={
                               entry.delivery?.nonce === sendProgress?.nonce

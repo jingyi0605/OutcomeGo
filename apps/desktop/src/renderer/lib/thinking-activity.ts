@@ -1,6 +1,38 @@
 import type { RunItemView } from "@outcomego/contracts";
 import { translateCurrent } from "./i18n-catalog";
 
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
+}
+
+function toolName(item: RunItemView): string {
+  const tool = record(item.content)?.tool;
+  return typeof tool === "string" ? tool : (item.title ?? "");
+}
+
+export function generatedImageFileName(item: RunItemView): string | undefined {
+  if (item.kind !== "tool" || item.status !== "completed" || toolName(item) !== "GenerateImage") return;
+  const path = record(record(record(item.content)?.result)?.details)?.path;
+  if (typeof path === "string") return /\/generated-images\/([^/]+)$/.exec(path)?.[1];
+}
+
+export function pendingImageGeneration(
+  items: readonly RunItemView[],
+  delivered: ReadonlySet<string>
+): "generating" | "delivering" | null {
+  if (isGeneratingImage(items)) return "generating";
+  return items.some((item) => {
+    const name = generatedImageFileName(item);
+    return name !== undefined && !delivered.has(name);
+  }) ? "delivering" : null;
+}
+
+export function isGeneratingImage(items: readonly RunItemView[] = []): boolean {
+  return items.some(
+    (item) => item.kind === "tool" && item.status === "running" && toolName(item) === "GenerateImage"
+  );
+}
+
 /** Project only active runtime items; never display tool arguments or reasoning text. */
 export function thinkingActivity(items: readonly RunItemView[] = []): string {
   let latest: RunItemView | undefined;
@@ -19,12 +51,7 @@ export function thinkingActivity(items: readonly RunItemView[] = []): string {
   if (latest.kind === "file_change") return translateCurrent("Drafting the file");
   if (latest.kind === "compaction") return translateCurrent("Organizing context");
   // Runtime agent text is internal, not necessarily a message being sent to the user.
-  const content =
-    latest.content && typeof latest.content === "object"
-      ? (latest.content as Record<string, unknown>)
-      : {};
-  const tool = typeof content.tool === "string" ? content.tool : (latest.title ?? "");
-  switch (tool) {
+  switch (toolName(latest)) {
     case "SendToUser":
       return "Typing";
     case "read":

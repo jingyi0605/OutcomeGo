@@ -6,6 +6,7 @@ import { useResourceActive } from "../../hooks/resource-activity";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
 import { imageRowWidth, planImageRow } from "./attachment-visuals";
+import { ImageGenerationCanvas } from "./image-generation-canvas";
 import { Dialog, DialogContent, DialogDescription, DialogPortal, DialogTitle } from "../ui/dialog";
 
 export interface DisplayImage {
@@ -13,6 +14,7 @@ export interface DisplayImage {
   alt?: string;
   width?: number;
   height?: number;
+  generated?: boolean;
 }
 
 /**
@@ -58,13 +60,25 @@ export function ImageAttachment({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [loadedSource, setLoadedSource] = useState<string | null>(null);
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  const previewRef = useRef<HTMLImageElement>(null);
   const resourcesActive = useResourceActive();
   const label = image.alt?.trim() || t("Image");
   const rawSource = image.url.startsWith("/api/")
     ? new URL(image.url, API_BASE).toString()
     : image.url;
-  const fetchedSource = useAuthenticatedResource(rawSource, { enabled: resourcesActive });
+  const fetchedSource = useAuthenticatedResource(rawSource, {
+    enabled: resourcesActive,
+    onError: image.generated ? () => setFailedSource(rawSource) : undefined,
+  });
   const source = useSettledImageSource(fetchedSource);
+  const ready = source !== null && source === loadedSource;
+  const showCanvas = image.generated && failedSource !== rawSource;
+  useLayoutEffect(() => {
+    const preview = previewRef.current;
+    if (showCanvas && source && preview?.complete && preview.naturalWidth) setLoadedSource(source);
+  }, [showCanvas, source]);
   // Reserve the frame from attachment metadata before fetching/decoding bytes.
   // Images without dimensions keep the fallback frame even after load, so
   // revisiting a chat or remounting a virtual row cannot change its height.
@@ -114,13 +128,17 @@ export function ImageAttachment({
               className={cn(
                 variant === "message" ? "size-full object-contain" : "size-full object-cover"
               )}
-              decoding="async"
-              loading={variant === "composer" ? "eager" : "lazy"}
+              decoding={showCanvas ? "sync" : "async"}
+              loading={variant === "composer" || showCanvas ? "eager" : "lazy"}
               onContextMenu={(event) => event.stopPropagation()}
+              onLoad={image.generated ? () => setLoadedSource(source) : undefined}
+              onError={image.generated ? () => setFailedSource(rawSource) : undefined}
+              ref={image.generated ? previewRef : undefined}
               src={source}
             />
           ) : null}
         </button>
+        {showCanvas && <ImageGenerationCanvas overlay ready={ready} />}
         {onRemove && (
           <button
             aria-label={t("Remove {name}", { name: label })}

@@ -3460,6 +3460,7 @@ export const sourceTranslations: Record<string, string> = {
   "Drafting the file": "正在起草文件",
   "Enter your server's address, like {example}.": "请输入服务器地址，例如 {example}。",
   "Generating a photo": "正在生成图片",
+  "Preparing the image": "正在准备图片",
   "Just now": "刚刚",
   "Leave the username and password out of the address. You'll sign in on the next screen.":
     "请不要在地址中填写用户名和密码。你将在下一步登录。",
