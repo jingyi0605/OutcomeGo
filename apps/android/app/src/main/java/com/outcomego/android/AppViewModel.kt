@@ -40,6 +40,9 @@ import com.outcomego.features.CHANNEL_LIBRARY_PIN_LIMIT
 import com.outcomego.features.ChannelLibraryItem
 import com.outcomego.features.ChannelLibraryState
 import com.outcomego.features.FeatureGateway
+import com.outcomego.features.ImageGenerationSettings
+import com.outcomego.features.ImageModelRef
+import com.outcomego.features.ImageTestMode
 import com.outcomego.features.FeatureLoadState
 import com.outcomego.features.FeatureOperationState
 import com.outcomego.features.LiveFeatureGateway
@@ -1341,6 +1344,24 @@ class AppViewModel @JvmOverloads constructor(
             )
         }
     }
+
+    fun setBotImageGeneration(conversation: Conversation, enabled: Boolean) {
+        val botId = conversation.botId ?: return
+        runConversationMutation {
+            request(
+                HttpMethod.PATCH,
+                "/api/v0/bots/${Uri.encode(botId)}",
+                buildJsonObject { put("imageGenerationEnabled", enabled) },
+            )
+        }
+    }
+
+    suspend fun loadImageGeneration(catalog: Boolean) = activeFeatureGateway.loadImageGeneration(catalog)
+
+    suspend fun saveImageGeneration(settings: ImageGenerationSettings) = activeFeatureGateway.saveImageGeneration(settings)
+
+    suspend fun testImageGeneration(model: ImageModelRef, mode: ImageTestMode) =
+        activeFeatureGateway.testImageGeneration(model, mode)
 
     fun deleteConversation(conversation: Conversation) {
         runConversationMutation {

@@ -100,6 +100,8 @@ internal fun BotDetailsScreen(
     onDelete: (Conversation) -> Unit,
     onDuplicate: (Conversation) -> Unit,
     onNotifications: (Conversation, Boolean) -> Unit,
+    onImageGeneration: (Conversation, Boolean) -> Unit,
+    imageGenerationConfigured: Boolean?,
     onShare: () -> Unit,
 ) {
     var moreMenuVisible by remember { mutableStateOf(false) }
@@ -286,6 +288,29 @@ internal fun BotDetailsScreen(
                             conversation?.let { row -> onNotifications(row, it) }
                         },
                     )
+                }
+            }
+            if (conversation != null && conversation.imageGenerationEnabled != null) {
+                val enabled = conversation.imageGenerationEnabled
+                Spacer(Modifier.height(12.dp))
+                SpatialGroupedSection(
+                    tier = GlassTier.Card,
+                    footer = if (enabled && imageGenerationConfigured == false)
+                        localizedText("Configure a generation model in Settings → Image generation first.", "请先在「设置 → 图片生成」配置生图模型。")
+                    else null,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            localizedText("Image generation", "图片生成"),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(checked = enabled, onCheckedChange = { onImageGeneration(conversation, it) })
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))

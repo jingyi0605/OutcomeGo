@@ -102,6 +102,7 @@ fun SettingsScreen(
     onProviders: () -> Unit,
     onRealtimeVoice: () -> Unit,
     onWebProviders: () -> Unit,
+    onImageGeneration: () -> Unit,
     onOutbox: () -> Unit,
     onAccount: () -> Unit,
     onPlugins: () -> Unit,
@@ -370,6 +371,8 @@ fun SettingsScreen(
                         SettingsActionRow(text("Organize conversations", "整理会话"), text("Rename sections and manage hidden conversations", "重命名分区并管理隐藏会话"), onSidebar)
                         SettingsDivider()
                         SettingsActionRow(text("AI model", "AI 模型"), text("Choose the provider and model used by bots", "选择 Bot 使用的服务商和模型"), onProviders)
+                        SettingsDivider()
+                        SettingsActionRow(text("Image generation", "图片生成"), text("Manage generation and editing models", "管理生图和改图模型"), onImageGeneration)
                         SettingsDivider()
                         SettingsActionRow(text("Realtime voice", "实时语音"), text("Configure speech providers for realtime conversations", "配置实时对话的语音服务商"), onRealtimeVoice)
                         SettingsDivider()
@@ -1135,6 +1138,258 @@ private fun VoiceField(title: String, value: String, placeholder: String, hint: 
         Text(title, fontWeight = FontWeight.Medium, color = SpatialTheme.colors.textPrimary)
         hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = SpatialTheme.colors.textSecondary) }
         SettingsTextField(value, onChange, placeholder)
+    }
+}
+
+@Composable
+fun ImageGenerationSettingsScreen(
+    load: suspend (Boolean) -> Result<ImageGenerationSettings?>,
+    save: suspend (ImageGenerationSettings) -> Result<ImageGenerationSettings>,
+    test: suspend (ImageModelRef, ImageTestMode) -> Result<ImageTestResult>,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var view by remember { mutableStateOf<ImageGenerationSettings?>(null) }
+    var unsupported by remember { mutableStateOf(false) }
+    var loadFailure by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    var model by remember { mutableStateOf<ImageModelRef?>(null) }
+    var editModel by remember { mutableStateOf<ImageModelRef?>(null) }
+    var limit by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val loadErrorText = localizedText("Could not load image generation settings.", "无法加载图片生成设置。")
+    val saveErrorText = localizedText("Could not save image generation settings.", "无法保存图片生成设置。")
+    val testErrorText = localizedText("Could not test the image model.", "无法测试图片模型。")
+    val savedText = localizedText("Image generation settings saved.", "已保存图片生成设置。")
+    val validImageText = localizedText("The provider returned a valid image.", "供应商返回了有效的图片。")
+    fun applySettings(settings: ImageGenerationSettings) {
+        model = settings.model
+        editModel = settings.editModel
+        limit = settings.maxCallsPerTurn?.toString().orEmpty()
+    }
+    LaunchedEffect(attempt) {
+        loadFailure = null
+        load(true).onSuccess { settings ->
+            if (settings == null) unsupported = true
+            else {
+                view = settings
+                applySettings(settings)
+            }
+        }.onFailure { loadFailure = it.message ?: loadErrorText }
+    }
+    val maximum = limit.trim().toIntOrNull()
+    val validLimit = limit.isBlank() || maximum != null && maximum in 1..100
+    val generationReady = model?.modelId?.isNotBlank() == true
+    val effectiveEdit = editModel ?: model
+    val canSave = validLimit && (model == null || generationReady) && (editModel == null || editModel?.modelId?.isNotBlank() == true)
+    fun clearModel() {
+        model = null
+        editModel = null
+    }
+    fun testModel(ref: ImageModelRef, mode: ImageTestMode) {
+        busy = true
+        feedback = null
+        scope.launch {
+            try {
+                test(ref.copy(modelId = ref.modelId.trim()), mode).onSuccess {
+                    val message = if (it.message == "The provider returned a valid image.") validImageText else it.message
+                    feedback = it.ok to message
+                }.onFailure { feedback = false to (it.message ?: testErrorText) }
+            } finally {
+                busy = false
+            }
+        }
+    }
+    FeaturePage(localizedText("Image generation", "图片生成"), onBack = onBack, settingsStyle = true) {
+        val current = view
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()
+                .padding(horizontal = SpatialSpacing.md, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                unsupported -> Text(localizedText(
+                    "Update the server to use image generation.",
+                    "请升级服务器以使用图片生成。",
+                ))
+                loadFailure != null -> {
+                    Text(loadFailure.orEmpty(), color = SpatialTheme.colors.danger)
+                    TextButton(onClick = { attempt++ }) { Text(localizedText("Try again", "重试")) }
+                }
+                current == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> {
+                    current.catalogError?.let { reason ->
+                        val message = when (reason) {
+                            "Could not reach the computer for image generation." -> localizedText(reason, "暂时无法连接电脑以加载图片供应商。")
+                            "This computer version does not support image generation." -> localizedText(reason, "当前电脑版本不支持图片生成。")
+                            else -> reason
+                        }
+                        Text(message, color = SpatialTheme.colors.danger)
+                    }
+                    SettingsGroup {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ImageModelSettingsFields(
+                                title = localizedText("Generation model", "生图模型"),
+                                selection = model,
+                                providers = current.providers,
+                                enabled = !busy,
+                                onChange = { selected -> if (selected == null) clearModel() else model = selected },
+                            )
+                            SettingsDivider()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(localizedText("Use a separate edit model", "使用独立改图模型"))
+                                    if (editModel == null) Text(
+                                        localizedText("Follow generation model", "继承生图模型"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SpatialTheme.colors.textSecondary,
+                                    )
+                                }
+                                Switch(
+                                    checked = editModel != null,
+                                    enabled = generationReady && !busy,
+                                    onCheckedChange = { editModel = if (it) model else null },
+                                )
+                            }
+                            if (editModel != null) ImageModelSettingsFields(
+                                title = localizedText("Edit model", "改图模型"),
+                                selection = editModel,
+                                providers = current.providers,
+                                enabled = generationReady && !busy,
+                                onChange = { editModel = it },
+                            )
+                            SettingsDivider()
+                            SpatialGlassTextField(
+                                value = limit,
+                                onValueChange = { limit = it },
+                                label = localizedText("Image calls per turn", "单回合图片调用上限"),
+                                enabled = !busy,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
+                            Text(
+                                localizedText("Leave blank for unlimited calls. Enter a whole number from 1 to 100.", "留空表示不限。请输入 1 至 100 的整数。"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (validLimit) SpatialTheme.colors.textSecondary else SpatialTheme.colors.danger,
+                            )
+                        }
+                    }
+                    Text(
+                        localizedText("Images selected for editing are uploaded to the chosen provider.", "改图时选中的图片会上传给所选供应商。"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SpatialPrimaryButton(
+                            label = localizedText("Save", "保存"),
+                            enabled = canSave && !busy,
+                            onClick = {
+                                busy = true
+                                feedback = null
+                                scope.launch {
+                                    try {
+                                        val generation = model?.let { it.copy(modelId = it.modelId.trim()) }
+                                        val editing = editModel?.let { it.copy(modelId = it.modelId.trim()) }
+                                        save(current.copy(model = generation, editModel = editing, maxCallsPerTurn = maximum))
+                                            .onSuccess { saved ->
+                                                view = saved.copy(providers = current.providers, catalogError = current.catalogError)
+                                                applySettings(saved)
+                                                feedback = true to savedText
+                                            }
+                                            .onFailure { feedback = false to (it.message ?: saveErrorText) }
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = ::clearModel, enabled = model != null && !busy) {
+                            Text(localizedText("Clear generation model", "清除生图模型"))
+                        }
+                    }
+                    Text(
+                        localizedText("Tests make a real request and may incur a charge.", "测试会发起真实请求，可能产生费用。"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = generationReady && !busy, onClick = { model?.let { testModel(it, ImageTestMode.Generate) } }) {
+                            Text(localizedText("Test generation", "测试生成"))
+                        }
+                        TextButton(
+                            enabled = generationReady && effectiveEdit?.modelId?.isNotBlank() == true && !busy,
+                            onClick = { effectiveEdit?.let { testModel(it, ImageTestMode.Edit) } },
+                        ) {
+                            Text(localizedText("Test editing", "测试改图"))
+                        }
+                    }
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    feedback?.let { (ok, message) ->
+                        Text(message, color = if (ok) SpatialTheme.colors.textSecondary else SpatialTheme.colors.danger)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageModelSettingsFields(
+    title: String,
+    selection: ImageModelRef?,
+    providers: List<ImageProvider>,
+    enabled: Boolean,
+    onChange: (ImageModelRef?) -> Unit,
+) {
+    val providerId = selection?.providerId.orEmpty()
+    val provider = providers.firstOrNull { it.providerId == providerId }
+    val providerOptions = (listOf("") + providers.map { it.providerId } + providerId).distinct()
+    val manual = localizedText("Enter a model ID", "手动输入模型 ID")
+    val supported = localizedText("Supports image editing", "支持改图")
+    val editOnly = localizedText("Editing only", "仅支持改图")
+    val unsupported = localizedText("Image editing unavailable", "不支持改图")
+    val unknown = localizedText("Image editing capability unknown", "改图能力未知")
+    val choose = localizedText("Choose a provider", "选择供应商")
+    fun capability(model: ImageModel?) = when (model?.editing) {
+        true -> if (model.textToImage == false) editOnly else supported
+        false -> unsupported
+        null -> unknown
+    }
+    Text(title, style = MaterialTheme.typography.titleSmall)
+    DropdownSelectorField(
+        selectedValue = providerId,
+        options = providerOptions,
+        optionLabel = { id -> providers.firstOrNull { it.providerId == id }?.name ?: id.ifBlank { choose } },
+        onSelect = { id ->
+            if (id != providerId) onChange(id.takeIf(String::isNotBlank)?.let { ImageModelRef(it, "") })
+        },
+        label = localizedText("Provider", "供应商"),
+        enabled = enabled,
+        style = SelectorFieldStyle.Settings,
+    )
+    val candidates = provider?.models.orEmpty()
+    val candidate = candidates.firstOrNull { it.modelId == selection?.modelId?.trim() }
+    if (candidates.isNotEmpty()) DropdownSelectorField(
+        selectedValue = candidate?.modelId.orEmpty(),
+        options = listOf("") + candidates.map { it.modelId },
+        optionLabel = { id -> candidates.firstOrNull { it.modelId == id }?.let { "${it.name} · ${capability(it)}" } ?: manual },
+        onSelect = { id -> onChange(ImageModelRef(providerId, id)) },
+        label = localizedText("Model", "模型"),
+        enabled = enabled,
+        style = SelectorFieldStyle.Settings,
+    )
+    SpatialGlassTextField(
+        value = selection?.modelId.orEmpty(),
+        onValueChange = { id -> selection?.let { onChange(it.copy(modelId = id)) } },
+        label = localizedText("Model ID", "模型 ID"),
+        enabled = enabled && providerId.isNotBlank(),
+    )
+    if (selection?.modelId?.isNotBlank() == true) {
+        Text(capability(candidate), style = MaterialTheme.typography.bodySmall, color = SpatialTheme.colors.textSecondary)
+    }
+    provider?.message?.let { message ->
+        val text = if (message == "No image models were listed. Enter a model ID manually.")
+            localizedText(message, "未列出图片模型，请手动输入模型 ID。") else message
+        Text(text, style = MaterialTheme.typography.bodySmall, color = SpatialTheme.colors.textSecondary)
     }
 }
 

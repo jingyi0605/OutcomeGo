@@ -596,6 +596,34 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
         client.request(HttpMethod.POST, "/api/v0/server-settings/web-providers/check", buildJsonObject { put("tool", tool); put("provider", providerId) }).webCheck()
     }
 
+    override suspend fun loadImageGeneration(catalog: Boolean): Result<ImageGenerationSettings?> = runCatching {
+        val path = if (catalog) IMAGE_GENERATION_SETTINGS_PATH else "$IMAGE_GENERATION_SETTINGS_PATH?catalog=false"
+        try {
+            client.request(HttpMethod.GET, path).imageGenerationSettings()
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun saveImageGeneration(settings: ImageGenerationSettings): Result<ImageGenerationSettings> = runCatching {
+        val body = buildJsonObject {
+            put("model", settings.model?.json() ?: JsonNull)
+            put("editModel", settings.editModel?.json() ?: JsonNull)
+            put("maxCallsPerTurn", settings.maxCallsPerTurn?.let { JsonPrimitive(it) } ?: JsonNull)
+        }
+        client.request(HttpMethod.PUT, IMAGE_GENERATION_SETTINGS_PATH, body).imageGenerationSettings()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun testImageGeneration(model: ImageModelRef, mode: ImageTestMode): Result<ImageTestResult> = runCatching {
+        val body = buildJsonObject {
+            put("providerId", model.providerId)
+            put("modelId", model.modelId)
+            put("mode", mode.wireValue)
+        }
+        val result = client.request(HttpMethod.POST, "$IMAGE_GENERATION_SETTINGS_PATH/test", body)
+        ImageTestResult(result.boolean("ok"), result.string("message"), result.int("durationMs"))
+    }.onFailure { if (it is CancellationException) throw it }
+
     override suspend fun loadVoiceSettings(): Result<VoiceSettings> = runCatching {
         client.request(HttpMethod.GET, "/api/v0/server-settings/voice").voiceSettings()
     }
@@ -921,6 +949,42 @@ private fun JsonObject.webTool(name: String): List<WebProvider> {
 }
 
 private fun JsonObject.webCheck() = WebProviderCheck(boolean("passed"), string("message"), string("checkedAt").ifBlank { null })
+
+private fun ImageModelRef.json() = buildJsonObject {
+    put("providerId", providerId)
+    put("modelId", modelId)
+}
+
+private fun JsonObject.imageGenerationSettings(): ImageGenerationSettings {
+    fun model(name: String) = this[name]?.jsonObjectOrNull()?.let {
+        ImageModelRef(it.string("providerId"), it.string("modelId"))
+    }
+    return ImageGenerationSettings(
+        model = model("model"),
+        editModel = model("editModel"),
+        effectiveEditModel = model("effectiveEditModel"),
+        maxCallsPerTurn = nullableInt("maxCallsPerTurn"),
+        providers = array("providers").mapNotNull { value ->
+            val provider = value.jsonObjectOrNull() ?: return@mapNotNull null
+            ImageProvider(
+                provider.string("providerId"),
+                provider.string("name"),
+                provider.array("models").mapNotNull models@{ candidate ->
+                    val entry = candidate.jsonObjectOrNull() ?: return@models null
+                    ImageModel(
+                        entry.string("modelId"), entry.string("name"),
+                        entry.nullableString("textToImage")?.toBooleanStrictOrNull(),
+                        entry.nullableString("editing")?.toBooleanStrictOrNull(),
+                        entry.nullableInt("maxInputImages"),
+                    )
+                },
+                provider.nullableString("message"),
+            )
+        },
+        catalogError = nullableString("catalogError"),
+    )
+}
+
 private fun JsonObject.voiceSettings(): VoiceSettings {
     fun provider(name: String) = objectAt(name).let {
         VoiceProviderSettings(

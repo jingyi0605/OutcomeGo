@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "../../ui/alert-dialog";
 import { SettingsSelectContent } from "./select-content";
+import { ImageGenerationSettings } from "./image-generation";
 import { useModelSetup } from "../../../hooks/use-model-setup";
 import { providerName } from "../../../lib/provider-names";
 import { LoadingOrb } from "../../ui/loading-orb";
@@ -388,6 +389,11 @@ export default function ModelSettings() {
           ) : null}
         </div>
       ) : null}
+      <ImageGenerationSettings
+        preferredProviderId={data?.inference.providerId}
+        connectionRevision={data?.providers.filter((candidate) => candidate.connected)
+          .map((candidate) => `${candidate.id}:${candidate.authType}`).sort().join(",")}
+      />
     </>
   );
 }

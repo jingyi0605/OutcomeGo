@@ -27,6 +27,7 @@ import { botTemplateRecipe, downloadBotTemplate } from "../../lib/bot-template";
 import { useI18n } from "../../lib/i18n";
 import { BotAvatar } from "./avatar";
 import { ModelOverrideSelect } from "./settings/model-override-select";
+import { BotImageGenerationSetting } from "./settings/image-generation";
 
 const AvatarPicker = lazy(() =>
   import("./avatar-picker").then((module) => ({ default: module.AvatarPicker }))
@@ -411,6 +412,7 @@ function BotSettings({
             {t("Choose a dedicated model suited to this bot's role, or clear to follow global settings.")}
           </p>
         </div>
+        <BotImageGenerationSetting active={active} enabled={bot.imageGenerationEnabled} onUpdate={onUpdate} />
         {saveState === "error" && (
           <p className="text-xs text-destructive">
             {t("Could not save. Your draft is still here.")}

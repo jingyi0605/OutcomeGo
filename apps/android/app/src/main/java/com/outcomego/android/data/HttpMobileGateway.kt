@@ -36,6 +36,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonArray
@@ -230,6 +231,7 @@ class HttpMobileGateway(context: Context) :
                     botId = bot.string("id").ifBlank { null },
                     isBot = true,
                     notificationsEnabled = bot.boolean("notificationsEnabled", true),
+                    imageGenerationEnabled = bot.imageGenerationEnabled(),
                     botIcon = bot.string("icon"),
                     botInstructions = bot.string("instructions"),
                     botVoice = bot.string("voice"),
@@ -554,6 +556,7 @@ class HttpMobileGateway(context: Context) :
                     notificationsMuted = channel.boolean("notificationsMuted"),
                     memberBotIds = channel.arrayAt("members").mapNotNull { it.jsonObjectOrNull()?.string("botId")?.takeIf(String::isNotBlank) },
                     notificationsEnabled = bot?.boolean("notificationsEnabled", true) ?: true,
+                    imageGenerationEnabled = bot?.imageGenerationEnabled(),
                     botIcon = bot?.string("icon").orEmpty(),
                     botInstructions = bot?.string("instructions").orEmpty(),
                     botVoice = bot?.string("voice").orEmpty(),
@@ -870,6 +873,9 @@ private fun JsonObject.arrayAt(vararg names: String): List<JsonElement> =
     names.firstNotNullOfOrNull { this[it]?.jsonArray } ?: emptyList()
 private fun JsonElement.asString(): String? = runCatching { jsonPrimitive.contentOrNull }.getOrNull()
 private fun JsonElement.jsonObjectOrNull(): JsonObject? = runCatching { jsonObject }.getOrNull()
+
+internal fun JsonObject.imageGenerationEnabled(): Boolean? =
+    (this["imageGenerationEnabled"] as? JsonPrimitive)?.booleanOrNull
 private fun JsonElement.jsonArrayOrEmpty(): List<JsonElement>? = runCatching { jsonArray }.getOrNull()
 
 internal fun JsonObject.parseRichMessage(id: String, body: String): RichMessage? {

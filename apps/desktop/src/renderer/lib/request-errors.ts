@@ -9,6 +9,7 @@ export const REQUEST_DEADLINE_MS = 20_000;
  * itself 15 s more (settings-service.ts), so this is a little longer than that.
  */
 export const MODEL_TEST_DEADLINE_MS = 90_000;
+export const IMAGE_TEST_DEADLINE_MS = 135_000;
 
 /** The sentence a lost connection shows. A function so it follows the interface language. */
 export const offlineMessage = (): string =>

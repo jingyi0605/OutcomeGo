@@ -10,6 +10,12 @@ import type {
 } from "@outcomego/contracts/automation-webhooks";
 import type { WebProviderCheckInput, WebProvidersInput, WebProvidersView } from "@outcomego/contracts/web-search";
 import type {
+  ImageGenerationSettingsInput,
+  ImageGenerationSettingsView,
+  ImageGenerationTestInput,
+  ImageGenerationTestResult,
+} from "@outcomego/contracts/image-generation";
+import type {
   PluginComposerView,
   PluginTestInput,
   PluginConfigurationInput,
@@ -249,6 +255,18 @@ export const createOutcomeGoClient = (options: OutcomeGoClientOptions) => {
     removeAutomationWebhook: (id: string) => transport.request<{removed:boolean;notice:string|null}>(`/api/v0/server-settings/automation-webhooks/${encodeURIComponent(id)}`,{method:"DELETE"}),
     connectAutomationWebhook: (id: string) => transport.request<AutomationWebhookView>(`/api/v0/server-settings/automation-webhooks/${encodeURIComponent(id)}/connect`,{method:"POST"}),
     webProviders: () => transport.request<WebProvidersView>("/api/v0/server-settings/web-providers"),
+    imageGenerationSettings: (options?: { catalog?: boolean }, signal?: AbortSignal) =>
+      transport.request<ImageGenerationSettingsView>(
+        `/api/v0/server-settings/image-generation${options?.catalog === false ? "?catalog=false" : ""}`, { signal }
+      ),
+    updateImageGenerationSettings: (input: ImageGenerationSettingsInput, signal?: AbortSignal) =>
+      transport.request<ImageGenerationSettingsView>("/api/v0/server-settings/image-generation", {
+        method: "PUT", body: JSON.stringify(input), signal,
+      }),
+    testImageGeneration: (input: ImageGenerationTestInput, signal?: AbortSignal) =>
+      transport.request<ImageGenerationTestResult>("/api/v0/server-settings/image-generation/test", {
+        method: "POST", body: JSON.stringify(input), signal,
+      }),
     updateWebProviders: (input: WebProvidersInput) =>
       transport.request<WebProvidersView>("/api/v0/server-settings/web-providers", {
         method: "PATCH",

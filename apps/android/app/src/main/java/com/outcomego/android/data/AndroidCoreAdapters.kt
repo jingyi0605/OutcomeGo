@@ -3,6 +3,7 @@ package com.outcomego.android.data
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.outcomego.features.IMAGE_GENERATION_SETTINGS_PATH
 import com.outcomego.mobile.core.MobileRequest
 import com.outcomego.mobile.core.MobileResponse
 import com.outcomego.mobile.core.HttpMethod
@@ -90,6 +91,9 @@ class AndroidMobileStateStore(context: Context) : com.outcomego.mobile.core.Mobi
             .joinToString("") { "%02x".format(it) }
 }
 
+internal fun readTimeoutMillis(path: String): Int =
+    if (path.substringBefore('?') == "$IMAGE_GENERATION_SETTINGS_PATH/test") 135_000 else 35_000
+
 /** Android owns socket, redirect, and timeout policy; the shared core owns request semantics. */
 class AndroidOutcomeGoTransport : OutcomeGoTransport {
     override suspend fun execute(server: String, token: String?, request: MobileRequest): MobileResponse =
@@ -106,7 +110,7 @@ class AndroidOutcomeGoTransport : OutcomeGoTransport {
             try {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15_000
-                connection.readTimeout = 35_000
+                connection.readTimeout = readTimeoutMillis(request.path)
                 connection.requestMethod = request.method.name
                 connection.setRequestProperty("Accept", "application/json")
                 token?.takeIf(String::isNotBlank)?.let { connection.setRequestProperty("Authorization", "Bearer $it") }

@@ -113,6 +113,7 @@ import com.outcomego.features.RoutinesScreen
 import com.outcomego.features.SettingsScreen
 import com.outcomego.features.VoiceSettingsScreen
 import com.outcomego.features.WebProviderSettingsScreen
+import com.outcomego.features.ImageGenerationSettingsScreen
 import com.outcomego.features.localizedText
 import com.outcomego.platform.AndroidLiveVoiceState
 import com.outcomego.platform.AndroidNetworkProvider
@@ -139,6 +140,7 @@ private const val SETTINGS = "settings"
 private const val NETWORK_SHARING_DETAILS = "network-sharing-details"
 private const val PROVIDERS = "providers"
 private const val WEB_PROVIDERS = "web-providers"
+private const val IMAGE_GENERATION = "image-generation"
 private const val REALTIME_VOICE = "realtime-voice"
 private const val OUTBOX = "outbox"
 private const val SHARE = "share"
@@ -454,6 +456,13 @@ fun OutcomeGoApp(
                     val conversation = state.conversations.firstOrNull { it.id == id }
                         ?: state.hiddenConversations.firstOrNull { it.id == id }
                     val botId = conversation?.botId
+                    val imageGenerationEnabled = conversation?.imageGenerationEnabled
+                    var imageGenerationConfigured by remember(botId) { mutableStateOf<Boolean?>(null) }
+                    LaunchedEffect(botId, imageGenerationEnabled) {
+                        imageGenerationConfigured = if (imageGenerationEnabled == true) {
+                            appViewModel.loadImageGeneration(false).getOrNull()?.let { it.model != null }
+                        } else null
+                    }
                     LaunchedEffect(id, botId) {
                         appViewModel.refreshDirectory()
                         appViewModel.loadChannelLibrary(id, refresh = false)
@@ -487,6 +496,8 @@ fun OutcomeGoApp(
                         },
                         onDuplicate = { appViewModel.duplicateBot(it) },
                         onNotifications = { row, enabled -> appViewModel.setBotNotifications(row, enabled) },
+                        onImageGeneration = appViewModel::setBotImageGeneration,
+                        imageGenerationConfigured = imageGenerationConfigured,
                         onShare = {
                             conversation?.let {
                                 context.startActivity(
@@ -755,6 +766,7 @@ fun OutcomeGoApp(
                         onProviders = { navController.navigate(PROVIDERS) },
                         onRealtimeVoice = { navController.navigate(REALTIME_VOICE) },
                         onWebProviders = { navController.navigate(WEB_PROVIDERS) },
+                        onImageGeneration = { navController.navigate(IMAGE_GENERATION) },
                         onOutbox = { navController.navigate(OUTBOX) },
                         onAccount = { navController.navigate(ACCOUNT) },
                         onPlugins = openPlugins,
@@ -843,6 +855,14 @@ fun OutcomeGoApp(
                         onSaveKey = { tool, provider, key -> appViewModel.saveWebProvider(tool, provider, key) },
                         onRemoveKey = { tool, provider -> appViewModel.saveWebProvider(tool, provider, "") },
                         onCheck = appViewModel::checkWebProvider,
+                    )
+                }
+                spatialComposable(IMAGE_GENERATION) {
+                    ImageGenerationSettingsScreen(
+                        load = appViewModel::loadImageGeneration,
+                        save = appViewModel::saveImageGeneration,
+                        test = appViewModel::testImageGeneration,
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 spatialComposable(REALTIME_VOICE) {

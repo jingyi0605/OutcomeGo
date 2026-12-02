@@ -413,6 +413,38 @@ data class WebProvider(
 
 data class WebProviderCheck(val passed: Boolean, val message: String, val checkedAt: String? = null)
 
+internal const val IMAGE_GENERATION_SETTINGS_PATH = "/api/v0/server-settings/image-generation"
+
+data class ImageModelRef(val providerId: String, val modelId: String)
+
+data class ImageModel(
+    val modelId: String,
+    val name: String,
+    val textToImage: Boolean?,
+    val editing: Boolean?,
+    val maxInputImages: Int?,
+)
+
+data class ImageProvider(
+    val providerId: String,
+    val name: String,
+    val models: List<ImageModel>,
+    val message: String?,
+)
+
+data class ImageGenerationSettings(
+    val model: ImageModelRef? = null,
+    val editModel: ImageModelRef? = null,
+    val effectiveEditModel: ImageModelRef? = null,
+    val maxCallsPerTurn: Int? = null,
+    val providers: List<ImageProvider> = emptyList(),
+    val catalogError: String? = null,
+)
+
+enum class ImageTestMode(val wireValue: String) { Generate("generate"), Edit("edit") }
+
+data class ImageTestResult(val ok: Boolean, val message: String, val durationMs: Int)
+
 data class WebProvidersState(
     val search: List<WebProvider> = emptyList(),
     val fetch: List<WebProvider> = emptyList(),
@@ -562,6 +594,9 @@ interface FeatureGateway {
     suspend fun loadWebProviders(): Result<WebProvidersState>
     suspend fun saveWebProvider(tool: String, providerId: String, apiKey: String?, selected: Boolean): Result<WebProvidersState>
     suspend fun checkWebProvider(tool: String, providerId: String): Result<WebProviderCheck>
+    suspend fun loadImageGeneration(catalog: Boolean = true): Result<ImageGenerationSettings?>
+    suspend fun saveImageGeneration(settings: ImageGenerationSettings): Result<ImageGenerationSettings>
+    suspend fun testImageGeneration(model: ImageModelRef, mode: ImageTestMode): Result<ImageTestResult>
     suspend fun loadVoiceSettings(): Result<VoiceSettings>
     suspend fun saveVoiceSettings(settings: VoiceSettings, volcengineApiKey: String? = null, deepgramApiKey: String? = null, removeVolcengineKey: Boolean = false, removeDeepgramKey: Boolean = false): Result<VoiceSettings>
     suspend fun listPlugins(): Result<List<Plugin>>
