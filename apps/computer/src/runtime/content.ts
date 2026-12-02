@@ -96,7 +96,8 @@ export const toolItem = (
   return {
     type: "dynamicToolCall",
     id,
-    tool: toolName,
+    tool: toolName === "CallDynamicTool" && record.namespace === "cursor" && record.toolName === "GenerateImage"
+      ? "GenerateImage" : toolName,
     arguments: args,
     status,
     result,

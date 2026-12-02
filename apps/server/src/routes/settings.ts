@@ -61,6 +61,16 @@ export async function settingsRoutes(context: RouteContext): Promise<Response | 
   if (path === "/api/server-settings/web-providers/check" && request.method === "POST")
     return json(await app.webProviders.check(await request.json().catch(() => null)));
 
+  if (path === "/api/server-settings/image-generation") {
+    if (request.method === "GET") {
+      return json(await app.imageGeneration.view({ catalog: context.url.searchParams.get("catalog") !== "false" }));
+    }
+    if (request.method === "PUT")
+      return json(await app.imageGeneration.save(await request.json().catch(() => null)));
+  }
+  if (path === "/api/server-settings/image-generation/test" && request.method === "POST")
+    return json(await app.imageGeneration.test(await request.json().catch(() => null)));
+
   if (request.method === "POST" && path === "/api/server-settings/inference/test") {
     // An empty body tests the saved model; a body tests a choice before it is applied.
     return json(await run(app.testInference(await request.json().catch(() => null))));

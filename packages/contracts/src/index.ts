@@ -13,6 +13,7 @@ import { Schema } from "effect";
 import { AssetRef } from "./asset-ref";
 export * from "./asset-ref";
 import { OutcomePlanMode, OutcomeThreadPurposeSchema, TurnAccessMode } from "./outcome-plan";
+import { TurnImageGeneration } from "./image-generation";
 import { BOT_AVATAR_COLOR_NAMES } from "./bot-avatar";
 export { validateProcessSecretName } from "./process-secrets";
 import {
@@ -221,6 +222,7 @@ export const UpdateBotInput = Schema.Struct({
   color: Schema.optional(Schema.String.pipe(Schema.pattern(/^#[0-9a-fA-F]{6}$/))),
   notificationsEnabled: Schema.optional(Schema.Boolean),
   draftingDisabled: Schema.optional(Schema.Boolean),
+  imageGenerationEnabled: Schema.optional(Schema.Boolean),
   draftAllowedRecipients: Schema.optional(
     Schema.Array(
       Schema.String.pipe(
@@ -1601,6 +1603,7 @@ export const ComputerTurnRequest = Schema.Struct({
   reasoning: Schema.Literal(...PI_REASONING_LEVELS),
   fileAttachments: Schema.optional(Schema.Array(Schema.String)),
   attachmentOwnerBotId: Schema.optional(Schema.String),
+  imageGeneration: Schema.optional(TurnImageGeneration),
   images: Schema.optional(
     Schema.Array(RuntimeInlineImage).pipe(Schema.maxItems(MAX_TURN_INLINE_IMAGES))
   ),
@@ -1727,6 +1730,7 @@ export interface BotView {
   color: string;
   hasAvatar: boolean;
   notificationsEnabled: boolean;
+  imageGenerationEnabled?: boolean;
   hiddenFromSidebar: boolean;
   /** Email and Slack drafts send without a review card. */
   draftingDisabled: boolean;

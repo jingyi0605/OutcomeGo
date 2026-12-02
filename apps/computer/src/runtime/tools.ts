@@ -116,6 +116,8 @@ import { serverSearchConfiguration, serverFetchConfiguration } from "../search-s
 import { UserFormHost, type FormBrowser, type FormPageBinding } from "../user-form-host";
 import { boxHelpPage } from "../box-help-page";
 import type { ActiveTurn, RuntimeDynamicTool } from "./types";
+import type { ImageGenerationService } from "../image-generation/service";
+import { generateImageTool, imageGenerationAvailable } from "../image-generation/tool";
 import { renderShellAwaitResult } from "@outcomego/shell-jobs";
 import { objectToolSchema } from "../tool-schema";
 import {
@@ -605,6 +607,7 @@ export class RuntimeTools {
       scope: string,
       excludingRunId: string
     ) => boolean = () => false,
+    private readonly images?: Pick<ImageGenerationService, "prepare" | "request">,
   ) {
     this.webTools = new WebTools(
       new SearchProviderClient(serverSearchConfiguration(serverUrl, controlToken)),
@@ -2171,6 +2174,7 @@ export class RuntimeTools {
       active,
       (turn, _callId, args, signal) => this.awaitShellForTurn(turn, args, signal),
       [
+        ...(this.images && imageGenerationAvailable(active) ? [generateImageTool(this.images, this.workspaceRoot)] : []),
         ...outcomeThreadToolDefinitions(active).map((definition): RuntimeDynamicTool => ({
           ...definition,
           execute: (turn, callId, args, signal) =>

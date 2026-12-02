@@ -9,6 +9,9 @@ export const COMPUTER_API_PATHS = {
   inferenceCustomProvider: (providerId: string) =>
     `/v1/inference/custom-providers/${encodeURIComponent(providerId)}`,
   inferenceSettingsVerify: "/v1/inference/settings/verify",
+  imageGenerationProviders: "/v1/image-generation/providers",
+  imageGenerationVerify: "/v1/image-generation/verify",
+  imageGenerationTest: "/v1/image-generation/test",
   inferenceProvider: (providerId: string) =>
     `/v1/inference/providers/${encodeURIComponent(providerId)}`,
   inferenceProviderAuthSessions: (providerId: string) =>

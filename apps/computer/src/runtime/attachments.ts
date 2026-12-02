@@ -39,8 +39,8 @@ export const VIDEO_EXTENSIONS = TASK_VIDEO_EXTENSIONS;
 
 const within = (root: string, path: string) => path === root || path.startsWith(root + sep);
 
-export const attachmentRoots = (ownerBotId?: string): string[] => {
-  const roots = ["/workspace"];
+export const attachmentRoots = (ownerBotId?: string, workspaceRoot = "/workspace"): string[] => {
+  const roots = [workspaceRoot];
   if (ownerBotId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerBotId)) {
     roots.push(join(process.env.OUTCOMEGO_AGENT_DATA_ROOT ?? "/home/box/agent-data", "agents", ownerBotId, "attachments"));
   }

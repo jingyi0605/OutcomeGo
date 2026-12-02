@@ -45,6 +45,8 @@ import {
 } from "./bot-compaction";
 import { ComputerEventQueue } from "./computer-event-queue";
 import { InferenceProviderService } from "./inference-providers";
+import type { ImageGenerationTestInput } from "@outcomego/contracts/image-generation";
+import { ImageGenerationService } from "./image-generation/service";
 import { assertGraphicalModel, requireInferenceModel } from "./inference-models";
 import { decodeInlineImages, loadAttachmentImages } from "./runtime/attachments";
 import {
@@ -123,6 +125,10 @@ export class ComputerRuntime {
     () => this.requireModelRuntime(),
     join(this.agentDir, "models.json")
   );
+  private readonly imageGeneration = new ImageGenerationService(
+    () => this.requireModelRuntime(),
+    join(this.agentDir, "models.json")
+  );
   private readonly compactionArchive = new BotCompactionArchiveStore(this.contextSessionsDir);
   private readonly compaction = new BotCompactionCoordinator(this.compactionArchive);
   private authenticated = false;
@@ -152,6 +158,7 @@ export class ComputerRuntime {
         turn.runId !== excludingRunId &&
         (turn.credentialScopeId ?? turn.runId) === scope
       ),
+      this.imageGeneration,
     );
   }
 
@@ -258,6 +265,21 @@ export class ComputerRuntime {
   async providerCatalog(providerId?: string) {
     await this.start();
     return this.inferenceProviders.catalog(providerId);
+  }
+
+  async imageGenerationProviders(signal: AbortSignal) {
+    await this.start();
+    return { providers: await this.imageGeneration.providers(signal) };
+  }
+
+  async verifyImageProvider(providerId: string, signal: AbortSignal) {
+    await this.start();
+    await this.imageGeneration.verify(providerId, signal);
+  }
+
+  async testImageGeneration(input: ImageGenerationTestInput, signal: AbortSignal) {
+    await this.start();
+    return this.imageGeneration.test(input, signal);
   }
 
   async verifyInferenceSettings(settings: ServerInferenceSettings): Promise<void> {
@@ -375,6 +397,9 @@ export class ComputerRuntime {
       accessMode: request.accessMode,
       borrowedBotId: request.borrowedBotId,
       attachmentTempDirectories: [],
+      attachmentOwnerBotId: request.attachmentOwnerBotId,
+      imageGeneration: request.imageGeneration,
+      imageGenerationCalls: 0,
     };
     if (active.directTextReply && request.replyPreviewAttempt !== undefined) {
       const attempt = request.replyPreviewAttempt;

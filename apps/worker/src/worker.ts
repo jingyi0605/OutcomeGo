@@ -83,6 +83,7 @@ import {
   transitionWorkItem,
   groupRoutineState,
   lockGroupExecution,
+  resolveTurnImageGeneration,
 } from "@outcomego/messaging";
 import { fromPrisma, type Job, type JobWithMetadata, PgBoss } from "pg-boss";
 import { pluginRuntimeContext, pluginSkillInstructions } from "./plugins";
@@ -1980,7 +1981,7 @@ export class WakeWorker {
       const { goalThread, borrowedBot } = claimed;
       const research = claimed.accessMode === "research_readonly";
       const skillAgent = pluginSkillAgent(claimed.runtimeProfile, claimed.subagentType);
-      const [pluginContext, inference, configuredTasks, capabilities, outcomeFiles] = await Promise.all([
+      const [pluginContext, inference, configuredTasks, capabilities, outcomeFiles, imageGeneration] = await Promise.all([
         subagentLoadsPluginContext(claimed.subagentType)
           ? pluginRuntimeContext(this.prisma, claimed.pluginBotId, skillAgent, research ? { borrowedBotId: borrowedBot?.id } : undefined)
           : pluginSkillInstructions(this.prisma, claimed.pluginBotId, skillAgent).then((skillInstructions) => ({
@@ -1992,6 +1993,11 @@ export class WakeWorker {
         claimed.unmaterializedOutcomeAttachments?.length
           ? this.agentData.materializeAttachments(claimed.botId, claimed.clientId, claimed.unmaterializedOutcomeAttachments)
           : Promise.resolve([]),
+        resolveTurnImageGeneration(this.prisma, {
+          botId: claimed.botId,
+          subagentType: claimed.subagentType,
+          parentBotId: claimed.attachmentOwnerBotId === claimed.botId ? null : claimed.attachmentOwnerBotId,
+        }),
         this.reconcileContextState(claimed),
       ]);
       const taskConfiguration = selectTaskConfiguration(claimed.taskConfiguration ?? configuredTasks, capabilities);
@@ -2179,6 +2185,7 @@ export class WakeWorker {
         ...(streamReply ? { replyPreviewAttempt: claimed.attempt } : {}),
         fileAttachments: claimed.fileAttachments,
         attachmentOwnerBotId: claimed.attachmentOwnerBotId,
+        ...(imageGeneration ? { imageGeneration } : {}),
         dynamicNamespaces: pluginContext.dynamicNamespaces,
         pluginRuntimePackages: pluginContext.pluginRuntimePackages,
       } satisfies ComputerTurnRequest;

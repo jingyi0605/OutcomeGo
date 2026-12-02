@@ -601,6 +601,7 @@ const FIRST_PARTY_HINTS: Readonly<Record<string, string>> = {
   // OutcomeGo transfers files with Google Drive only.
   DownloadFile: "Fetch a Google Drive file onto your box. Not URLs (WebFetch, curl) or box files (Read).",
   FetchIMessageAttachment: "Fetch one attachment out of a Messages conversation.",
+  GenerateImage: "Generate or edit an image when the task calls for it.",
   FindContacts: "Look up a person by name in the user's Contacts on their Mac.",
   FindIMessageChats: "Find a chat in the user's Messages app on their Mac.",
   IMessageActivity: "Count Messages activity per chat over a time window.",
@@ -625,6 +626,7 @@ const FIRST_PARTY_HINTS: Readonly<Record<string, string>> = {
 
 /** A Task worker's own cues: it works on the box, and only it is told what ListMachines points at. */
 const WORKER_FIRST_PARTY_HINTS: Readonly<Record<string, string>> = {
+  GenerateImage: "Generate or edit an image when the task calls for it.",
   // OutcomeGo transfers files with Google Drive only.
   UploadFile: "Send a box file to the user's Google Drive.",
   DownloadFile: "Fetch a Google Drive file onto the box. Not for URLs or box files.",

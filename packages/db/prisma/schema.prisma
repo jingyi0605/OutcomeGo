@@ -310,6 +310,7 @@ model Bot {
   color String       @default("#4f7cff")
   namedBy String       @default("user")
   notificationsEnabled Boolean  @default(true)
+  imageGenerationEnabled Boolean @default(false)
   hiddenFromSidebar Boolean     @default(false)
   /// Email and Slack drafts send without a review card.
   draftingDisabled Boolean      @default(false)
@@ -1707,6 +1708,17 @@ model PluginPrivateSkill {
   @@map("outcomego_plugin_private_skill")
 }
 
+
+model ImageGenerationSettings {
+  id String @id @default("global")
+  providerId String?
+  modelId String?
+  editProviderId String?
+  editModelId String?
+  maxCallsPerTurn Int?
+  updatedAt DateTime @updatedAt
+  @@map("outcomego_image_generation_settings")
+}
 
 model TaskSettings {
   id String @id @default("global")

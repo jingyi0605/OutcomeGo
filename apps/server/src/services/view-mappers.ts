@@ -114,6 +114,7 @@ export const toBotView = (
     color: avatar.color,
     hasAvatar: Boolean(bot.avatarPath),
     notificationsEnabled: bot.notificationsEnabled,
+    imageGenerationEnabled: bot.imageGenerationEnabled,
     hiddenFromSidebar: false,
     draftingDisabled: bot.draftingDisabled,
     draftAllowedRecipients: bot.draftAllowedRecipients,

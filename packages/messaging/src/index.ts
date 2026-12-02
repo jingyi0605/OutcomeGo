@@ -5,6 +5,7 @@ export { lockAgentLifecycle, canonicalAgentId } from "./agent-lifecycle";
 import { lockAgentLifecycle, canonicalAgentId } from "./agent-lifecycle";
 export { AUTOMATION_ATTEMPT_LIMIT, AUTOMATION_RETRY_DELAYS_MS, automationRetryDelay, requeueAutomationWake } from "./automation-retry";
 export { finalizeInterruptedItems } from "./interrupted-progress";
+export { resolveTurnImageGeneration } from "./image-generation";
 export { cleanupRetiredAgent, RETIRED_AGENT_CLEANUP_RETRY_MS } from "./retired-agent-cleanup";
 export {
   draftNotificationVariant,

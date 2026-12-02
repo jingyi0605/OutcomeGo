@@ -94,6 +94,7 @@ import { forwardServiceMethod, serviceEffect } from "./services/service-utils";
 import { verifyInferenceModelSelection } from "./services/inference-validation";
 import { isBotRunnable } from "./services/outcome-role-service";
 import { WebProviderSettingsService } from "./services/web-provider-settings";
+import { ImageGenerationSettingsService } from "./services/image-generation-settings";
 import { SettingsService } from "./services/settings-service";
 import { SnapshotService } from "./services/snapshot-service";
 import { recover } from "./services/startup-recovery";
@@ -113,6 +114,7 @@ export class AppService {
   readonly transcription: TranscriptionService;
   readonly apnsSettings: ApnsSettingsStore;
   readonly webProviders: WebProviderSettingsService;
+  readonly imageGeneration: ImageGenerationSettingsService;
   readonly automationWebhooks: AutomationWebhooksService;
   private readonly settings: SettingsService;
 
@@ -188,6 +190,7 @@ export class AppService {
     this.replyPreviews = new ReplyPreviews(this.prisma);
     this.userLocations = new UserLocationService(this.prisma, authMode);
     this.apnsSettings = new ApnsSettingsStore(this.prisma);
+    this.imageGeneration = new ImageGenerationSettingsService(this.prisma, (path, init) => this.computerFetch(path, init));
     this.webProviders = new WebProviderSettingsService(this.prisma, async (request) => {
       // Checks run in the computer so they exercise the same code as the agent's tools.
       const response = await this.computerFetch("/v1/web-providers/check", {

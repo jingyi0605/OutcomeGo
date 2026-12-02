@@ -271,7 +271,7 @@ const applyOpenRouterMetadata = (model: ChatModel, entry: Entry): void => {
   model.cost = openRouterCost(pricing);
 };
 
-const configFile = async (path: string): Promise<Config> => {
+export const configFile = async (path: string): Promise<Config> => {
   try {
     const value: unknown = JSON.parse(await readFile(path, "utf8"));
     if (!object(value) || (value.providers !== undefined && !object(value.providers)))

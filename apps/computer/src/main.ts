@@ -13,6 +13,7 @@ import {
   ScreenControlIdentity,
   ScreenPauseInput,
   ScreenTakeoverInput,
+  normalizeInferenceProviderId,
   serverInferenceSettings,
   type TranscriptEventView,
 } from "@outcomego/contracts";
@@ -20,6 +21,7 @@ import {
   COMPUTER_API_PATHS,
   parseComputerInferenceRequest,
 } from "@outcomego/contracts/service-protocol";
+import { parseImageGenerationTestInput } from "@outcomego/contracts/image-generation";
 import { Schema } from "effect";
 import { keepSources } from "./apt-packages";
 import { createBoxClock } from "./box-clock";
@@ -268,6 +270,20 @@ const server = Bun.serve({
 
       if (request.method === "GET" && url.pathname === COMPUTER_API_PATHS.inferenceProviders) {
         return json(await runtime.providerCatalog(url.searchParams.get("provider") ?? undefined));
+      }
+
+      if (request.method === "GET" && url.pathname === COMPUTER_API_PATHS.imageGenerationProviders) {
+        return json(await runtime.imageGenerationProviders(request.signal));
+      }
+      if (request.method === "POST" && url.pathname === COMPUTER_API_PATHS.imageGenerationVerify) {
+        const body = await request.json().catch(() => null) as { providerId?: unknown } | null;
+        if (typeof body?.providerId !== "string") return json({ error: "providerId is required" }, 400);
+        await runtime.verifyImageProvider(normalizeInferenceProviderId(body.providerId), request.signal);
+        return json({ ok: true });
+      }
+      if (request.method === "POST" && url.pathname === COMPUTER_API_PATHS.imageGenerationTest) {
+        const input = parseImageGenerationTestInput(await request.json().catch(() => null));
+        return json(await runtime.testImageGeneration(input, request.signal));
       }
 
       if (

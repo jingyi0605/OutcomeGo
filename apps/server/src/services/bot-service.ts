@@ -228,6 +228,7 @@ export class BotService {
             avatarPath: input.icon !== undefined || input.color !== undefined ? null : undefined,
             notificationsEnabled: input.notificationsEnabled,
             draftingDisabled: input.draftingDisabled,
+            imageGenerationEnabled: input.imageGenerationEnabled,
             draftAllowedRecipients: input.draftAllowedRecipients
               ? [...new Set(input.draftAllowedRecipients.map((address) => address.trim().toLowerCase()))]
               : undefined,
@@ -261,6 +262,7 @@ export class BotService {
             input.voice !== undefined,
           settingsChanged:
             input.notificationsEnabled !== undefined ||
+            input.imageGenerationEnabled !== undefined ||
             input.draftingDisabled !== undefined ||
             input.draftAllowedRecipients !== undefined ||
             input.model !== undefined,

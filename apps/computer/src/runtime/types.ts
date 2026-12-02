@@ -93,6 +93,9 @@ export interface ActiveTurn {
   initialUserClientId?: string;
   pluginNamespaces: readonly PluginDynamicNamespace[];
   attachmentTempDirectories: string[];
+  attachmentOwnerBotId?: string;
+  imageGeneration?: ComputerTurnRequest["imageGeneration"];
+  imageGenerationCalls: number;
   lastPromptFingerprint?: string;
   connectorInstructions?: string;
   endTurnRequested?: boolean;

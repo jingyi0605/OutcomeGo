@@ -128,12 +128,32 @@ describe("specialized subagent tool surfaces", () => {
     expect((runtimeTools() as any).customTools({ subagentType })).toEqual([]);
   });
 
-  test("image generation is removed while unconfigured search remains discoverable", () => {
+  test("image generation is absent when unconfigured while search remains discoverable", () => {
     for (const names of [dynamicToolNames("cursor"), subagentDynamicToolNames("cursor")]) {
       expect(names).not.toContain("GenerateImage");
       expect(names).toContain("WebSearch");
       expect(names).toContain("WebFetch");
     }
+  });
+
+  test("only configured full-access robots and eligible workers discover image generation", () => {
+    const model = { providerId: "openai", modelId: "image" };
+    const configured = { accessMode: "full", imageGeneration: { generateModel: model, editModel: model, maxCallsPerTurn: null } };
+    const runtime = runtimeTools() as any;
+    const discover = (type: string | null, overrides = {}) => runtime.dynamicCatalog(workerTurn(type, {
+      ...configured, ...overrides,
+    })).find((namespace: { name: string }) => namespace.name === "cursor");
+    for (const type of [null, "executor", "knowledgeWork"]) {
+      expect(discover(type).tools.some((tool: { name: string }) => tool.name === "GenerateImage")).toBe(true);
+      expect(discover(type).description).toContain("GenerateImage");
+    }
+    for (const [type, overrides] of [
+      ["computerUse", {}], ["videoReview", {}], [null, { accessMode: "readonly_strict" }],
+      [null, { accessMode: "research_readonly" }], [null, { goalThread: { purpose: "plan" } }],
+    ] as const) {
+      expect(discover(type, overrides).description).not.toContain("GenerateImage");
+    }
+    expect(discover(null, { requestSource: "automation" }).description).toContain("GenerateImage");
   });
 
   test("uses Bot's exact delivery nudges only for user-facing wake sources", () => {

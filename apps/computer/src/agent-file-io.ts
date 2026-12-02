@@ -47,6 +47,14 @@ process.on('SIGTERM', () => { cancellation.abort(); process.stdin.destroy(new Er
    } finally { await file.close(); }
  } else {
    await fs.mkdir(path.dirname(target), {recursive:true});
+   const exclusiveRoot = policyText ? JSON.parse(policyText).exclusiveRoot : undefined;
+   if (exclusiveRoot) {
+     const root = await fs.realpath(exclusiveRoot);
+     const relative = path.relative(exclusiveRoot, path.dirname(target));
+     if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)
+       || await fs.realpath(path.dirname(target)) !== path.resolve(root, relative))
+       throw Error('Image output directory is outside the workspace');
+   }
    const temporary = path.join(path.dirname(target), '.outcomego-transfer-' + crypto.randomUUID());
    try {
      const file = await fs.open(temporary, 'wx', 0o600); let size = 0;
@@ -82,7 +90,14 @@ process.on('SIGTERM', () => { cancellation.abort(); process.stdin.destroy(new Er
        }
      }
      finally { await file.close(); }
-     cancellation.signal.throwIfAborted(); await fs.rename(temporary, target);
+     cancellation.signal.throwIfAborted();
+     if (exclusiveRoot) {
+       await fs.link(temporary, target);
+       if (cancellation.signal.aborted) {
+         await fs.unlink(target);
+         cancellation.signal.throwIfAborted();
+       }
+     } else await fs.rename(temporary, target);
    } finally { await fs.rm(temporary, {force:true}); }
  }
 })().catch(error => { process.stderr.write(error.message); process.exitCode = 1; });`;
@@ -92,18 +107,21 @@ export function agentFileIO(
   mode: "write",
   path: string,
   signal: AbortSignal | undefined,
-  data: Buffer
+  data: Buffer,
+  policy?: { exclusiveRoot: string }
 ): Promise<Buffer>;
 export function agentFileIO(
   mode: "read" | "write",
   path: string,
   signal?: AbortSignal,
-  data?: Buffer | { protectedRoot: string }
+  data?: Buffer | { protectedRoot: string },
+  writePolicy?: { exclusiveRoot: string }
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const policy = mode === "read" ? data : writePolicy;
     const child = spawn(
       nodeBinary(),
-      ["-e", AGENT_FILE_IO_SCRIPT, mode, path, String(HOST_TRANSFER_MAX_BYTES), "", ...(mode === "read" && data ? [JSON.stringify(data)] : [])],
+      ["-e", AGENT_FILE_IO_SCRIPT, mode, path, String(HOST_TRANSFER_MAX_BYTES), "", ...(policy ? [JSON.stringify(policy)] : [])],
       {
         ...agentProcessIdentity(),
         env: sanitizedAgentEnvironment(process.env),
