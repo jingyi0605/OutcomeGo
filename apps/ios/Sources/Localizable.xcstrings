@@ -5340,6 +5340,81 @@
         }
       }
     },
+    "Bot image generation" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "机器人图片生成" } } }
+    },
+    "Clear generation model" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "清除生图模型" } } }
+    },
+    "Configure a generation model before using this feature." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请先配置生图模型再使用此功能。" } } }
+    },
+    "Could not reach the computer for image generation." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂时无法连接电脑以加载图片供应商。" } } }
+    },
+    "Edit model" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "改图模型" } } }
+    },
+    "Editing only" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "仅支持改图" } } }
+    },
+    "Enter a model ID" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "手动输入模型 ID" } } }
+    },
+    "Follow generation model" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "继承生图模型" } } }
+    },
+    "Generation model" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "生图模型" } } }
+    },
+    "Image calls per turn" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "单回合图片调用上限" } } }
+    },
+    "Image editing capability unknown" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "改图能力未知" } } }
+    },
+    "Image editing unavailable" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "不支持改图" } } }
+    },
+    "Image generation" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "图片生成" } } }
+    },
+    "Image generation settings saved." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "已保存图片生成设置。" } } }
+    },
+    "Images selected for editing are uploaded to the chosen provider." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "改图时选中的图片会上传给所选供应商。" } } }
+    },
+    "Leave blank for unlimited calls. Enter a whole number from 1 to 100." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "留空表示不限。请输入 1 至 100 的整数。" } } }
+    },
+    "No image models were listed. Enter a model ID manually." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "未列出图片模型，请手动输入模型 ID。" } } }
+    },
+    "Supports image editing" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "支持改图" } } }
+    },
+    "Test editing" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "测试改图" } } }
+    },
+    "Test generation" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "测试生成" } } }
+    },
+    "Tests make a real request and may incur a charge." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "测试会发起真实请求，可能产生费用。" } } }
+    },
+    "The provider returned a valid image." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "供应商返回了有效的图片。" } } }
+    },
+    "This computer version does not support image generation." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "当前电脑版本不支持图片生成。" } } }
+    },
+    "Update the server to use image generation." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请升级服务器以使用图片生成。" } } }
+    },
+    "Use a separate edit model" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "使用独立改图模型" } } }
+    },
     "Image unavailable." : {
       "localizations" : {
         "zh-Hans" : {

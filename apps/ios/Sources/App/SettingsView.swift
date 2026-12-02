@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings pages that other screens open directly.
-enum SettingsRoute: Hashable { case model, voiceNotes, realtimeVoice, server, updates, devices }
+enum SettingsRoute: Hashable { case model, imageGeneration, voiceNotes, realtimeVoice, server, updates, devices }
 
 struct SettingsView: View {
   @Environment(AppStore.self) private var store
@@ -59,6 +59,8 @@ struct SettingsView: View {
               "Model", detail: "AI provider and model for all bots",
               status: modelStatus)
           }.accessibilityIdentifier("model-settings")
+          NavigationLink("Image generation", value: SettingsRoute.imageGeneration)
+            .accessibilityIdentifier("image-generation-settings")
           NavigationLink(value: SettingsRoute.voiceNotes) {
             serverRow(
               "Voice notes", detail: "Transcription for recorded messages", status: voiceStatus)
@@ -151,6 +153,7 @@ struct SettingsView: View {
         .navigationDestination(for: SettingsRoute.self) { route in
           switch route {
           case .model: ModelSettingsView()
+          case .imageGeneration: ImageGenerationSettingsView()
           case .voiceNotes: VoiceNotesSettingsView()
           case .realtimeVoice: RealtimeVoiceSettingsView()
           case .server: BrowserNetworkSettingsView(

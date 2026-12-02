@@ -83,6 +83,7 @@ public struct Bot: Codable, Identifiable, Sendable, Hashable {
   public var color: String
   public var hasAvatar: Bool
   public var notificationsEnabled: Bool
+  public var imageGenerationEnabled: Bool?
   public var hiddenFromSidebar: Bool
   /// Email and Slack drafts send without a review card.
   public var draftingDisabled: Bool?
