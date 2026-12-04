@@ -236,4 +236,7 @@ test("group pass prefix cleanup preserves meaningful contributions and normal Un
   expect(normalizeGroupAgentMessage("(pass) — revised answer")).toEqual({ status: "message", content: "revised answer" });
   expect(normalizeGroupAgentMessage("(pass) I agree")).toEqual({ status: "message", content: "I agree" });
   expect(normalizeGroupAgentMessage("日本語 🙂")).toEqual({ status: "message", content: "日本語 🙂" });
+  for (const silent of ["NO_REPLY", "(no change.)", "（这条刚报过，不重复。）", "（无需回复）"]) {
+    expect(normalizeGroupAgentMessage(silent)).toEqual({ status: "pass", content: "" });
+  }
 });

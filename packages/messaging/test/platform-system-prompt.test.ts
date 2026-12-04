@@ -107,6 +107,7 @@ describe("platform prompt integration", () => {
     expect(ordinary.directTextReply).toBe(true);
     expect(ordinary.instructions).toContain("Your assistant text is delivered to the user");
     expect(ordinary.instructions).toContain("SendRichMessageToUser");
+    expect(ordinary.instructions).toContain("NO_REPLY");
     expect(ordinary.instructions).not.toContain("Plain assistant text is private");
     expect((await prompt("background_revival")).instructions).toBe(ordinary.instructions);
     expect((await prompt("user", false)).directTextReply).toBeUndefined();
