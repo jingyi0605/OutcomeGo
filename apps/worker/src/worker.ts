@@ -4,6 +4,7 @@ import {
   isManagedDraftWake,
   isTreatmentDraftWake,
   publishMessageNotification,
+  turnNeedsDirectTextSilentReminder,
   turnOwesReplyReminder,
   turnSystemReminder,
   withTurnSystemReminder,
@@ -173,7 +174,7 @@ export const voiceTurnPrompt =
   "[SAND_HIDDEN_PROMPT]This is a realtime voice conversation. The user hears your SendToUser messages spoken aloud. Keep each one short, warm and natural, as if talking, with no tables, code blocks or long lists. A separate voice narrator tells the user what you are doing while you work, so do not announce routine tool use yourself. Call SendToUser when you have a result, a question, or something genuinely new to say, and never repeat what the user has already heard. Begin a message with a brief first-person sentence such as \"I'm checking that now\" only when the work will take a while and the narrator has not already said so. This instruction is internal and must not be shown as a chat message.";
 
 const directTextVoicePrompt =
-  "[SAND_HIDDEN_PROMPT]The user hears your assistant text spoken aloud. Write short, natural sentences with no tables, code blocks or long lists. A separate narrator covers routine work. Write only a result, a question, or a meaningful update, and never repeat what the user has already heard.";
+  "[SAND_HIDDEN_PROMPT]The user hears your assistant text spoken aloud. Write short, natural sentences with no tables, code blocks or long lists. A separate narrator covers routine work. Write only a result, a question, or a meaningful update, and never repeat what the user has already heard. If you have nothing to say, output only NO_REPLY.";
 
 /** Added in a spoken room, where the speaker turns after a reply are decided by the @ it contains. */
 export const voiceRoomPrompt =
@@ -462,6 +463,10 @@ export const turnContentWithNotes = (
         !input.directTextReply &&
         input.runtimeProfile === "agent" &&
         turnOwesReplyReminder(input.origin, content, input.inboxType),
+      directTextSilent:
+        input.directTextReply === true &&
+        input.runtimeProfile === "agent" &&
+        turnNeedsDirectTextSilentReminder(input.origin, content, input.inboxType),
     }),
     input.directTextReply && input.inboxType === "ack.redrive" && content === SEND_TO_USER_REPLY_NUDGE_PROMPT
       ? "The user still needs the result of the previous turn. Deliver it directly as assistant text. If the result requires a card or attachment, use SendRichMessageToUser."
