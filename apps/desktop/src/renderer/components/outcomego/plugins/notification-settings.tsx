@@ -1,17 +1,16 @@
+import type {
+  PluginNotificationBotMessageLevel,
+  PluginNotificationSubscriptionResponse,
+} from "@outcomego/contracts";
 import {
-  DEFAULT_PLUGIN_NOTIFICATION_SUBSCRIPTION,
   PLUGIN_NOTIFICATION_CATEGORIES,
-  type PluginNotificationBotMessageLevel,
   type PluginNotificationCategory,
   type PluginNotificationDeliveryResult,
-  type PluginNotificationSubscriptionResponse,
-} from "@outcomego/contracts";
+} from "@outcomego/plugin-sdk/notifications";
 import { useEffect, useState } from "react";
 import { api } from "../../../client/outcomego-api";
 import { useI18n } from "../../../lib/i18n";
 import { inputClass, PluginButton, PluginField, PluginSelect, usePluginOperation } from "./plugin-ui";
-
-const defaultCategories: readonly PluginNotificationCategory[] = DEFAULT_PLUGIN_NOTIFICATION_SUBSCRIPTION.categories;
 
 export function NotificationSettings({ connectionId, connectionStatus }: {
   connectionId: string;
@@ -20,7 +19,7 @@ export function NotificationSettings({ connectionId, connectionStatus }: {
   const { locale, t } = useI18n();
   const [view, setView] = useState<PluginNotificationSubscriptionResponse | null>(null);
   const [enabled, setEnabled] = useState(false);
-  const [categories, setCategories] = useState(defaultCategories);
+  const [categories, setCategories] = useState<readonly PluginNotificationCategory[]>(PLUGIN_NOTIFICATION_CATEGORIES);
   const [level, setLevel] = useState<PluginNotificationBotMessageLevel>("final_only");
   const [testResult, setTestResult] = useState<PluginNotificationDeliveryResult | null>(null);
   const operation = usePluginOperation(async () => {});
@@ -31,7 +30,7 @@ export function NotificationSettings({ connectionId, connectionStatus }: {
       if (cancelled) return;
       setView(next);
       setEnabled(next.subscription?.enabled ?? false);
-      setCategories(next.subscription?.categories ?? defaultCategories);
+      setCategories(next.subscription?.categories ?? PLUGIN_NOTIFICATION_CATEGORIES);
       setLevel(next.subscription?.botMessageLevel ?? "final_only");
     }).catch(() => {});
     return () => { cancelled = true; };
@@ -39,7 +38,7 @@ export function NotificationSettings({ connectionId, connectionStatus }: {
 
   if (!view?.supported) return null;
   const { subscription } = view;
-  const savedCategories = subscription?.categories ?? defaultCategories;
+  const savedCategories = subscription?.categories ?? PLUGIN_NOTIFICATION_CATEGORIES;
   const dirty = enabled !== (subscription?.enabled ?? false)
     || level !== (subscription?.botMessageLevel ?? "final_only")
     || categories.length !== savedCategories.length

@@ -279,7 +279,9 @@ const lazyBudgets: Record<string, number> = {
   // 191,235 and 150,801 bytes after the avoidable contracts-barrel and static messaging imports
   // were removed. Keep headroom for the account-linking UI while preserving the boundary.
   pluginDetail: 195_000,
+  dingtalkSetup: 10_000,
   pluginConnection: 155_000,
+  pluginNotificationSettings: 40_000,
   // Beta.19's external account diagnostics and delivery settings are loaded only when a
   // connection declares messaging; the complete measured closure, including plugin controls,
   // is 37,962 bytes.
@@ -359,11 +361,13 @@ const lazyBudgets: Record<string, number> = {
   // 40,608 with Messages (#165); 62,814 with the shared Select (#187). Beta.19's
   // external messaging boundary changes the shared plugin graph to 167,241 bytes.
   pluginSettings: 170_000,
+  pluginThisMac: 6_000,
   pluginSettingsDetail: 30_000,
   pluginManagement: 40_000,
   skillImport: 100_000,
   search: 100_000,
   groupAvatarEditor: 10_000,
+  imageGenerationActivity: 5_000,
   // Model and Voice notes navigation with the shared Radix chunks: 42,789 bytes;
   // 46,297 with the Timezone page.
   settingsInitial: 53_000,
@@ -384,6 +388,7 @@ const lazyBudgets: Record<string, number> = {
   // Includes onboarding's shared searchable picker and compact popover (53,386 bytes).
   // v0.0.13 styled controls and dropdown wrapper: 56,267 bytes.
   settingsModel: 150_000,
+  settingsImageGeneration: 47_000,
   // Activity and Remote access stay in Server; measured 10,389 after extraction.
   // Connected version/update navigation and the moved machine controls (#201/#211)
   // measure 17,312. Browser network settings retain their separate lazy boundary.

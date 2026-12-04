@@ -21,6 +21,7 @@
     "./event-protocol": "./src/event-protocol.ts",
     "./inference": "./src/inference.ts",
     "./image-generation": "./src/image-generation.ts",
+    "./image-generation-limits": "./src/image-generation-limits.ts",
     "./task-configuration": "./src/task-configuration.ts",
     "./transcription": "./src/transcription.ts",
     "./model-kind": "./src/model-kind.ts",
