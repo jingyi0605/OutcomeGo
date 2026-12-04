@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { STREAM_REPLY_TOOL } from "@outcomego/contracts";
+import { isSilentReplyText, STREAM_REPLY_TOOL } from "@outcomego/contracts";
 import { RICH_REPLY_TOOL } from "./reply-preview";
 import { existsSync } from "node:fs";
 import { platform, release } from "node:os";
@@ -191,7 +191,9 @@ const toolCalls = (message: BotMessage) =>
  */
 export const endsWithUnsentText = (messages: readonly BotMessage[]): boolean => {
   const last = messages.at(-1);
-  return last?.role === "assistant" && last.stopReason === "stop" && toolCalls(last).length === 0 && messageText(last).trim() !== "";
+  if (!(last?.role === "assistant" && last.stopReason === "stop" && toolCalls(last).length === 0)) return false;
+  const text = messageText(last).trim();
+  return text !== "" && !isSilentReplyText(text);
 };
 
 const sendToolNames = ["SendToUser", RICH_REPLY_TOOL, STREAM_REPLY_TOOL];
@@ -209,8 +211,10 @@ function callsSinceLastSend(messages: readonly BotMessage[], directTextReply?: b
     const calls = toolCalls(message);
     if (calls.some((call) => typeof call.name === "string" && sendToolNames.includes(call.name) && !failed.has(call.id))) break;
     count += calls.length;
-    if (directTextReply && message.role === "assistant" && (message.stopReason === "stop" || message.stopReason === "toolUse") &&
-        messageText(message).trim()) break;
+    if (directTextReply && message.role === "assistant" && (message.stopReason === "stop" || message.stopReason === "toolUse")) {
+      const text = messageText(message).trim();
+      if (text && !isSilentReplyText(text)) break;
+    }
   }
   return count;
 }

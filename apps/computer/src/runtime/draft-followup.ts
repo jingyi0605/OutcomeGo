@@ -1,4 +1,5 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { isSilentReplyText } from "@outcomego/contracts";
 import type { ActiveTurn } from "./types";
 import { textFromContent } from "./content";
 
@@ -7,10 +8,11 @@ export const DRAFT_FOLLOWUP_DELIVERY_REMINDER =
 
 /** One conditional delivery check; a status-only event may still finish silently. */
 export async function checkDraftFollowupDelivery(active: ActiveTurn, session: Pick<AgentSession, "messages" | "prompt">) {
-  if (!active.draftStatusAcknowledged || active.requestSource !== "event" || active.sentMessageCount > 0 ||
+  if (active.directTextReply || !active.draftStatusAcknowledged || active.requestSource !== "event" || active.sentMessageCount > 0 ||
       active.endTurnRequested || active.pluginAbortController?.signal.aborted ||
       ["aborted", "error"].includes(active.lastStopReason ?? "")) return;
   const final = session.messages.findLast(message => message.role === "assistant");
-  if (!final || !textFromContent(final.content).trim()) return;
+  const text = final ? textFromContent(final.content).trim() : "";
+  if (!text || isSilentReplyText(text)) return;
   await session.prompt(DRAFT_FOLLOWUP_DELIVERY_REMINDER, { source: "rpc", expandPromptTemplates: false });
 }

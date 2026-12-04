@@ -1,4 +1,5 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { isSilentReplyText, mayBeSilentReplyPrefix } from "@outcomego/contracts";
 import { existsSync } from "node:fs";
 import type { BotAgentStore } from "../bot-agent-store";
 import { safeToolResult, textFromContent, thinkingFromContent, toolItem } from "./content";
@@ -84,9 +85,11 @@ export function routeEvent(
       if (active.directTextReply && !active.endTurnRequested && !active.pluginAbortController?.signal.aborted) {
         const callId = `text:${active.currentAssistantId}`;
         const content = textFromContent(update.partial.content).trimStart();
-        if (content) active.firstReplyTextAt ??= performance.now();
-        active.replyPreview?.observe(callId, content);
-        active.speech?.observe(callId, { content });
+        if (content && !mayBeSilentReplyPrefix(content)) {
+          active.firstReplyTextAt ??= performance.now();
+          active.replyPreview?.observe(callId, content);
+          active.speech?.observe(callId, { content });
+        }
       }
       startAgentMessage(active, active.currentAssistantId);
       active.queue.push({
@@ -131,12 +134,13 @@ export function routeEvent(
     active.lastStopReason = message.stopReason ?? null;
     active.lastErrorMessage = message.errorMessage ?? null;
     const text = textFromContent(message.content);
+    const trimmedText = text.trim();
     if (active.directTextReply && active.currentAssistantId) {
       const callId = `text:${active.currentAssistantId}`;
       const finished = message.stopReason === "stop" || message.stopReason === "toolUse";
-      if (text.trim() && finished && !active.endTurnRequested && !active.pluginAbortController?.signal.aborted) {
+      if (trimmedText && !isSilentReplyText(trimmedText) && finished && !active.endTurnRequested && !active.pluginAbortController?.signal.aborted) {
         const endTurn = message.stopReason === "stop" && active.pendingResponseCalls.size === 0;
-        active.directTextDelivery = deliverAssistantText?.(callId, text.trim(), endTurn);
+        active.directTextDelivery = deliverAssistantText?.(callId, trimmedText, endTurn);
       } else {
         active.replyPreview?.finish(callId, true);
         active.speech?.discard(callId);

@@ -129,6 +129,12 @@ test("a background result wake that ends on plain text is asked once, and one th
   const silent = fixture({ requestSource: "background-revival", messages: [{ role: "assistant", stopReason: "stop", content: [] }] });
   await silent.runtime.execute(silent.active, "fixture", []);
   expect(silent.prompts).toEqual(["turn"]);
+
+  for (const silentText of ["NO_REPLY", "（这条刚报过，不重复。）", "(no change.)"]) {
+    const marker = fixture({ requestSource: "background-revival", messages: [closing(silentText)] });
+    await marker.runtime.execute(marker.active, "fixture", []);
+    expect(marker.prompts).toEqual(["turn"]);
+  }
 });
 
 test("text that was already delivered or is the saved result gets no unsent-text nudge", async () => {
