@@ -27,7 +27,7 @@ function outcomePayload(
 const messagePayload = {
   ...scope, schemaVersion: 1, kind: "message", category: "message", occurredAt,
   factKey: "message-fact", messageId: "message", runId: "run", title: "old name", body: "old text",
-  messageSequence: "2", notificationSequence: "3", badgeCount: 1,
+  messageSequence: "2", notificationSequence: "3",
 } satisfies PluginNotificationPayload;
 
 const messageRow = {
