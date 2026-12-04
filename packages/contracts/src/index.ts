@@ -2209,6 +2209,7 @@ export const UpdateFeatureSettingsInput = Schema.Struct({
 });
 export type UpdateFeatureSettingsInput = typeof UpdateFeatureSettingsInput.Type;
 export * from "./reply-preview";
+export * from "./silent-reply";
 
 export * from "./outcome-inbox";
 export * from "./knowledge";

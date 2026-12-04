@@ -78,7 +78,8 @@
     "./knowledge": "./src/knowledge.ts",
     "./human-work": "./src/human-work.ts",
     "./outcome-runtime": "./src/outcome-runtime.ts",
-    "./outcome-plan": "./src/outcome-plan.ts"
+    "./outcome-plan": "./src/outcome-plan.ts",
+    "./silent-reply": "./src/silent-reply.ts"
   },
   "scripts": {
     "build": "bun build src/index.ts --outdir dist --target bun",
