@@ -1,7 +1,7 @@
 import { TaskProgressInput, RequestProgressInput } from "@outcomego/contracts/task-progress";
 import { reportTaskProgress, reportRequestProgress, requestProgressSnapshot } from "@outcomego/messaging";
 import { readAgentActivity, readFeatureSettings, readOutcomesEnabled, readTranscript } from "@outcomego/messaging";
-import { MAX_REPLY_PREVIEW_CHARS, REPLY_PREVIEW_CONTROL } from "@outcomego/contracts";
+import { isSilentReplyText, MAX_REPLY_PREVIEW_CHARS, mayBeSilentReplyPrefix, REPLY_PREVIEW_CONTROL } from "@outcomego/contracts";
 import type { ReplyPreviews } from "./reply-previews";
 import { normalizeMainToolArguments } from "@outcomego/contracts/reference-main-parsers";
 import { subagentUsesParentConnectors } from "@outcomego/contracts/task-configuration";
@@ -249,6 +249,7 @@ export class InternalToolService {
           return { published: true };
         }
         if (typeof input.content !== "string" || !input.content.trim() ||
+            mayBeSilentReplyPrefix(input.content) || isSilentReplyText(input.content) ||
             input.content.length > MAX_REPLY_PREVIEW_CHARS || run.origin !== "user" ||
             context.deliveryId || context.isFork || childIdentity || !context.channelId)
           return { published: false };
@@ -1009,7 +1010,10 @@ export class InternalToolService {
         const addressed = input.channel && this.externalDelivery && (input.type === "text" || input.type === "attachment")
           ? await this.externalDelivery.resolveAddress(request.botId, input.channel)
           : null;
-        if (externalOrigin && input.to !== "dm" && this.externalDelivery && (input.type === "text" || input.type === "attachment")) {
+        if (input.type === "text" && !input.images?.length && isSilentReplyText(input.content ?? "")) {
+          this.replyPreviews?.commit(context.channelId, context.runId, context.callId);
+          result = { acknowledgement: { sent: false, silent: true }, interruptRunId: null };
+        } else if (externalOrigin && input.to !== "dm" && this.externalDelivery && (input.type === "text" || input.type === "attachment")) {
           result = this.externalAck(await this.externalDelivery.send({ context, input, mappingId: externalOrigin }));
         } else if (!input.channel) {
           result = await this.messaging.sendVisible(context, input);
