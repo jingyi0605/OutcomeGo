@@ -1,0 +1,1 @@
+export const IMAGE_GENERATION_MAX_CALLS_LIMIT = 100;

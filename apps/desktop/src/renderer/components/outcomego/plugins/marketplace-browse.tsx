@@ -1,4 +1,3 @@
-import { ThisMacSection } from "./this-mac";
 import type {
   DingTalkStatus,
   PluginCatalogItemView,
@@ -12,7 +11,7 @@ import {
   pluginMatchesMarketplaceCategory,
 } from "@outcomego/client-core/plugin-marketplace";
 import { Check, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../../../client/outcomego-api";
 import { pluginAuthorization, pluginNeedsSetup } from "@outcomego/product-core/plugin-authorization";
 import { cn } from "../../../lib/cn";
@@ -21,6 +20,10 @@ import { localizePlugin } from "../../../lib/plugin-i18n";
 import { LoadingOrb } from "../../ui/loading-orb";
 import { PluginMark } from "./plugin-mark";
 import { MarketplaceCategories } from "./marketplace-categories";
+
+const ThisMacSection = lazy(() =>
+  import("./this-mac").then(({ ThisMacSection: Component }) => ({ default: Component }))
+);
 
 const pill =
   "inline-flex h-[26px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full bg-[#77777717] px-3 text-[12px] text-foreground outline-none transition-colors duration-120 ease-out hover:bg-[#7777772b] focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-default disabled:opacity-45";
@@ -190,7 +193,11 @@ export function MarketplaceView({
         onChange={setCategory}
       />
       <div className="bot-scrollbar mt-7 min-h-0 flex-1 overflow-y-auto">
-        {category === "All" ? <ThisMacSection query={query} /> : null}
+        {category === "All" && window.outcomego?.platform === "darwin" ? (
+          <Suspense fallback={null}>
+            <ThisMacSection query={query} />
+          </Suspense>
+        ) : null}
         {sections.map((section) => (
           <section className="mb-7" key={section.name}>
             <div className="mb-2 flex items-center justify-between px-2">

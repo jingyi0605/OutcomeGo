@@ -1,10 +1,12 @@
 import { Schema } from "effect";
 import { normalizeInferenceModelId, normalizeInferenceProviderId } from "./inference";
+import { IMAGE_GENERATION_MAX_CALLS_LIMIT } from "./image-generation-limits";
+
+export { IMAGE_GENERATION_MAX_CALLS_LIMIT } from "./image-generation-limits";
 
 export const IMAGE_GENERATION_MAX_INPUTS = 16;
 export const IMAGE_GENERATION_MAX_BYTES = 20 * 1024 * 1024;
 export const IMAGE_GENERATION_MAX_TOTAL_INPUT_BYTES = 50 * 1024 * 1024;
-export const IMAGE_GENERATION_MAX_CALLS_LIMIT = 100;
 export const IMAGE_TOOL_TIMEOUT_MS = 300_000;
 export const IMAGE_TEST_UPSTREAM_TIMEOUT_MS = 120_000;
 export const IMAGE_TEST_SERVER_TIMEOUT_MS = 130_000;

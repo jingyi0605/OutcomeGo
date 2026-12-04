@@ -162,7 +162,7 @@ test("an unset generation model defaults to the connected dialogue provider's ca
 
 test("bot toggle uses the saved-settings-only read and hides when unsupported", async () => {
   await withDom(async ({ document }, render) => {
-    const { BotImageGenerationSetting } = await import("../src/renderer/components/outcomego/settings/image-generation");
+    const { BotImageGenerationSetting } = await import("../src/renderer/components/outcomego/settings/bot-image-generation-setting");
     const read = mock(async (_options?: { catalog?: boolean }, _signal?: AbortSignal) => ({
       ...initial, model: null, editModel: null, effectiveEditModel: null,
     }));

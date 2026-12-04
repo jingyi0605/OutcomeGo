@@ -435,6 +435,7 @@ const readLazyClosures = async () => {
       groupTasksBottomSheet: ["src/renderer/components/outcomego/group-tasks-bottom-sheet.tsx"],
       workThreadNavigation: ["src/renderer/components/outcomego/work-thread-navigation.tsx"],
       attachmentStage: ["src/renderer/components/outcomego/attachment-stage.tsx"],
+      imageGenerationActivity: ["src/renderer/components/outcomego/image-generation-activity.tsx"],
       settingsGoals: ["src/renderer/components/outcomego/settings/goals.tsx"],
       goalShowcase: ["src/renderer/components/outcomego/outcomes/showcase/goal-showcase.tsx"],
       outcomeGoGuide: ["src/renderer/components/outcomego/outcome-go-guide.tsx"],
@@ -450,7 +451,9 @@ const readLazyClosures = async () => {
       imessageDraft: ["src/renderer/components/outcomego/imessage-send-card.tsx"],
       largeCode: ["src/renderer/components/ai-elements/message-response/large-code.tsx"],
       pluginDetail: ["src/renderer/components/outcomego/plugin-detail-view.tsx"],
+      dingtalkSetup: ["src/renderer/components/outcomego/plugins/dingtalk-setup.tsx"],
       pluginConnection: ["src/renderer/components/outcomego/plugins/connection-configuration.tsx"],
+      pluginNotificationSettings: ["src/renderer/components/outcomego/plugins/notification-settings.tsx"],
       externalMessagingSettings: [
         "src/renderer/components/outcomego/plugins/external-messaging-settings.tsx",
       ],
@@ -502,6 +505,7 @@ const readLazyClosures = async () => {
       localDeployShowcase: ["src/renderer/components/outcomego/local-deploy-showcase.tsx"],
       settingsServerLocation: ["src/renderer/components/outcomego/settings/server-location.tsx"],
       pluginSettings: ["src/renderer/components/outcomego/plugin-settings.tsx"],
+      pluginThisMac: ["src/renderer/components/outcomego/plugins/this-mac.tsx"],
       pluginManagement: ["src/renderer/components/outcomego/plugins/plugin-workspace.tsx"],
       skillImport: ["src/renderer/components/outcomego/plugins/skill-import.ts"],
       pluginSettingsDetail: ["src/renderer/components/outcomego/plugin-settings-detail.tsx"],
@@ -520,6 +524,7 @@ const readLazyClosures = async () => {
       settingsNetwork: ["src/renderer/components/outcomego/settings/browser-network.tsx"],
       settingsComputer: ["src/renderer/components/outcomego/settings/computer.tsx"],
       settingsModel: ["src/renderer/components/outcomego/settings/model.tsx"],
+      settingsImageGeneration: ["src/renderer/components/outcomego/settings/image-generation.tsx"],
       settingsServer: [
         "src/renderer/components/outcomego/settings/server.tsx",
         "src/renderer/components/outcomego/settings/computer-network-policy.tsx",

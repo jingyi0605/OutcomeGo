@@ -1,13 +1,12 @@
-import type { UpdateBotInput } from "@outcomego/contracts";
 import { OutcomeGoClientError } from "@outcomego/client-core";
-import {
-  IMAGE_GENERATION_MAX_CALLS_LIMIT,
-  type ImageGenerationSettingsView,
-  type ImageGenerationTestInput,
-  type ImageModelRef,
-  type ImageModelView,
-  type ImageProviderView,
+import type {
+  ImageGenerationSettingsView,
+  ImageGenerationTestInput,
+  ImageModelRef,
+  ImageModelView,
+  ImageProviderView,
 } from "@outcomego/contracts/image-generation";
+import { IMAGE_GENERATION_MAX_CALLS_LIMIT } from "@outcomego/contracts/image-generation-limits";
 import { ChevronDown } from "lucide-react";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { api } from "../../../client/outcomego-api";
@@ -279,49 +278,5 @@ export function ImageGenerationSettings({ client = api, preferredProviderId, con
         </>
       )}
     </section>
-  );
-}
-
-export function BotImageGenerationSetting({ enabled, active, onUpdate, client = api }: {
-  enabled: boolean | undefined;
-  active: boolean;
-  onUpdate: (input: UpdateBotInput) => Promise<unknown>;
-  client?: Pick<ImageSettingsClient, "imageGenerationSettings">;
-}) {
-  const { t } = useI18n();
-  const [configured, setConfigured] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    setConfigured(null);
-    if (!active || !enabled) return;
-    let current = true;
-    void withDeadline((signal) => client.imageGenerationSettings({ catalog: false }, signal))
-      .then((saved) => { if (current) setConfigured(saved.model !== null); })
-      .catch(() => {});
-    return () => { current = false; };
-  }, [active, client, enabled]);
-
-  if (enabled === undefined) return null;
-  const update = async (checked: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await onUpdate({ imageGenerationEnabled: checked });
-    } catch (error) {
-      setError(error);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="grid gap-1 px-2 pt-2">
-      <div className="flex items-center justify-between gap-2 text-xs">
-        {t("Image generation")}
-        <InteractiveSwitch label="Image generation" checked={enabled} disabled={busy} onChange={(checked) => void update(checked)} />
-      </div>
-      {enabled && configured === false && <p className="text-xs text-muted-foreground">{t("Configure a generation model in Settings → Model first.")}</p>}
-      {error != null && <p className="text-xs text-destructive" role="alert">{requestErrorMessage(error, t("Could not save image generation settings."))}</p>}
-    </div>
   );
 }
