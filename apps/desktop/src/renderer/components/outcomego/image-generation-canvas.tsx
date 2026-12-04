@@ -1,18 +1,14 @@
-import "./image-generation-activity.css";
+import { lazy, Suspense } from "react";
 
-export function ImageGenerationCanvas({ overlay = false, ready = false }: {
+const ImageGenerationActivity = lazy(() => import("./image-generation-activity"));
+
+export function ImageGenerationCanvas(props: {
   overlay?: boolean;
   ready?: boolean;
 }) {
   return (
-    <div
-      aria-hidden="true"
-      className="image-generation-activity"
-      data-overlay={overlay || undefined}
-      data-ready={ready || undefined}
-    >
-      <div className="image-generation-activity-light" />
-      <div className="image-generation-activity-dots" />
-    </div>
+    <Suspense fallback={null}>
+      <ImageGenerationActivity {...props} />
+    </Suspense>
   );
 }

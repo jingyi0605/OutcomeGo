@@ -1,5 +1,5 @@
 import { Plus, X } from "lucide-react";
-import { lazy, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,7 +11,6 @@ import {
   AlertDialogTitle,
 } from "../../ui/alert-dialog";
 import { SettingsSelectContent } from "./select-content";
-import { ImageGenerationSettings } from "./image-generation";
 import { useModelSetup } from "../../../hooks/use-model-setup";
 import { providerName } from "../../../lib/provider-names";
 import { LoadingOrb } from "../../ui/loading-orb";
@@ -42,6 +41,11 @@ import {
 const ADD_PROVIDER = "__add-provider__";
 const AddProviderDialog = lazy(() =>
   import("./add-provider-dialog").then(({ AddProviderDialog: Component }) => ({
+    default: Component,
+  }))
+);
+const ImageGenerationSettings = lazy(() =>
+  import("./image-generation").then(({ ImageGenerationSettings: Component }) => ({
     default: Component,
   }))
 );
@@ -389,11 +393,13 @@ export default function ModelSettings() {
           ) : null}
         </div>
       ) : null}
-      <ImageGenerationSettings
-        preferredProviderId={data?.inference.providerId}
-        connectionRevision={data?.providers.filter((candidate) => candidate.connected)
-          .map((candidate) => `${candidate.id}:${candidate.authType}`).sort().join(",")}
-      />
+      <Suspense fallback={null}>
+        <ImageGenerationSettings
+          preferredProviderId={data?.inference.providerId}
+          connectionRevision={data?.providers.filter((candidate) => candidate.connected)
+            .map((candidate) => `${candidate.id}:${candidate.authType}`).sort().join(",")}
+        />
+      </Suspense>
     </>
   );
 }

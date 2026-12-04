@@ -27,7 +27,7 @@ import { botTemplateRecipe, downloadBotTemplate } from "../../lib/bot-template";
 import { useI18n } from "../../lib/i18n";
 import { BotAvatar } from "./avatar";
 import { ModelOverrideSelect } from "./settings/model-override-select";
-import { BotImageGenerationSetting } from "./settings/image-generation";
+import { BotImageGenerationSetting } from "./settings/bot-image-generation-setting";
 
 const AvatarPicker = lazy(() =>
   import("./avatar-picker").then((module) => ({ default: module.AvatarPicker }))

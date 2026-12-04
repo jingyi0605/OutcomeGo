@@ -41,7 +41,9 @@ import { AddPluginAccount, PluginAccountRow } from "./plugins/plugin-accounts";
 import { DeviceLinkPanel } from "./plugins/device-link-panel";
 import { ExternalBotChoice, useExternalBotChoice } from "./plugins/external-bot-choice";
 import { PluginMark } from "./plugins/plugin-mark";
-import { DingTalkSetup } from "./plugins/dingtalk-setup";
+const DingTalkSetup = lazy(() =>
+  import("./plugins/dingtalk-setup").then(({ DingTalkSetup: Component }) => ({ default: Component }))
+);
 const NotificationSettings = lazy(() =>
   import("./plugins/notification-settings").then((module) => ({
     default: module.NotificationSettings,
@@ -1237,7 +1239,9 @@ export function PluginDetail({
       </p>
 
       {install?.status === "installed" && plugin.key === "dingtalk-workspace" ? (
-        <DingTalkSetup onStatusChange={onDingTalkStatusChange} />
+        <Suspense fallback={null}>
+          <DingTalkSetup onStatusChange={onDingTalkStatusChange} />
+        </Suspense>
       ) : null}
       {plugin.usageTips?.length ? <section className="mt-6" aria-label={t("Usage tips")}>
         <h3 className="mb-2 text-[13px] font-medium">{t("Usage tips")}</h3>
