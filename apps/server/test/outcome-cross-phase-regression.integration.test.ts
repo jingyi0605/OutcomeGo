@@ -158,7 +158,7 @@ describe.skipIf(!url)("Cross-phase Outcome compatibility and failure boundaries"
     try {
       await f.db.outcome.update({ where: { id: f.outcome.id }, data: { title: canary } });
       await f.db.outboxDelivery.create({ data: {
-        deliveryKey, topic: "fixture.notification", target: "fixture", status: "failed", attempts: 5,
+        deliveryKey, topic: "push.notification", target: "fixture", status: "failed", attempts: 5,
         payload: { outcomeId: f.outcome.id, body: canary }, error: { providerBody: canary },
       } });
       const recovery = new OutcomeRecoveryService(f.db, f.messaging);

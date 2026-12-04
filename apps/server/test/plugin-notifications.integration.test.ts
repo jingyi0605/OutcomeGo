@@ -82,7 +82,7 @@ async function fixture(call: NotificationHostCall) {
     await h.prisma.outboxDelivery.deleteMany({ where: { target: { in: targets } } });
     await h.cleanup();
   }
-  return { ...h, subscriptions, dispatcher, plugins, connection, connections, subscribe, queue, delivery, cleanup };
+  return { ...h, homeBot: bot, channelId, subscriptions, dispatcher, plugins, connection, connections, subscribe, queue, delivery, cleanup };
 }
 
 async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean, maxMs = 5_000): Promise<T> {
@@ -299,12 +299,17 @@ test.skipIf(!databaseUrl)("external replies only fan out to eligible plugin plat
     const targets = await Promise.all([original, sameGroup, other].map((id) => h.subscribe(id, "final_only")));
     h.dispatcher.start();
     for (const status of ["sent", "uncertain", "pending", "sending", "failed"] as const) {
+      const deferred = status === "pending" || status === "sending";
+      // Unfinished outbound deliveries must hold a lease.
+      const lease = deferred
+        ? { deliveryLeaseOwner: "fixture", deliveryLeaseExpiresAt: new Date(Date.now() + 60_000) }
+        : {};
       const message = await h.prisma.$transaction(async (tx) => {
         const reply = await tx.channelMessage.create({
-          data: { channelId: h.channelId, sender: "agent", senderBotId: h.bot.id, content: status },
+          data: { channelId: h.channelId, sender: "agent", senderBotId: h.homeBot.id, content: status },
         });
         const outbound = await tx.externalOutboundDelivery.create({
-          data: { callId: reply.id, connectionId: original, botId: h.bot.id, channelMessageId: reply.id, status },
+          data: { callId: reply.id, connectionId: original, botId: h.homeBot.id, channelMessageId: reply.id, status, ...lease },
         });
         const projected = await tx.channelMessage.update({
           where: { id: reply.id }, data: { metadata: { externalDelivery: { id: outbound.id, status }, settled: true } },
@@ -321,7 +326,6 @@ test.skipIf(!databaseUrl)("external replies only fan out to eligible plugin plat
       const ids = records.map(({ id }) => id);
       const read = () => h.prisma.outboxDelivery.findMany({ where: { id: { in: ids } } });
       const previousCalls = calls.length;
-      const deferred = status === "pending" || status === "sending";
       const result = await until(read, (rows) => rows.every((row) =>
         row.target === targets[2] || !deferred
           ? row.status === "delivered"
