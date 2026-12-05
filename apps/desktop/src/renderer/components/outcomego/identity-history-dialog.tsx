@@ -1,4 +1,5 @@
 import type { BotIdentityRevisionDetail, BotIdentityRevisionSummary, BotView } from "@outcomego/contracts";
+import type { IdentityChangedEvent } from "@outcomego/contracts/identity-revisions";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../client/outcomego-api";
 import { useI18n } from "../../lib/i18n";
@@ -8,22 +9,27 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 const sourceLabels = { owner: "Memory owner", bot: "Bot", baseline: "Initial version" };
 
-export function IdentityHistoryDialog({ bot, open, onOpenChange, onRestored }: {
+export function IdentityHistoryDialog({ bot, open, onOpenChange, onRestored, event }: {
   bot: Pick<BotView, "id" | "instructions">;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRestored?: (bot: BotView) => void;
+  event?: IdentityChangedEvent;
 }) {
   const { t } = useI18n();
   const [revisions, setRevisions] = useState<BotIdentityRevisionSummary[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(event?.revisionId ?? null);
+  const [previous, setPrevious] = useState<string | null>(event && event.previousRevisionId === null ? "" : null);
   const [detail, setDetail] = useState<BotIdentityRevisionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [restored, setRestored] = useState<{ base: string; content: string } | null>(null);
   const current = restored?.base === bot.instructions ? restored.content : bot.instructions;
-  const lines = useMemo(() => detail?.id === selected ? diffIdentity(detail.content, current) : [], [detail, selected, current]);
+  const eventSelected = Boolean(event && selected === event.revisionId);
+  const lines = useMemo(() => detail?.id === selected
+    ? eventSelected ? previous === null ? [] : diffIdentity(previous, detail.content) : diffIdentity(detail.content, current)
+    : [], [detail, selected, current, eventSelected, previous]);
   useEffect(() => {
     setRestored((previous) => previous && previous.base !== bot.instructions ? null : previous);
   }, [bot.instructions]);
@@ -34,10 +40,18 @@ export function IdentityHistoryDialog({ bot, open, onOpenChange, onRestored }: {
     void api.botIdentityRevisions(bot.id).then((result) => {
       if (cancelled) return;
       setRevisions(result);
-      setSelected((id) => result.some((revision) => revision.id === id) ? id : result[0]?.id ?? null);
+      setSelected((id) => id === event?.revisionId || result.some((revision) => revision.id === id) ? id : result[0]?.id ?? null);
     }).catch(() => { if (!cancelled) setError("Could not load identity history. Try again."); });
     return () => { cancelled = true; };
-  }, [open, bot.id, bot.instructions, refresh]);
+  }, [open, bot.id, bot.instructions, refresh, event?.revisionId]);
+  useEffect(() => {
+    if (!open || !event?.previousRevisionId) return;
+    let cancelled = false;
+    void api.botIdentityRevision(bot.id, event.previousRevisionId).then((result) => {
+      if (!cancelled) setPrevious(result.content);
+    }).catch(() => { if (!cancelled) setError("Previous identity version is no longer available."); });
+    return () => { cancelled = true; };
+  }, [open, bot.id, event?.previousRevisionId, refresh]);
   useEffect(() => {
     if (!open || !selected) return;
     let cancelled = false;
@@ -47,12 +61,12 @@ export function IdentityHistoryDialog({ bot, open, onOpenChange, onRestored }: {
     }).catch(() => { if (!cancelled) setError("Could not load identity history. Try again."); });
     return () => { cancelled = true; };
   }, [open, bot.id, selected, refresh]);
-  const restore = async (id: string) => {
+  const restore = async (id: string | null) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const updated = await api.restoreBotIdentityRevision(bot.id, id);
+      const updated = id === null ? await api.updateBot(bot.id, { identityRecognition: "" }) : await api.restoreBotIdentityRevision(bot.id, id);
       setRestored({ base: bot.instructions, content: updated.instructions });
       onRestored?.(updated);
       setRefresh((value) => value + 1);
@@ -64,7 +78,7 @@ export function IdentityHistoryDialog({ bot, open, onOpenChange, onRestored }: {
   };
   return <Dialog open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value); }}>
     <DialogContent className="flex max-h-[80vh] w-[min(740px,calc(100vw-32px))] max-w-none flex-col">
-      <DialogHeader><DialogTitle>{t("Identity history")}</DialogTitle><DialogDescription>{t("Compare a previous identity with the current version.")}</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>{t("Identity history")}</DialogTitle><DialogDescription>{t(eventSelected ? "Compare this identity change with the preceding version." : "Compare a previous identity with the current version.")}</DialogDescription></DialogHeader>
       {error && <p role="alert" className="text-sm text-destructive">{t(error)} <Button variant="ghost" size="sm" onClick={() => setRefresh((value) => value + 1)}>{t("Refresh")}</Button></p>}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(120px,1fr)_minmax(0,2fr)] gap-3 overflow-hidden">
         <div className="space-y-1 overflow-y-auto">
@@ -79,7 +93,10 @@ export function IdentityHistoryDialog({ bot, open, onOpenChange, onRestored }: {
           {lines.map((line, index) => <div key={index} className={`whitespace-pre-wrap break-words text-xs ${line.kind === "added" ? "bg-green-500/10 text-green-700 dark:text-green-300" : line.kind === "removed" ? "bg-red-500/10 text-red-700 dark:text-red-300" : ""}`}><span className="mr-2 select-none">{line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}</span>{line.text || "\u00a0"}</div>)}
         </div>
       </div>
-      <div className="flex justify-end"><Button disabled={busy || !detail || detail.id !== selected || detail.content === current} onClick={() => { if (detail) void restore(detail.id); }}>{t("Restore this version")}</Button></div>
+      <div className="flex justify-end gap-2">
+        {eventSelected && <Button disabled={busy || !detail || previous === null || previous === current} onClick={() => { if (event) void restore(event.previousRevisionId); }}>{t("Restore before change")}</Button>}
+        <Button variant={eventSelected ? "outline" : "default"} disabled={busy || !detail || detail.id !== selected || detail.content === current} onClick={() => { if (detail) void restore(detail.id); }}>{t("Restore this version")}</Button>
+      </div>
     </DialogContent>
   </Dialog>;
 }

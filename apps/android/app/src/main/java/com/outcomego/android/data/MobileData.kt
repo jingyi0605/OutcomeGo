@@ -229,6 +229,7 @@ data class ChatMessage(
     val displayBody: String?
         get() = body.ifBlank {
             routineEvent?.label
+                ?: (if (sender == "system" && (metadata["event"] as? JsonObject)?.get("type").text() == "identity-changed") "Identity updated" else null)
                 ?: if (richMessage == null && metadata.isNotEmpty()) "Unsupported message content" else null
         }
 }

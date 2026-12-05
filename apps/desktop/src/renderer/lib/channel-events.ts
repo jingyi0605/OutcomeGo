@@ -1,5 +1,7 @@
 export {
   channelMessageSummary,
+  channelIdentityChangedEventFor,
+  type ChannelIdentityChangedEvent,
   channelNameChangedEventFor,
   routineChangedActionLabel,
   routineChangedEventFor,

@@ -91,11 +91,14 @@ import {
   type VoiceConversationEntry,
 } from "@outcomego/product-core/messages";
 import {
+  channelIdentityChangedEventFor,
+  type ChannelIdentityChangedEvent,
   channelNameChangedEventFor,
   routineChangedActionLabel,
   routineChangedEventFor,
   turnInterruptedEventFor,
 } from "../../lib/channel-events";
+import { IdentityHistoryDialog } from "./identity-history-dialog";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -402,6 +405,7 @@ const MessageRow = memo(function MessageRow({
   onOpenRoutine,
   onOpenBotChat,
   onOpenBotProfile,
+  onOpenIdentityChange,
   threadReplyCount,
   animateEntrance,
   entranceKey,
@@ -431,6 +435,7 @@ const MessageRow = memo(function MessageRow({
   onOpenRoutine?: (routineId: string) => void;
   onOpenBotChat?: (botId: string) => void;
   onOpenBotProfile?: (botId: string) => void;
+  onOpenIdentityChange?: (event: ChannelIdentityChangedEvent) => void;
   threadReplyCount: number;
   animateEntrance: boolean;
   entranceKey: string;
@@ -452,6 +457,7 @@ const MessageRow = memo(function MessageRow({
   const channelEvent = channelNameChangedEventFor(message);
   const routineEvent = routineChangedEventFor(message);
   const interruptedEvent = turnInterruptedEventFor(message);
+  const identityEvent = channelIdentityChangedEventFor(message);
   const from =
     message.sender === "user" ? "user" : message.sender === "system" ? "system" : "assistant";
   const hasAgentGutter = message.sender === "agent" && channel.kind !== "bot_dm";
@@ -501,6 +507,11 @@ const MessageRow = memo(function MessageRow({
   useEffect(() => {
     previousReactionKeys.current = new Set(reactionPills.map(({ emoji }) => emoji));
   }, [reactionPills]);
+  if (identityEvent) {
+    return <div className="flex justify-center px-5 pb-3 pt-2 text-center text-xs leading-5 text-muted-foreground" data-channel-event="identity-changed" data-message-id={message.id}>
+      {onOpenIdentityChange ? <button type="button" className="hover:underline" onClick={() => onOpenIdentityChange(identityEvent)}>{t("{name} updated identity · View changes", { name: channel.name })}</button> : t("Identity updated")}
+    </div>;
+  }
   if (channelEvent) {
     return (
       <div
@@ -1161,6 +1172,8 @@ export const ChatPane = memo(function ChatPane({
   onOpenBotProfile,
 }: ChatPaneProps) {
   const { t } = useI18n();
+  const [identityChange, setIdentityChange] = useState<ChannelIdentityChangedEvent | null>(null);
+  useEffect(() => { if (!active) setIdentityChange(null); }, [active]);
   const now = useDayClock(active);
   // Until the first history page arrives the loading orb covers the transcript.
   // Rows measured then (a bootstrap preview) would keep stale heights and jump
@@ -2074,6 +2087,7 @@ export const ChatPane = memo(function ChatPane({
                             onOpenRoutine={onOpenRoutine}
                             onOpenBotChat={onOpenBotChat}
                             onOpenBotProfile={onOpenBotProfile}
+                            onOpenIdentityChange={selectedBot && channel.kind === "bot_dm" ? setIdentityChange : undefined}
                             replyPreview={(() => {
                               const preview = replyTargetFor(entry.message, messagesById);
                               if (!preview) return null;
@@ -2227,6 +2241,7 @@ export const ChatPane = memo(function ChatPane({
           />
         </div>
       )}
+      {active && selectedBot && identityChange && <IdentityHistoryDialog key={identityChange.revisionId} bot={selectedBot} event={identityChange} open onOpenChange={(open) => { if (!open) setIdentityChange(null); }} />}
       {threadState && (
         <Suspense fallback={null}>
         <ThreadTray

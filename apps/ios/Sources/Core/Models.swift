@@ -143,6 +143,10 @@ public struct Message: Codable, Identifiable, Sendable, Hashable {
   public var isInterruptedNotice: Bool {
     sender == "system" && metadata["event"]["type"].string == "turn-interrupted"
   }
+  public var identityChangeNotice: String? {
+    guard sender == "system", metadata["event"]["type"].string == "identity-changed" else { return nil }
+    return content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Identity updated" : content
+  }
   /// The realtime voice session that produced this message, or nil for ordinary messages.
   public var voiceSessionID: String? {
     metadata["voice"] == .null ? nil : metadata["voice"]["sessionId"].string

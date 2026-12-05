@@ -640,8 +640,8 @@
   - 对应设计：`design.md` §2.3.2、§3.3.6、§9.5.3
   - 回写：新增身份认知历史对话框，列出修订来源、时间和长度，使用已有锁定版本的 `diff` 库进行行级对比，支持恢复且刷新修订。设置面板记录草稿基准并在版本冲突时要求选择覆盖或放弃草稿，恢复后立即使用接口返回的内容。测试先因缺少对比模块失败，实现后 `identity-diff.test.ts` 两项通过，`bun run typecheck` 通过。实际桌面操作留待 5.5、6.1。
 
-- [ ] 5.4 聊天事件渲染与其他客户端兜底
-  - 状态：TODO
+- [x] 5.4 聊天事件渲染与其他客户端兜底
+  - 状态：DONE
   - 这一步到底做什么：桌面端聊天里渲染 `identity-changed` 事件并可点击查看变更；iOS、Android 至少显示一行可读文字。
   - 做完你能看到什么：机器人改身份认知后，桌面端聊天出现一行灰字，点击打开对比并可恢复；iOS、Android 不出现空白消息。
   - 先依赖什么：2.3、5.3
@@ -662,6 +662,7 @@
   - 怎么验证：`bun test apps/desktop/test/channel-events.test.ts`；iOS 与 Android 单元测试或构建（待验证项写明原因；Android 按 `AGENTS.md` 只用 `bash scripts/android/package-debug.sh` 打包）
   - 对应需求：需求 2.4、2.9；非功能需求 2.2
   - 对应设计：`design.md` §3.2.5、§9.5.4
+  - 回写：桌面私聊用居中事件行打开对应修订与上一版本的对比，支持恢复此前版本；首次由空身份变更时通过所有者清空接口恢复，已淘汰版本提示不可用。iOS 使用事件回退文字行，Android 在空正文时返回可读兜底。桌面事件测试 5 项通过，`bun run typecheck` 通过；iOS 使用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test -c release --filter MessagePresentationTests` 通过 8 项（默认 Command Line Tools 缺少 XCTest）；Android 按规定脚本打包成功，SHA-256 为 `595b4538ee5222f18ee58bb92319e70759650ea5ef29587b34b431395fc1171e`。真实设备和桌面点击操作留待联调。
 
 ### 阶段检查
 
