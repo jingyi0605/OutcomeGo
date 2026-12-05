@@ -60,6 +60,8 @@
           "UpdateChannel",
           "UpdateSkill",
           "UpdateProfile",
+          "ListMemory",
+          "RetireMemory",
           "UpdateAvatar",
           "DisconnectChannel"
         ]
@@ -114,6 +116,8 @@
           "UpdateChannel",
           "UpdateSkill",
           "UpdateProfile",
+          "ListMemory",
+          "RetireMemory",
           "UpdateAvatar",
           "DisconnectChannel"
         ]
@@ -181,6 +185,8 @@
           "UpdateChannel",
           "UpdateSkill",
           "UpdateProfile",
+          "ListMemory",
+          "RetireMemory",
           "UpdateAvatar",
           "DisconnectChannel"
         ]

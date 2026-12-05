@@ -65,8 +65,8 @@ databaseTest(
         undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
         new GroupTaskTools(groupTasks)
       );
-      const runIn = async (channelId: string) => {
-        const run = await prisma.run.create({
+      const runIn = async (channelId: string, runId?: string) => {
+        const run = runId ? await prisma.run.update({ where: { id: runId }, data: { status: "running" } }) : await prisma.run.create({
           data: { botId, conversationId, channelId, userMessageId: crypto.randomUUID(), status: "running" },
         });
         return {
@@ -178,19 +178,32 @@ databaseTest(
       expect(await home.call("RetireMemory", retire)).toStartWith("Not saved:");
       expect(await home.call("RecallMemory", { query: "Messi" })).not.toContain(corrected.fact);
       expect(await home.call("RecallMemory", { query: "Messi", includeHistory: true })).toContain("retired ");
-      const routines = new RoutineService(prisma, { isTimelineSessionActive: async () => false } as never, store);
-      const routine = await routines.mutate(botId, crypto.randomUUID(), null, {
-        action: "create", name: "Memory curation", prompt: "Review memory", schedule: "0 3 * * *",
-      });
-      const revision = await prisma.routineRevision.findFirstOrThrow({ where: { routineId: String(routine.id) } });
-      const curation = await runIn(personal.id);
-      await prisma.run.update({ where: { id: curation.id }, data: { origin: "routine" } });
-      await prisma.routineExecution.create({ data: {
-        routineId: String(routine.id), routineRevisionId: revision.id, runId: curation.id,
-        kind: "scheduled", status: "running", dedupeKey: crypto.randomUUID(), scheduledFor: new Date(),
-      } });
+      const routines = new RoutineService(prisma, { enqueueWake: async (tx) => ({ run: await tx.run.create({
+        data: { botId, conversationId, channelId: personal.id, userMessageId: crypto.randomUUID(), origin: "routine", status: "queued" },
+      }) }) }, store);
+      await routines.ensureMemoryCurationRoutine(botId);
+      const before = (await store.listBotMemories(botId)).memories;
+      const execution = await routines.runNow(botId, "memory-curation", crypto.randomUUID());
+      expect(execution.status).toBe("queued");
+      const curation = await runIn(personal.id, execution.runId!);
+      const listedIds: string[] = [];
+      for (let offset = 0; ; offset++) {
+        const page = String(await curation.call("ListMemory", { offset, limit: 1 }));
+        listedIds.push(...Array.from(page.matchAll(/\[id: ([\da-f-]+); origin:/g), (match) => match[1]!));
+        if (page.endsWith("End of list.")) break;
+      }
+      expect(listedIds).toHaveLength(before.length);
+      const reason = "Temporary beta delivery detail expired";
+      for (const id of listedIds) expect(await curation.call("RetireMemory", { id, reason })).toContain("Retired");
       expect(await curation.call("UpdateMemory", { action: "forget", type: "profile", fact: corrected.fact })).toContain("curation only");
       expect(await curation.call("UpdateMemory", corrected)).toContain("curation only");
+      const history = (await store.listMemorySnapshots(botId)).filter((entry) => entry.source === "curation");
+      expect(history).toMatchObject([{ kind: "rolling", source: "curation", counts: { retire: before.length } }, { kind: "pre_curation", factCount: before.length }]);
+      expect(await prisma.botMemorySnapshot.count({ where: { botId, runId: curation.id } })).toBe(2);
+      const detail = await store.getMemorySnapshot(botId, history[0]!.id);
+      expect(detail.changes.every((change) => change.op === "retire" && change.reason === reason)).toBe(true);
+      const restored = await store.restoreMemorySnapshot(botId, history[1]!.id);
+      expect(restored.memories.map(({ content }) => content).sort()).toEqual(before.map(({ content }) => content).sort());
       await expect(home.call("UpdateMemory", { ...corrected, id: undefined })).rejects.toThrow("id");
       expect(await room.call("UpdateMemory", { ...corrected, type: "shared_profile" })).toBe(SHARED_REFUSAL);
       expect(await room.call("RecallMemory", { query: "Lyon", includeHistory: true })).not.toContain("shared_profile");

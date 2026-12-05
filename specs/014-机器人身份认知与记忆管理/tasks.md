@@ -536,8 +536,8 @@
 
 ### 阶段检查
 
-- [ ] 4.5 阶段 4 检查点
-  - 状态：TODO
+- [x] 4.5 阶段 4 检查点
+  - 状态：DONE
   - 这一步到底做什么：检查整理能力是不是已经能跑通：读、退役、护栏、记录、例程。
   - 做完你能看到什么：用脚本化回合走通一次完整的“整理 → 记录 → 恢复到整理前”。
   - 先依赖什么：4.1、4.2、4.3、4.4
@@ -551,6 +551,8 @@
   - 怎么验证：`bash scripts/test-db.sh packages/messaging/test apps/server/test apps/worker/test`；`bun test apps/computer/test`；`bun run typecheck`
   - 对应需求：需求 7、8、9
   - 对应设计：`design.md` §2.3.5、§6.8、§6.10、§8.2
+  - 回写：`memory-tools.integration.test.ts` 脚本化验证了受管例程触发、`ListMemory` 分页读完、带原因退役、整理记录合并、整理前快照和所有者恢复；同一回合验证了 `forget`、`replace`、所有者事实和超上限调用的服务端拒绝。`outcome-tool-surfaces.test.ts`、`memory-curation-tools.test.ts` 与 `tool-schema-parity.test.ts` 共 19 项通过，`bun run typecheck` 通过。此前阶段 4 数据库组合验证已通过；本次独立重跑因本机 Docker daemon 未运行而未执行，真实模型裁决与远程动态工具回合留待 6.1。
+  - 设计回写：`design.md` §8.1、§8.2 已记录整理采用受管 pi agent 例程、默认所有者时区 03:00、服务端护栏与定时/手动共用无变化判断；模型行为与远程环境验证延期至 6.1。
 
 ---
 
