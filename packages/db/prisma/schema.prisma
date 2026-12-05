@@ -344,6 +344,8 @@ model Bot {
   initiatedRounds  ChannelRound[]      @relation("ChannelRoundInitiator")
   channelDeliveries ChannelDelivery[]
   writtenMemoryFacts MemoryFact[]      @relation("MemoryFactWriter")
+  identityRevisions BotIdentityRevision[]
+  memorySnapshots  BotMemorySnapshot[]
   savedSkills      SavedSkill[]
   routines         Routine[]
   fileStates       AgentFileState[]
@@ -370,6 +372,40 @@ model Bot {
   @@index([status, updatedAt], map: "outcomego_bot_status_updated_at_idx")
   @@map("outcomego_bot")
   outcomes         Outcome[]
+}
+
+model BotIdentityRevision {
+  id String @id @default(uuid()) @db.Uuid
+  botId String @db.Uuid
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  content String
+  source String
+  runId String? @db.Uuid
+  restoredFromId String? @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([botId, createdAt], map: "outcomego_bot_identity_revision_bot_id_created_at_idx")
+  @@map("outcomego_bot_identity_revision")
+}
+
+model BotMemorySnapshot {
+  id String @id @default(uuid()) @db.Uuid
+  botId String @db.Uuid
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  seq Int
+  kind String @default("rolling")
+  source String
+  runId String? @db.Uuid
+  restoredFromSeq Int?
+  factCount Int
+  facts Json
+  changes Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([botId, seq], map: "outcomego_bot_memory_snapshot_bot_id_seq_key")
+  @@index([botId, kind, createdAt], map: "outcomego_bot_memory_snapshot_bot_id_kind_created_at_idx")
+  @@map("outcomego_bot_memory_snapshot")
 }
 
 model TodoItem {

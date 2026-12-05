@@ -34,10 +34,14 @@
 
 ## 阶段 1：数据层与契约
 
-变更前基线：（开工前记录 `bun run check:architecture` 与 `bun run typecheck` 的结果）
+变更前基线（`OutcomeGo`，`694b0e426`）：
 
-- [ ] 1.1 数据库迁移与 Prisma 模型
-  - 状态：TODO
+- `bun run check:architecture` 通过，退出码 0。工作区边界、契约枚举、移动端边界与文案检查均通过，文案检查报告 1279 个未使用词条。
+- `bun run typecheck` 通过，退出码 0。15 个任务全部成功，其中 1 个命中缓存。
+- `git status` 显示工作树干净，静默回复没有未提交的重叠改动。`git log --oneline -8` 包含静默回复相关提交 `f34c370b1`。
+
+- [x] 1.1 数据库迁移与 Prisma 模型
+  - 状态：DONE
   - 这一步到底做什么：新增身份修订表和记忆快照表，写好迁移与回滚。只新增表，不改任何既有表。
   - 做完你能看到什么：测试库里能建出两张新表，生成的 Prisma 类型里有它们，回滚脚本能还原，删除机器人时两张表的行跟着删。
   - 先依赖什么：无
@@ -61,6 +65,11 @@
   - 怎么验证：`bun run db:generate`；`bash scripts/test-db.sh packages/db/test/identity-memory-snapshot-migration.integration.test.ts packages/db/test/fresh-schema.integration.test.ts`
   - 对应需求：非功能需求 2.1、2.5；为需求 2、6 提供存储
   - 对应设计：`design.md` §3.2.1、§3.2.2、§4.3、§9.1.1
+  - 回写：
+    - 修改 `packages/db/prisma/schema.prisma`，新增对应迁移与回滚 SQL、`identity-memory-snapshot-migration.integration.test.ts`，扩展 `fresh-schema.integration.test.ts`。
+    - 实现前运行全新建库测试，预期因缺少两张新表失败，其他 2 项通过。实现后 `bun run db:generate` 通过，生成客户端包含两个模型委托。`bash scripts/test-db.sh packages/db/test/identity-memory-snapshot-migration.integration.test.ts packages/db/test/fresh-schema.integration.test.ts` 通过，4 项成功。
+    - 核实测试库通过 `deploy-schema.ts` 的 Prisma `db push` 建表，无需登记到 `raw-schema.sql`。已验证重复迁移、默认 `kind`、唯一性、级联删除、回滚、重新部署与既有身份内容保留。
+    - 遗留：无。
 
 - [ ] 1.2 契约与工具 Schema
   - 状态：TODO
