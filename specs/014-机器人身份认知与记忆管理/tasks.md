@@ -232,8 +232,8 @@
     - 数据库验证 `bash scripts/test-db.sh packages/messaging/test/timeline-events.integration.test.ts apps/server/test/state-tools.integration.test.ts` 通过，3 项成功。`bun test packages/messaging/test/platform-system-prompt.test.ts packages/product-core/test` 通过，192 项成功。
     - 已验证不依赖会话活跃状态、不唤醒、同调用 ID 不重复、原改名唤醒行为和标题更新的单次确认。客户端实际呈现由 5.4、6.1 核验。
 
-- [ ] 2.4 修订接口与客户端库
-  - 状态：TODO
+- [x] 2.4 修订接口与客户端库
+  - 状态：DONE
   - 这一步到底做什么：提供所有者用的修订列表、单条全文、恢复三个接口和客户端库方法。
   - 做完你能看到什么：用客户端库能列出最近 50 条修订、读某条全文、恢复到某条，恢复后产生新修订。
   - 先依赖什么：2.1
@@ -253,6 +253,10 @@
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/bot-identity.integration.test.ts`；`bun run typecheck`
   - 对应需求：需求 2.5、2.6、3.5
   - 对应设计：`design.md` §2.3.2、§3.3.6、§6.3、§9.2.4
+  - 回写：
+    - `client.ts` 路由、`BotService` 与客户端库提供历史列表、单条内容和恢复接口。集成测试验证摘要、会话检查、跨机器人读取拒绝及恢复空修订。
+    - `bash scripts/test-db.sh apps/server/test/bot-identity.integration.test.ts` 通过 2 项，`bun run typecheck` 通过 15 个任务。
+    - 桌面端入口与操作留待 5.3。
 
 ### 阶段检查
 

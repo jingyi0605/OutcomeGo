@@ -276,6 +276,23 @@ export class BotService {
       return toBotView(bot, globalInference);
     });
 
+  identityRevisions = (botId: string) => serviceEffect(() => this.identity.listRevisions(botId));
+
+  identityRevision = (botId: string, revisionId: string) => serviceEffect(() => this.identity.getRevision(botId, revisionId));
+
+  restoreIdentityRevision = (botId: string, revisionId: string) => serviceEffect(async () => {
+    const bot = await this.prisma.$transaction(async (tx) => {
+      await this.identity.restoreRevision(tx, botId, revisionId);
+      return tx.bot.findUniqueOrThrow({
+        where: { id: botId },
+        include: { conversation: true, channelMemberships: { include: { channel: true } } },
+      });
+    });
+    if (!hasBotChat(bot)) throw new ApiError(500, "bot_incomplete", "Bot conversation is missing");
+    const globalInference = await this.agentData.loadInferenceSettings?.({ allowUnconfigured: true }).catch(() => null) ?? null;
+    return toBotView(bot, globalInference);
+  });
+
   retryProvisioning = (botId: string) =>
     serviceEffect(async () => {
       const bot = await this.prisma.$transaction(async (tx) => {

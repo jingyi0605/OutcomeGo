@@ -87,7 +87,7 @@ const snapshot = (): ClientSnapshot => ({
 });
 
 test("identity timeline events parse and summarize as readable text", () => {
-  const event = { type: "identity-changed", revisionId: crypto.randomUUID(), previousRevisionId: null, source: "bot", length: 42 };
+  const event = { type: "identity-changed", revisionId: crypto.randomUUID(), previousRevisionId: null, source: "bot", length: 42 } as const;
   const value = { ...message("1", { type: "event", event }), sender: "system", content: "Identity updated" } as const;
   expect(channelIdentityChangedEventFor(value)).toEqual(event);
   expect(channelMessageSummary(value)).toBe("Identity updated");

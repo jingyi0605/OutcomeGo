@@ -25,6 +25,23 @@ import { searchCategories } from "./input";
 export async function clientRoutes(context: RouteContext): Promise<Response | undefined> {
   const { app, request, url, path, authMode, authenticatedSessionId } = context;
 
+  const identityMatch = path.match(/^\/api\/bots\/([^/]+)\/identity\/revisions(?:\/([^/]+)(\/restore)?)?$/);
+  if (identityMatch?.[1]) {
+    if (authMode === "required" && !authenticatedSessionId) {
+      throw new ApiError(401, "unauthorized", "Sign in to OutcomeGo to continue");
+    }
+    const botId = decodeURIComponent(identityMatch[1]);
+    const revisionId = identityMatch[2] && decodeURIComponent(identityMatch[2]);
+    const headers = { "cache-control": "no-store" };
+    if (request.method === "GET" && !identityMatch[3]) {
+      const result = revisionId ? await run(app.bots.identityRevision(botId, revisionId)) : await run(app.bots.identityRevisions(botId));
+      return json(result, 200, headers);
+    }
+    if (request.method === "POST" && revisionId && identityMatch[3]) {
+      return json(await run(app.bots.restoreIdentityRevision(botId, revisionId)), 200, headers);
+    }
+  }
+
   if (path === "/api/location") {
     if (request.method === "GET")
       return json(await app.userLocations.read(authenticatedSessionId), 200, { "cache-control": "no-store" });
