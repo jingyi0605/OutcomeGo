@@ -101,6 +101,7 @@ import {
   type MemoryProvenance,
 } from "./memory-facts";
 import { eraseSnapshotFacts, memorySnapshotSource, snapshotFactKey, summarizeMemoryChanges, visibleMemorySnapshot } from "./memory-snapshots";
+import { curationBudget } from "./memory-curation";
 import {
   deleteSkillFolder,
   parseSkillFile,
@@ -2462,9 +2463,14 @@ export class AgentDataStore {
       await this.requireManagedMemoryBot(tx, botId);
       const source = memorySnapshotSource(provenance.source);
       return this.withMemoryChange(tx, botId, "agent", { source, runId: provenance.turnId, pinBefore: source === "curation" }, async (changes) => {
-        const fact = await tx.memoryFact.findFirst({ where: { id, namespace: memoryNamespace(botId, "agent"), supersededAt: null } });
+        const namespace = memoryNamespace(botId, "agent");
+        const fact = await tx.memoryFact.findFirst({ where: { id, namespace, supersededAt: null } });
         if (!fact) return { refused: "that fact is unavailable or already retired." };
+        if (source === "curation" && fact.origin === "owner") return { refused: "facts written by the owner cannot be retired during curation." };
+        const budget = source === "curation" ? await curationBudget(tx, botId, namespace, provenance.turnId, "retire") : null;
+        if (budget?.refused) return { refused: budget.refused };
         await tx.memoryFact.update({ where: { id }, data: { supersededAt: new Date() } });
+        await budget?.consume?.();
         changes.push({ op: "retire", logicalId: fact.logicalId, tier: fact.tier, fact: fact.fact, reason });
         await this.invalidateMemory(tx, botId, "agent");
         return { retired: true, id, fact: fact.fact };
@@ -2717,16 +2723,25 @@ export class AgentDataStore {
       at?: Date;
     },
     provenance: MemoryProvenance = { source: "tool" }
-  ): Promise<{ saved: boolean; logicalId: string; content: string; id?: string }> {
+  ): Promise<{ saved: boolean; logicalId: string; content: string; id?: string; refused?: string }> {
     botId = canonicalMemoryBotId(botId);
     return this.prisma.$transaction(async (tx) => {
       await lockAgentLifecycle(tx, botId);
       const bot = await tx.bot.findUnique({ where: { id: botId }, select: { status: true } });
       if (!bot || bot.status !== "active") throw new Error("Cannot write memory for an inactive bot");
       const source = memorySnapshotSource(provenance.source);
+      if (source === "curation" && input.scope !== "agent") return {
+        saved: false, logicalId: "", content: "", refused: "curation only writes to the bot's own memory.",
+      };
       return this.withMemoryChange(tx, botId, input.scope, { source, runId: provenance.turnId, pinBefore: source === "curation" }, async (changes) => {
+        const budget = source === "curation" ? await curationBudget(tx, botId, memoryNamespace(botId, input.scope), provenance.turnId, "write") : null;
+        if (budget?.refused) return { saved: false, logicalId: "", content: "", refused: budget.refused };
         const saved = await this.insertMemoryFact(tx, botId, input, provenance);
-        if (saved.saved) changes.push({ op: "add", logicalId: saved.logicalId, tier: memoryTier(saved.content, input.tier), fact: saved.content });
+        if (saved.saved) {
+          await budget?.consume?.();
+          changes.push({ op: "add", logicalId: saved.logicalId, tier: memoryTier(saved.content, input.tier), fact: saved.content,
+            ...(source === "curation" ? { reason: "merge" } : {}) });
+        }
         return saved;
       });
     });

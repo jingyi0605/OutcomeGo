@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { createPrismaClient } from "@outcomego/db";
-import { AgentDataStore, GroupTaskService } from "@outcomego/messaging";
+import { AgentDataStore, GroupTaskService, RoutineService } from "@outcomego/messaging";
 import { GroupTaskTools } from "../src/services/group-task-tools";
 import { InternalToolService } from "../src/services/internal-tool-service";
 import { DurableStateService } from "../src/update-state";
@@ -178,6 +178,19 @@ databaseTest(
       expect(await home.call("RetireMemory", retire)).toStartWith("Not saved:");
       expect(await home.call("RecallMemory", { query: "Messi" })).not.toContain(corrected.fact);
       expect(await home.call("RecallMemory", { query: "Messi", includeHistory: true })).toContain("retired ");
+      const routines = new RoutineService(prisma, { isTimelineSessionActive: async () => false } as never, store);
+      const routine = await routines.mutate(botId, crypto.randomUUID(), null, {
+        action: "create", name: "Memory curation", prompt: "Review memory", schedule: "0 3 * * *",
+      });
+      const revision = await prisma.routineRevision.findFirstOrThrow({ where: { routineId: String(routine.id) } });
+      const curation = await runIn(personal.id);
+      await prisma.run.update({ where: { id: curation.id }, data: { origin: "routine" } });
+      await prisma.routineExecution.create({ data: {
+        routineId: String(routine.id), routineRevisionId: revision.id, runId: curation.id,
+        kind: "scheduled", status: "running", dedupeKey: crypto.randomUUID(), scheduledFor: new Date(),
+      } });
+      expect(await curation.call("UpdateMemory", { action: "forget", type: "profile", fact: corrected.fact })).toContain("curation only");
+      expect(await curation.call("UpdateMemory", corrected)).toContain("curation only");
       await expect(home.call("UpdateMemory", { ...corrected, id: undefined })).rejects.toThrow("id");
       expect(await room.call("UpdateMemory", { ...corrected, type: "shared_profile" })).toBe(SHARED_REFUSAL);
       expect(await room.call("RecallMemory", { query: "Lyon", includeHistory: true })).not.toContain("shared_profile");

@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import {
   ApiError,
   BOT_IDENTITY_MAX_LENGTH,
+  MEMORY_CURATION_SLUG,
   DisconnectChannelToolInput,
   resolveBotAvatarColorName,
   STATE_TOOL_TARGETS,
@@ -381,8 +382,14 @@ export class DurableStateService {
     runId: string | null,
     tool: StateToolName
   ): Promise<Record<string, unknown>> {
+    const firing = runId ? (await this.routineContext(botId, runId)).firing : null;
+    const curation = firing?.slug === MEMORY_CURATION_SLUG;
+    const provenance = { source: curation ? "curation" as const : "tool" as const, turnId: runId ?? undefined };
+    if (curation && (input.action === "forget" || input.action === "replace")) {
+      return refused("memory", input.action, "curation only adds merged facts and retires obsolete facts. Use RetireMemory with a reason.");
+    }
     if (input.action === "retire") {
-      return { target: "memory", action: "retire", ...await this.agentData.retireMemory(botId, input.id ?? "", input.reason ?? "", { source: "tool", turnId: runId ?? undefined }) };
+      return { target: "memory", action: "retire", ...await this.agentData.retireMemory(botId, input.id ?? "", input.reason ?? "", provenance) };
     }
     if (input.action !== "write" && input.action !== "forget" && input.action !== "replace") {
       return stateError(tool, input.action);
@@ -409,8 +416,9 @@ export class DurableStateService {
     const saved = await this.agentData.writeMemory(
       botId,
       { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", fact },
-      { source: "tool", ...(runId ? { turnId: runId } : {}) }
+      provenance
     );
+    if (saved.refused) return refused("memory", "write", saved.refused);
     return { target: "memory", action: "write", type, id: saved.logicalId, saved: saved.saved, fact: saved.content };
   }
 
