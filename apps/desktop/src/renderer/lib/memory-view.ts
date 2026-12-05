@@ -16,6 +16,7 @@ export function createMemoryView(options: {
   remove: (id?: string) => Promise<BotMemoryList>;
   create?: (input: BotMemoryCreateInput) => Promise<BotMemoryList>;
   update?: (id: string, input: BotMemoryUpdateInput) => Promise<BotMemoryList>;
+  restore?: (id: string) => Promise<BotMemoryList>;
   change: (state: MemoryViewState) => void;
 }) {
   let state: MemoryViewState = { data: null, error: null, loading: true, pending: null };
@@ -85,6 +86,11 @@ export function createMemoryView(options: {
     update(id: string, input: BotMemoryUpdateInput) {
       return options.update && (input.content === undefined || isValidMemoryContent(input.content))
         ? mutate(id, () => options.update!(id, input), translateCurrent("Could not save memory. Check your connection and try again."))
+        : Promise.resolve(null);
+    },
+    restore(id: string) {
+      return options.restore
+        ? mutate(id, () => options.restore!(id), translateCurrent("Could not restore memory snapshot. Try again."))
         : Promise.resolve(null);
     },
     stop() {

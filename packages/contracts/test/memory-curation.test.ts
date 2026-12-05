@@ -47,4 +47,6 @@ test("memory contracts decode legacy entries and round-trip snapshot metadata an
   const detail = { ...summary, facts: [{ logicalId: entry.id, fact: entry.content, tier: entry.kind, origin: "owner", createdAt: 1 }], changes: [] };
   expect(Schema.decodeUnknownSync(BotMemorySnapshotSummary)(detail)).toEqual(summary);
   expect(Schema.encodeSync(BotMemorySnapshotDetail)(Schema.decodeUnknownSync(BotMemorySnapshotDetail)(detail))).toEqual(detail);
+  const compared = { ...detail, currentFacts: [...detail.facts, { ...detail.facts[0]!, tier: "note" as const }] };
+  expect(Schema.decodeUnknownSync(BotMemorySnapshotDetail)(compared)).toEqual(compared);
 });

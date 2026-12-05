@@ -71,6 +71,7 @@ export type BotMemorySnapshotSummary = typeof BotMemorySnapshotSummary.Type;
 export const BotMemorySnapshotDetail = Schema.Struct({
   ...BotMemorySnapshotSummary.fields,
   facts: Schema.Array(SnapshotFact),
+  currentFacts: Schema.optional(Schema.Array(SnapshotFact)),
   changes: Schema.Array(MemoryChangeOp),
 });
 export type BotMemorySnapshotDetail = typeof BotMemorySnapshotDetail.Type;

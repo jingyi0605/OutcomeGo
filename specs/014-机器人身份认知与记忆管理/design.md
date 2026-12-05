@@ -265,11 +265,11 @@ interface BotMemorySnapshotSummary {
   counts: { add: number; replace: number; retire: number; forget: number };
 }
 interface BotMemorySnapshotDetail extends BotMemorySnapshotSummary {
-  facts: SnapshotFact[]; changes: MemoryChangeOp[];
+  facts: SnapshotFact[]; changes: MemoryChangeOp[]; currentFacts?: SnapshotFact[];
 }
 ```
 
-与当前记忆的对比在客户端按 `logicalId + tier` 计算，不需要服务端接口。
+与当前记忆的对比仍在客户端按 `logicalId + tier` 计算。2026-12-05 所有者确认：现有管理列表按逻辑 ID 去重、将 `note` 映射为 `log` 且最多返回 1000 条，不能满足完整对比；快照详情新增向后兼容的 `currentFacts?: SnapshotFact[]`，服务端返回同一命名空间内未去重、未截断的全部活动事实。旧版服务端不返回此字段时界面展示快照并提示无法对比。
 
 #### 3.2.5 时间线事件 `identity-changed`
 
@@ -352,7 +352,7 @@ interface BotMemorySnapshotDetail extends BotMemorySnapshotSummary {
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/v0/bots/:id/memory-snapshots` | 最近最多 30 条常规快照，加仍在 7 天保留期内的整理前快照（`kind` 区分），均为 `BotMemorySnapshotSummary`，按 `seq` 倒序，不含事实全文 |
-| `GET /api/v0/bots/:id/memory-snapshots/:snapshotId` | `BotMemorySnapshotDetail`（事实与操作列表） |
+| `GET /api/v0/bots/:id/memory-snapshots/:snapshotId` | `BotMemorySnapshotDetail`（事实、操作列表与完整当前活动事实 `currentFacts`） |
 | `POST /api/v0/bots/:id/memory-snapshots/:snapshotId/restore` | 恢复，返回更新后的 `BotMemoryList` |
 
 - 错误：`404 bot_not_found`、`404 memory_snapshot_not_found`（含不属于该机器人的快照、已满 7 天的整理前快照）。

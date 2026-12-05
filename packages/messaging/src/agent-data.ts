@@ -2532,8 +2532,12 @@ export class AgentDataStore {
   }
 
   async getMemorySnapshot(botId: string, id: string): Promise<BotMemorySnapshotDetail> {
-    const snapshot = await this.requireMemorySnapshot(this.prisma, canonicalMemoryBotId(botId), id);
-    return { ...this.memorySnapshotSummary(snapshot), facts: snapshot.facts as SnapshotFact[], changes: snapshot.changes as MemoryChangeOp[] };
+    botId = canonicalMemoryBotId(botId);
+    return this.prisma.$transaction(async (tx) => {
+      await lockMemoryNamespace(tx, memoryNamespace(botId, "agent"));
+      const snapshot = await this.requireMemorySnapshot(tx, botId, id);
+      return { ...this.memorySnapshotSummary(snapshot), facts: snapshot.facts as SnapshotFact[], changes: snapshot.changes as MemoryChangeOp[], currentFacts: await this.activeSnapshotFacts(tx, botId) };
+    });
   }
 
   async restoreMemorySnapshot(botId: string, id: string): Promise<BotMemoryList> {

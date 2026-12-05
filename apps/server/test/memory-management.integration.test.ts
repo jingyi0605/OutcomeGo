@@ -45,7 +45,8 @@ dbTest("snapshot routes restore a retained curation pin and reject expired or fo
     const pin = history.find((snapshot) => snapshot.kind === "pre_curation")!;
     expect(pin).toMatchObject({ source: "curation", factCount: 1, expiresAt: expect.any(Number) });
     expect(pin).not.toHaveProperty("facts");
-    expect(await client.botMemorySnapshot(botId, pin.id)).toMatchObject({ facts: [{ logicalId: first.logicalId, fact: first.content }] });
+    expect(await client.botMemorySnapshot(botId, pin.id)).toMatchObject({ facts: [{ logicalId: first.logicalId, fact: first.content }], currentFacts: expect.arrayContaining([{ logicalId: first.logicalId, fact: first.content, tier: "profile", origin: "tool", createdAt: 1234 }]) });
+    expect((await client.botMemorySnapshot(botId, pin.id)).currentFacts).toHaveLength(2);
     await expect(client.botMemorySnapshot(peerId, pin.id)).rejects.toMatchObject({ code: "memory_snapshot_not_found" });
     await store.replaceMemory(botId, { scope: "agent", tier: "profile", id: first.id!, fact: "Changed memory" });
     expect((await client.restoreBotMemorySnapshot(botId, pin.id)).memories).toMatchObject([{ content: first.content, createdAt: 1234 }]);
@@ -250,6 +251,11 @@ dbTest(
       const snapshot = await client.botMemories(botId);
       expect(snapshot.total).toBe(1003);
       expect(snapshot.memories.length).toBe(1000);
+      await store.writeMemory(botId, { scope: "agent", tier: "log", fact: "[note] A note" });
+      const latest = (await client.botMemorySnapshots(botId))[0]!;
+      const detail = await client.botMemorySnapshot(botId, latest.id);
+      expect(detail.currentFacts).toHaveLength(1004);
+      expect(detail.currentFacts).toContainEqual(expect.objectContaining({ fact: "[note] A note", tier: "note" }));
       expect((await client.clearBotMemories(botId)).total).toBe(0);
       expect((await client.botMemories(botId)).total).toBe(0);
     }),

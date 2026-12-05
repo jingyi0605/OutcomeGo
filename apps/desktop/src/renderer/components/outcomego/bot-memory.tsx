@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "../ui/input";
 import { LoadingOrb } from "../ui/loading-orb";
 import { Textarea } from "../ui/textarea";
+import { MemorySnapshotHistory } from "./memory-snapshot-detail";
 
 const memoryOriginLabel = (origin: BotMemoryEntry["origin"]) => ({
   tool: "Bot",
@@ -47,6 +48,7 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
   const [newIds, setNewIds] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<{ original?: BotMemoryEntry; draft: BotMemoryCreateInput } | null>(null);
   const [duplicate, setDuplicate] = useState(false);
+  const [tab, setTab] = useState<"memories" | "history">("memories");
   const controller = useRef<ReturnType<typeof createMemoryView> | null>(null);
   useEffect(() => {
     let previousIds: Set<string> | null = null;
@@ -57,6 +59,7 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
       remove: (id) => (id ? api.deleteBotMemory(bot.id, id) : api.clearBotMemories(bot.id)),
       create: (input) => api.createBotMemory(bot.id, input),
       update: (id, input) => api.updateBotMemory(bot.id, id, input),
+      restore: (id) => api.restoreBotMemorySnapshot(bot.id, id),
       change: (next) => {
         setState(next);
         if (!next.data || next.loading) return;
@@ -121,6 +124,15 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div role="tablist" className="flex gap-1 rounded-lg bg-subtle p-1">
+        <Button role="tab" aria-selected={tab === "memories"} variant={tab === "memories" ? "secondary" : "ghost"} className="flex-1" size="sm" disabled={Boolean(state.pending)} onClick={() => setTab("memories")}>{t("Memories")}</Button>
+        <Button role="tab" aria-selected={tab === "history"} variant={tab === "history" ? "secondary" : "ghost"} className="flex-1" size="sm" disabled={Boolean(state.pending)} onClick={() => setTab("history")}>{t("Change history")}</Button>
+      </div>
+      {tab === "history" ? <MemorySnapshotHistory botId={bot.id} current={state.data} pending={Boolean(state.pending)} restore={async (id) => {
+        const result = await controller.current?.restore(id);
+        if (result) setSelected(null);
+        return Boolean(result);
+      }} /> : <>
       {entry ? (
         <>
           <button
@@ -250,12 +262,13 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
           {t("The selected memory was replaced or removed.")}
         </p>
       )}
+      </>}
       {state.error && (
         <p role="alert" className="text-[12px] text-destructive">
           {state.error}
         </p>
       )}
-      <div className="flex shrink-0 items-center justify-between gap-3 border-t pt-3">
+      {tab === "memories" && <div className="flex shrink-0 items-center justify-between gap-3 border-t pt-3">
         <p aria-live="polite" className="text-[12px] text-foreground-secondary">
           {state.data
             ? state.data.total === 1
@@ -274,8 +287,8 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
         >
           {t("Clear memories")}
         </Button>
-      </div>
-      {state.data && state.data.total > state.data.limit && (
+      </div>}
+      {tab === "memories" && state.data && state.data.total > state.data.limit && (
         <p className="text-[12px] text-foreground-secondary">
           {t(
             "Showing the first {limit} memories. Search filters these entries; clear removes all {total} saved memories.",
