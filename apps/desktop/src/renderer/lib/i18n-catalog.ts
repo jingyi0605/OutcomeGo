@@ -2652,6 +2652,7 @@ export const sourceTranslations: Record<string, string> = {
   "No matching memories.": "没有匹配的记忆。",
   "No model connected": "未连接模型",
   "No runs yet": "还没有运行记录",
+  "No memory changes": "记忆无变化",
   "No saved memories yet.": "还没有保存的记忆。",
   "Not filled": "未填入",
   November: "十一月",

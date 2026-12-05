@@ -6,6 +6,35 @@ import {
 } from "@outcomego/contracts/memory-curation";
 import type { Prisma } from "@outcomego/db";
 
+const curationRevisionScope = (botId: string) => `curation-memory:${botId}`;
+const dispatchRevisionScope = (botId: string) => `curation-dispatch:${botId}`;
+
+export const advanceCurationMemoryRevision = (tx: Prisma.TransactionClient, botId: string) => {
+  const scope = curationRevisionScope(botId);
+  return tx.memoryRevision.upsert({ where: { scope }, create: { scope, revision: 1 }, update: { revision: { increment: 1 } } });
+};
+
+export async function curationDispatchRevision(tx: Prisma.TransactionClient, botId: string, routineId: string): Promise<number | null> {
+  const current = await tx.memoryRevision.findUnique({ where: { scope: curationRevisionScope(botId) } });
+  const checkpoint = await tx.memoryRevision.findUnique({ where: { scope: dispatchRevisionScope(botId) } });
+  const revision = current?.revision ?? 0;
+  if (!checkpoint) {
+    const active = await tx.memoryFact.findFirst({ where: { namespace: `agent:${botId}`, supersededAt: null }, select: { id: true } });
+    return active ? revision : null;
+  }
+  if (revision !== checkpoint.revision) return revision;
+  const previous = await tx.routineExecution.findFirst({ where: { routineId, status: { not: "skipped" } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { status: true } });
+  return previous?.status === "completed" ? null : revision;
+}
+
+export const saveCurationDispatchRevision = (tx: Prisma.TransactionClient, botId: string, revision: number) => {
+  const scope = dispatchRevisionScope(botId);
+  return tx.memoryRevision.upsert({ where: { scope }, create: { scope, revision }, update: { revision } });
+};
+
+export const clearCurationRevisions = (tx: Prisma.TransactionClient, botId: string) =>
+  tx.memoryRevision.deleteMany({ where: { scope: { in: [curationRevisionScope(botId), dispatchRevisionScope(botId)] } } });
+
 export const memoryCurationRetireLimit = (count: number) => Math.min(
   MEMORY_CURATION_RETIRE_MAX,
   Math.max(MEMORY_CURATION_RETIRE_MIN, Math.ceil(count * MEMORY_CURATION_RETIRE_RATIO)),

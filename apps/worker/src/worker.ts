@@ -20,6 +20,7 @@ import type {
   SubagentType,
 } from "@outcomego/contracts";
 import { MAX_TURN_INLINE_IMAGE_BYTES, MAX_TURN_INLINE_IMAGES, SEND_TO_USER_REPLY_NUDGE_PROMPT } from "@outcomego/contracts";
+import { MEMORY_CURATION_SLUG } from "@outcomego/contracts/memory-curation";
 import { isOutcomeResearchTurn, type TurnAccessMode } from "@outcomego/contracts/outcome-plan";
 import { CLIENT_CAPABILITIES, formatPiModelRef, normalizePiReasoningLevel } from "@outcomego/contracts";
 import { checkComputerModelAvailable, resolveRunInference } from "./inference-selection";
@@ -32,6 +33,7 @@ import {
 import { selectTaskConfiguration, parseTaskConfiguration, subagentUsesParentConnectors, type TaskConfiguration, type TaskCapabilities } from "@outcomego/contracts/task-configuration";
 import { finalizeInterruptedItems } from "./interrupted-progress";
 import { dispatchComputerTurn } from "./runtime-dispatch";
+import { memoryCurationInstructions } from "./memory-curation-instructions";
 import { subagentTitle } from "@outcomego/contracts/subagent-dispatch";
 import {
   COMPUTER_API_PATHS,
@@ -67,6 +69,7 @@ import {
   automationContinuationRoute,
   automationContextRunId,
   reconcileRoutineExecution,
+  readUserTimeZone,
   collectOutcomeOutputFiles,
   materializeOutputAssets,
   type OutputFileScope,
@@ -196,6 +199,7 @@ interface TranscriptData {
 
 interface Claimed extends WakeAttempt {
   inboxType: string;
+  automationContextRunId: string | null;
   triggerMessageId: string;
   contextSessionId: string;
   /** The run's own channel; null for a home run. */
@@ -656,6 +660,7 @@ export class WakeWorker {
     await this.reconcileRetiredAgents();
     await this.reconcileAgentStores();
     await this.agentData.reconcileAllActiveBots();
+    await this.routines.backfillMemoryCurationRoutines();
     await this.pushNotifications.drain();
     await workContinuously<WakeData>(
       this.boss,
@@ -683,7 +688,10 @@ export class WakeWorker {
       void this.reconcileRetiredAgents()
         .then(() => this.reconcileAgentStores(false))
         .then(async (adopted) => {
-          if (adopted > 0) await this.agentData.reconcileAllActiveBots();
+          if (adopted > 0) {
+            await this.agentData.reconcileAllActiveBots();
+            await this.routines.backfillMemoryCurationRoutines();
+          }
         })
         .catch((error) => console.error("agent-store-reconcile", error))
         .finally(() => {
@@ -1927,6 +1935,7 @@ export class WakeWorker {
         });
         return {
           runChannelId: inbox.run.channelId,
+          automationContextRunId: inbox.run.origin === "routine" ? automationContextRunId(inbox.runId, payload) : null,
           inboxId: inbox.id,
           inboxType: inbox.type,
           triggerMessageId: inbox.run.userMessageId,
@@ -2027,10 +2036,13 @@ export class WakeWorker {
         if (!payload.content || !payload.clientId) continue;
         missedMessages.push({ id: `input:${payload.clientId}`, content: `[SAND_HIDDEN_PROMPT]Earlier user input whose delivery was interrupted:\n${payload.content}`, images: await this.messaging.assets.runtimeImages(assetRefs(payload.attachments), budget) });
       }
+      const routine = claimed.automationContextRunId ? await automationContextRoutine(this.prisma, claimed.automationContextRunId) : undefined;
+      const curation = routine?.folder === MEMORY_CURATION_SLUG
+        ? memoryCurationInstructions(routine.folder, await readUserTimeZone(this.prisma)) : "";
       const instructions = research ? [platformPrompt.instructions,
         "This is a read-only Outcome planning turn. Use local-machine Shell only to inspect files or facts. Do not change files, send messages, publish, or execute the Outcome's work. Save findings only through the appropriate planning tools.",
         borrowedBot ? `The associated Bot is ${JSON.stringify(borrowedBot.name)} (ID ${borrowedBot.id}). When relevant, use this Bot ID with ReadTranscript; its available connection tools and memory access are read-only.` : "",
-      ].filter(Boolean).join("\n\n") : platformPrompt.instructions;
+      ].filter(Boolean).join("\n\n") : [platformPrompt.instructions, curation].filter(Boolean).join("\n\n");
       // A room turn is woken by a synthetic clientId, so its spoken origin is the message that started the round.
       const triggeringMessage = claimed.deliveryId
         ? await this.prisma.channelDelivery

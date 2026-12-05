@@ -154,8 +154,8 @@ Routine 调度 ──► 整理例程 memory-curation ──► worker 识别并
 
 #### 2.3.5 每日整理
 
-1. **创建：** 机器人创建时与升级后的启动回填，都调用 `ensureMemoryCurationRoutine(botId)`：若该机器人已存在 slug 为 `memory-curation` 的例程（含已被所有者删除的）则跳过，否则经 `RoutineService.mutateOwner` 创建：名称 `Memory curation`，计划 `0 3 * * *`，`timezoneMode` 跟随安装时区（所有者时区），提示词为简短而完整的兜底指令，以可信来源创建。
-2. **派发：** 例程到点时，若 slug 为 `memory-curation`，先判断“自上次派发以来自有记忆是否有变化”：自有命名空间事实的最大 `updatedAt` 晚于例程上次的 `lastRunAt`（首次则看是否有活动事实）。无变化则不派发，在运行记录里写“无变化”。
+1. **创建：** 机器人创建时与升级后的启动回填，都调用 `ensureMemoryCurationRoutine`：检查该机器人的固定 slug `memory-curation`（含已软删除的记录）。受管入口复用例程调度和文件投影规则，以可信来源写入定义与首个修订；普通 `mutateOwner` 创建只接收活动机器人并按名称生成 slug。计划 `0 3 * * *`，跟随安装时区。
+2. **派发：** 定时和手动派发都比较自有记忆的变更版本与上次派发记录的版本。用现有 `MemoryRevision` 表记录两个无内容的计数；实际变更与计数在同一事务提交，涵盖永久删除和清空（事实的 `updatedAt` 在删除后不可见）。只在最近一个非跳过的运行成功且版本相同时跳过；首次则检查活动事实。跳过记录用 `no_memory_changes`，无模型调用；派发期间发生的变化留待下次，失败或取消时不把该版本视作已整理。
 3. **回合：** worker 取回合时按 `RoutineExecution` 的 `runId` 找到例程，slug 为 `memory-curation` 就把完整整理指令（含所有者时区的今天日期）附加到回合指令，方式与现有“只读规划回合”附加指令一致。
 4. **读取：** 机器人用 `ListMemory` 分页读完全部活动事实。
 5. **判断与处理：** 由模型按内容和学习日期判断矛盾、过期、重复；用 `RetireMemory`（必填原因）退役；合并重复时先 `UpdateMemory write` 合并后的一条再退役各条；无法判断的矛盾两条都留，回合末通过 `WakeParent` 汇报一次。
@@ -377,10 +377,10 @@ interface BotMemorySnapshotDetail extends BotMemorySnapshotSummary {
 | slug | `memory-curation` |
 | 名称 | `Memory curation` |
 | 计划 | `0 3 * * *`（所有者时区，`timezoneMode` 跟随安装时区） |
-| 提示词（兜底） | `Review your memory. Read every fact with ListMemory. Retire (RetireMemory, with a short reason) facts that a newer fact contradicts, that have clearly expired, or that duplicate another. Keep anything uncertain, and never touch facts the owner wrote.` |
-| 可信来源 | 以 UI 来源创建，获得可信自动化提示词标记（需核实 `RoutineMutationInput` 的来源字段） |
+| 提示词（兜底） | `MEMORY_CURATION_FALLBACK_PROMPT`，含工具发现、分页、合并与退役、护栏、静默完成与汇报规则 |
+| 可信来源 | `Routine.provenance = "user"`，获得可信自动化提示词标记；首个修订使用 `source = "ui"` |
 | 删除后 | 不再自动重建（检查含已软删除的例程） |
-| 识别方式 | 按例程 slug；所有者重命名导致 slug 变化时，回合退化为只带兜底提示词，护栏随之不生效，见 §8.1 |
+| 识别方式 | 按 `RoutineExecution` 关联的机器人例程 slug；界面重命名仅改变名称，不改变 slug |
 
 ### 3.4 提示词与工具说明
 
@@ -578,9 +578,9 @@ HTTP 沿用现有 `ApiError` 形态；机器人工具沿用“正常结果中的
 - **捕获契约对等。** 两个新工具不在 `tool-reference.json` 里，捕获契约数量断言（84、82）预期不变；`UpdateProfile` 的扩展走 `tool-contracts.ts` 适配层，对等测试比较的正是适配后的结果。任务 1.2 运行这两个对等测试确认，并确认不修改 `tool-reference.json`。
 - **动态工具的发现成本。** `ListMemory`、`RetireMemory` 是动态工具，模型要先 `GetDynamicTools` 再 `CallDynamicTool`；整理指令已写明这一步。若调试环境实测整理回合常漏掉这一步，改为原生工具（见 §8.2）。
 - **整理依赖远端电脑。** 整理回合是 pi agent 回合，运行在电脑上；电脑不在线时由例程失败重试处理。新工具需要同步并重建远端电脑才可用。
-- **例程识别依赖 slug。** 所有者重命名例程可能使 slug 变化，导致护栏不再生效。缓解：兜底提示词本身已含关键约束；任务 4.3 核实例程改名是否改变 slug，必要时在编辑时拒绝改名。
-- **派发处跳过的可行性待核实。** “无变化则不派发”需要在例程派发入口插入判断；若入口没有合适的挂载点，回退为整理回合读取后立即结束（需求 8.2 允许）。
-- **整理回合是否会推送通知或打扰所有者。** 任务 4.3 核实例程运行结束的通知行为，整理例程应静默。
+- **例程识别依赖 slug。** 界面重命名不改 slug，文件协调也不会将同一记录改为其他 slug。直接移动文件夹视为删除旧例程并导入另一条例程，不再是受管整理。受管整理不占普通对话例程提醒的展示名额，但仍在例程界面可管理。
+- **派发处可直接跳过。** 定时和手动共用无内容的版本判断，跳过时只写运行记录，不调用模型（需求 8.2）。可信来源使用 `Routine.provenance = "user"`。
+- **整理默认静默。** 复用例程的静默结果，完成时不向私聊发送消息，也不进入对话提取；仅未决矛盾用 `WakeParent` 汇报。失败仍沿用既有例程重试，已经执行过工具的回合不自动重放。
 - **成本。** 每个机器人每天最多一次整理回合，12 个机器人最多 12 次；无变化的日子跳过。
 - **外部渠道视为所有者本人。** 微信 iLink 等绑定账号的入站消息经 `acceptDirectUserMessage` 以 `origin = user`、`bot_dm` 运行，因此被允许写身份认知；第三方群消息走 `connector` 或 `group`，被拒绝。任务 2.2 核实各渠道的实际 `origin`。
 - **提示词标题变更的一次性通知。** 改变 `agent_instructions` 段标题会让所有已固定快照的会话在下一回合收到一次 `<instructions_update>`，并影响一次提示词缓存。接受，写入非功能需求 2.4；备选是先不改标题，只靠工具说明传达能力。

@@ -10,6 +10,7 @@ import {
   validateProcessSecretName,
   AUTOMATION_PARENT_ONLY_TOOLS,
   AUTOMATION_RUN_VISIBLE_TRANSCRIPT_BLOCKED,
+  MEMORY_CURATION_SLUG,
   WakeParentInput,
   ApiError,
   CheckSubagentInput,
@@ -804,7 +805,12 @@ export class InternalToolService {
         return this.messaging.agentData.recallMemory(request.botId, request.arguments, run.channelId, research?.borrowedBotId);
       }
       if (request.tool === "ListMemory") {
-        return this.messaging.agentData.listMemory(request.botId, request.arguments);
+        const firing = run.origin === "routine" ? await this.prisma.routineExecution.findUnique({
+          where: { runId: automationContextRunId(run.id, inboxPayload) },
+          select: { routine: { select: { slug: true } } },
+        }) : null;
+        return this.messaging.agentData.listMemory(request.botId, request.arguments,
+          firing?.routine.slug === MEMORY_CURATION_SLUG ? run.id : undefined);
       }
       if (request.tool === "CreateBotShareJson") {
         if (!this.richMessages) throw new Error("Review service unavailable");

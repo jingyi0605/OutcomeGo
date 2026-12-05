@@ -828,6 +828,9 @@ function RunHistory({
               )}
             </span>
             </div>
+            {execution.skipReason === "no_memory_changes" && (
+              <p className="text-muted-foreground">{t("No memory changes")}</p>
+            )}
             {execution.result && execution.kind === "scheduled" && (
               <p className="text-muted-foreground">{execution.result.delivered ? t("Reminder sent") : t("Reminder not yet sent")}</p>
             )}

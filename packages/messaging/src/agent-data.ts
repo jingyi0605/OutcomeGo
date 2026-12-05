@@ -47,6 +47,7 @@ import {
   type MemoryChangeOp,
   type SnapshotFact,
   MEMORY_SNAPSHOT_LIMIT,
+  MEMORY_CURATION_SLUG,
   MEMORY_PRE_CURATION_RETENTION_MS,
   decodeListMemoryInput,
   parseBotRecipe,
@@ -101,7 +102,7 @@ import {
   type MemoryProvenance,
 } from "./memory-facts";
 import { eraseSnapshotFacts, memorySnapshotSource, snapshotFactKey, summarizeMemoryChanges, visibleMemorySnapshot } from "./memory-snapshots";
-import { curationBudget } from "./memory-curation";
+import { advanceCurationMemoryRevision, curationBudget } from "./memory-curation";
 import {
   deleteSkillFolder,
   parseSkillFile,
@@ -1407,7 +1408,7 @@ export class AgentDataStore {
             ? routine.id
             : null;
         const targetSlug =
-          sourceSlug && sourceSlug !== routine.id
+          routine.slug === MEMORY_CURATION_SLUG ? routine.slug : sourceSlug && sourceSlug !== routine.id
             ? sourceSlug
             : uniqueSlug(routine.name, "automation", automationFolders);
         if (sourceSlug && sourceSlug !== targetSlug) {
@@ -2431,7 +2432,7 @@ export class AgentDataStore {
     });
   }
 
-  async listMemory(botId: string, raw: unknown): Promise<string> {
+  async listMemory(botId: string, raw: unknown, curationRunId?: string): Promise<string> {
     botId = canonicalMemoryBotId(botId);
     const { offset = 0, limit = 50 } = decodeListMemoryInput(raw ?? {});
     const where = { namespace: memoryNamespace(botId, "agent"), supersededAt: null };
@@ -2449,6 +2450,7 @@ export class AgentDataStore {
       budget -= line.length + 1;
     }
     const end = offset + lines.length;
+    if (curationRunId) console.info("memory.curation.listed", { botId, runId: curationRunId, offset, count: lines.length });
     return [`Active facts: ${total} (showing ${lines.length ? offset + 1 : 0}–${lines.length ? end : 0})`, ...lines,
       end < Math.min(total, BOT_MEMORY_LIST_LIMIT) ? `More facts: use offset: ${end}` : "End of list."].join("\n");
   }
@@ -2587,7 +2589,10 @@ export class AgentDataStore {
       } else {
         const { count } = await tx.memoryFact.deleteMany({ where: { namespace } });
         await tx.botMemorySnapshot.deleteMany({ where: { botId } });
-        if (count > 0) await this.invalidateMemory(tx, botId, "agent");
+        if (count > 0) {
+          await this.invalidateMemory(tx, botId, "agent");
+          await advanceCurationMemoryRevision(tx, botId);
+        }
       }
       // The owner's deletion reaches the bot at once: unpin memory in every conversation, even on an idempotent clear.
       await tx.$executeRaw`UPDATE "outcomego_context_prompt_snapshot" SET "promptSections" = "promptSections" - 'memory' WHERE "contextSessionId" IN (SELECT "id" FROM "outcomego_context_session" WHERE "botId" = ${botId}::uuid)`;
@@ -2630,6 +2635,7 @@ export class AgentDataStore {
     const before = !rolling || pin ? await this.activeSnapshotFacts(tx, botId) : [];
     const result = await mutate(changes);
     if (!changes.length) return result;
+    await advanceCurationMemoryRevision(tx, botId);
 
     let seq = latest?.seq ?? 0;
     const create = (kind: "rolling" | "pre_curation", source: BotMemorySnapshotSummary["source"], facts: SnapshotFact[], ops: MemoryChangeOp[]) =>
@@ -3052,7 +3058,10 @@ export class AgentDataStore {
   async writeRoutine(botId: string, id: string, transaction?: Tx, options: { authored?: boolean } = {}): Promise<void> {
     const write = async (tx: Tx): Promise<void> => {
       const routine = await tx.routine.findFirst({
-        where: { id, botId, deletedAt: null, bot: { status: "active" } },
+        where: { id, botId, deletedAt: null, OR: [
+          { bot: { status: "active" } },
+          ...(options.authored ? [{ slug: MEMORY_CURATION_SLUG, bot: { status: "provisioning" as const } }] : []),
+        ] },
       });
       // Settlement can finish after a user made an invalid file edit. Never
       // replace that authored edit with the cached last-good definition.

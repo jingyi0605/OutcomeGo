@@ -389,7 +389,9 @@ export class DurableStateService {
       return refused("memory", input.action, "curation only adds merged facts and retires obsolete facts. Use RetireMemory with a reason.");
     }
     if (input.action === "retire") {
-      return { target: "memory", action: "retire", ...await this.agentData.retireMemory(botId, input.id ?? "", input.reason ?? "", provenance) };
+      const result = await this.agentData.retireMemory(botId, input.id ?? "", input.reason ?? "", provenance);
+      if (curation && "retired" in result && result.retired) console.info("memory.curation.processed", { botId, runId, action: "retire", count: 1 });
+      return { target: "memory", action: "retire", ...result };
     }
     if (input.action !== "write" && input.action !== "forget" && input.action !== "replace") {
       return stateError(tool, input.action);
@@ -419,6 +421,7 @@ export class DurableStateService {
       provenance
     );
     if (saved.refused) return refused("memory", "write", saved.refused);
+    if (curation && saved.saved) console.info("memory.curation.processed", { botId, runId, action: "write", count: 1 });
     return { target: "memory", action: "write", type, id: saved.logicalId, saved: saved.saved, fact: saved.content };
   }
 

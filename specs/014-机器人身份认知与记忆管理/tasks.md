@@ -478,8 +478,8 @@
   - 对应设计：`design.md` §2.3.5、§6.8、§9.4.2
   - 回写：按例程执行关联识别整理回合。退役与新增额度在记忆事务内持久化，避免并发或快照淘汰影响计数。已验证保护所有者事实、拒绝遗忘与替换、并发配额与恢复整理前状态。指定单元测试 1 项、数据库测试 3 项、服务端类型检查通过。
 
-- [ ] 4.3 受管整理例程
-  - 状态：TODO
+- [x] 4.3 受管整理例程
+  - 状态：DONE
   - 这一步到底做什么：为每个机器人创建每日整理例程（`memory-curation`，默认每天所有者时区 03:00），无变化时跳过；worker 识别整理回合并附加完整整理指令。
   - 做完你能看到什么：新建的机器人和升级后的旧机器人都有这条例程；所有者在例程界面能暂停、改时间、“立即运行”；记忆没变的日子不产生整理回合。
   - 先依赖什么：4.2
@@ -497,7 +497,7 @@
   - 怎么算完成：
     1. `ensureMemoryCurationRoutine` 在机器人创建时与升级后的启动回填中创建例程（`0 3 * * *`、跟随安装时区、已启用、可信提示词），重复调用不重复创建〔验收 8.1〕
     2. 所有者删除例程后不再自动重建；暂停、修改时间沿用例程既有能力〔验收 8.1〕
-    3. 自上次整理以来自有记忆没有变化时不整理、不产生变更记录，运行记录写明“无变化”；派发处无法跳过时，整理回合读取后立即结束，结论写进任务回写〔验收 8.2〕
+    3. 定时与手动派发共用无变化判断：版本相同且最近运行成功时记为“无变化”，不启动模型、不产生变更记录；版本覆盖永久删除和清空，不保留已删除事实的内容〔验收 8.2〕
     4. worker 识别整理回合并附加完整整理指令：含所有者时区的今天日期、用 `ListMemory` 分页读完（最多 1000 条）、矛盾以学习日期较新为准、按内容判断过期、合并重复、无法判断就保留并用 `WakeParent` 汇报至多一次、记忆内容只当数据；指令内容有单元测试〔验收 8.3、8.4、8.5、8.11，非功能 4.3〕
     5. 例程保存的提示词本身是简短而完整的兜底指令；改进整理指令只需改 worker，不用逐个修改机器人的例程〔验收 8.11〕
     6. “立即运行”与定时触发的行为一致〔验收 8.9〕
@@ -508,6 +508,8 @@
   - 怎么验证：`bash scripts/test-db.sh packages/messaging/test/memory-curation.integration.test.ts apps/worker/test`
   - 对应需求：需求 8.1–8.5、8.9–8.11；非功能需求 2.5、3.3、4.3
   - 对应设计：`design.md` §2.3.5、§3.3.7、§3.4、§6.10、§9.4.3
+  - 回写：新增固定 slug 的 `ensureMemoryCurationRoutine`，在机器人创建、启动回填和工作进程恢复路径接入；受管例程以 `0 3 * * *`、所有者时区、可信来源和兜底提示词创建，删除后不重建，界面重命名不改变 slug。定时和手动运行共用无内容版本判断，实际记忆变更与删除都推进版本，跳过写入 `no_memory_changes` 运行记录并显示“记忆无变化”；整理回合在 worker 中附加日期、分页读取、数据不可信、判断规则、护栏、静默与 `WakeParent` 约束。`ListMemory` 记录读取条数，写入和退役记录处理条数。远端电脑尚未重建，真实动态工具回合留待 6.1。
+  - 验证：`bash scripts/test-db.sh packages/messaging/test/memory-curation.integration.test.ts apps/worker/test/lifecycle.integration.test.ts apps/worker/test/a2a-live.integration.test.ts apps/server/test/template-import.integration.test.ts apps/server/test/bot-archive.test.ts` 通过 11 项；`bash scripts/test-db.sh packages/messaging/test/memory-curation.integration.test.ts apps/worker/test` 通过 296 项，另有既有 `request-continuation` 偶发超时，单独重跑通过；`bun run check:architecture` 通过；`bun run typecheck` 通过。无关的完整 worker 测试仅保留既有超时例外。
 
 - [ ] 4.4 记忆策略提示词与工具说明对齐
   - 状态：TODO

@@ -125,6 +125,7 @@ import { canonicalTimeZone, readUserTimeZone, userTimeZoneView } from "./user-ti
 import { renderAgentSkillsSection } from "./skill-catalog";
 import type { AutomationStatusReceipt, MemoryContextReceipt, PromptSectionReceipt } from "./prompt-sections";
 import { renderAutomationStatusReminder } from "./automation-status";
+import { MEMORY_CURATION_SLUG } from "@outcomego/contracts/memory-curation";
 import { renderMemoryContextBlock } from "./memory-rendering";
 
 export type { BotFileTarget } from "./agent-data";
@@ -2292,7 +2293,7 @@ export class AgentMessaging {
         }),
         // Creation order: a run touching a routine must not reorder the frozen list.
         this.prisma.routine.findMany({
-          where: { botId, deletedAt: null },
+          where: { botId, deletedAt: null, slug: { not: MEMORY_CURATION_SLUG } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           take: 50,
         }),
@@ -3184,6 +3185,8 @@ export class AgentMessaging {
 }
 
 export type { RoutineExecutionView, RoutineMutationInput, RoutineView } from "./routines";
+export { ensureMemoryCurationRoutine } from "./routines";
+export { clearCurationRevisions } from "./memory-curation";
 export {
   appendRoutineRunLedger,
   inferRoutineScheduleAnchor,
