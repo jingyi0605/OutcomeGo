@@ -115,8 +115,8 @@
 
 ### 阶段检查
 
-- [ ] 1.3 阶段 1 检查点
-  - 状态：TODO
+- [x] 1.3 阶段 1 检查点
+  - 状态：DONE
   - 这一步到底做什么：只检查数据层与契约是不是已经站稳，不再扩新范围。
   - 做完你能看到什么：可以进入身份认知和记忆变更记录的服务端开发。
   - 先依赖什么：1.1、1.2
@@ -129,6 +129,10 @@
   - 怎么验证：`bun run typecheck`；`bun run check:architecture`；上述各任务的测试命令
   - 对应需求：非功能需求 2.1、2.2
   - 对应设计：`design.md` §9.1
+  - 回写：
+    - `bun run check:architecture`、`bun run typecheck` 均通过，与开工前基线一致。重新生成 Prisma 客户端，迁移与全新建库测试 4 项通过，契约与电脑端对等测试 394 项通过。
+    - 开工时静默回复改动已有提交，`packages/contracts/src/index.ts`、`packages/messaging/src/index.ts`、`packages/messaging/src/prompts/platform.json`、`packages/messaging/src/turn-notes.ts`、`apps/server/src/services/internal-tool-service.ts`、`apps/worker/src/worker.ts`、`apps/computer/src/runtime/` 均无未提交重叠改动。阶段 1 基于当前分支实现。
+    - 遗留：真实机器人验证由任务 6.1 负责。
 
 ---
 
