@@ -421,8 +421,8 @@
 
 ## 阶段 4：整理能力与每日整理
 
-- [ ] 4.1 `ListMemory` 与 `RetireMemory` 工具
-  - 状态：TODO
+- [x] 4.1 `ListMemory` 与 `RetireMemory` 工具
+  - 状态：DONE
   - 这一步到底做什么：让机器人能分页读完自己的全部活动记忆（`ListMemory`），并能带原因地软退役一条事实（`RetireMemory`）；两个工具作为第一方动态工具注册到电脑端。
   - 做完你能看到什么：在机器人回合里 `GetDynamicTools` 能看到这两个工具；`ListMemory` 一页返回最多 50 条带 ID 的事实；`RetireMemory` 后该事实从提示词与召回中消失，所有者在变更记录里看到原因。
   - 先依赖什么：1.2、3.1
@@ -449,6 +449,7 @@
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/memory-tools.integration.test.ts`；`bun test apps/computer/test/memory-curation-tools.test.ts apps/computer/test/tool-schema-parity.test.ts`
   - 对应需求：需求 6.1、7.1–7.3、7.5–7.7；非功能需求 1.3、2.3、3.1
   - 对应设计：`design.md` §3.3.2、§3.3.3、§9.4.1
+  - 回写：两个动态工具接入电脑目录和服务端，列表按日期分页并受 12000 字符和 1000 条限制，退役记录原因并使固定记忆失效。目录测试确认父代理与例程可用、子任务和两种只读模式不可用。指定电脑测试 9 项、数据库测试 2 项通过。真实机器人联调留待 6.1。
 
 - [ ] 4.2 整理护栏与记录来源
   - 状态：TODO

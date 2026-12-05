@@ -10,6 +10,7 @@ import {
   UpdateAvatarToolInput,
   UpdateMemoryToolInput,
   UpdateProfileInvocationInput,
+  RetireMemoryInvocationInput,
   UpdateRoutineToolInput,
   UpdateSkillToolInput,
   type UpdateStateInput,
@@ -67,12 +68,13 @@ const ROUTINE_RUN_REFUSALS = {
 
 const stateToolArguments = {
   UpdateMemory: UpdateMemoryToolInput,
+  RetireMemory: RetireMemoryInvocationInput,
   UpdateRoutine: UpdateRoutineToolInput,
   UpdateSkill: UpdateSkillToolInput,
   UpdateProfile: UpdateProfileInvocationInput,
   UpdateAvatar: UpdateAvatarToolInput,
   DisconnectChannel: DisconnectChannelToolInput,
-} satisfies Record<Exclude<StateToolName, "RetireMemory">, Schema.Schema.AnyNoContext>;
+} satisfies Record<StateToolName, Schema.Schema.AnyNoContext>;
 
 const eventPayload = (value: Record<string, unknown>): Prisma.InputJsonValue =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -109,7 +111,7 @@ export class DurableStateService {
   async executeTool(
     botId: string,
     callId: string,
-    tool: keyof typeof stateToolArguments,
+    tool: StateToolName,
     args: unknown,
     runId: string | null = null
   ): Promise<Record<string, unknown>> {
@@ -117,6 +119,7 @@ export class DurableStateService {
     const input: Partial<UpdateStateInput> = Schema.decodeUnknownSync(schema)(args);
     const run = (state: UpdateStateInput, key = callId) => this.execute(botId, key, state, runId, tool);
     if (tool === "DisconnectChannel") return run({ ...input, target: "channel", action: "disconnect" });
+    if (tool === "RetireMemory") return run({ ...input, target: "memory", action: "retire" });
     if (tool === "UpdateRoutine" && input.action === "get") return this.readRoutine(botId, runId, input.id);
     if (tool !== "UpdateProfile") return run({ ...input, target: STATE_TOOL_TARGETS[tool], action: input.action! });
     // Profile and settings are separate state. When both change, the settings half is
@@ -378,6 +381,9 @@ export class DurableStateService {
     runId: string | null,
     tool: StateToolName
   ): Promise<Record<string, unknown>> {
+    if (input.action === "retire") {
+      return { target: "memory", action: "retire", ...await this.agentData.retireMemory(botId, input.id ?? "", input.reason ?? "", { source: "tool", turnId: runId ?? undefined }) };
+    }
     if (input.action !== "write" && input.action !== "forget" && input.action !== "replace") {
       return stateError(tool, input.action);
     }

@@ -48,6 +48,7 @@ import {
   type SnapshotFact,
   MEMORY_SNAPSHOT_LIMIT,
   MEMORY_PRE_CURATION_RETENTION_MS,
+  decodeListMemoryInput,
   parseBotRecipe,
   defaultServerInferenceSettings,
   serverInferenceSettings,
@@ -2425,6 +2426,48 @@ export class AgentDataStore {
           await this.invalidateMemory(tx, botId, "agent");
         }
         return { ...await this.managedMemoryList(tx, botId), saved: result.saved, savedId: result.logicalId };
+      });
+    });
+  }
+
+  async listMemory(botId: string, raw: unknown): Promise<string> {
+    botId = canonicalMemoryBotId(botId);
+    const { offset = 0, limit = 50 } = decodeListMemoryInput(raw ?? {});
+    const where = { namespace: memoryNamespace(botId, "agent"), supersededAt: null };
+    const total = await this.prisma.memoryFact.count({ where });
+    const rows = offset >= BOT_MEMORY_LIST_LIMIT ? [] : await this.prisma.memoryFact.findMany({
+      where, orderBy: [{ createdAt: "desc" }, { sourceOrdinal: "desc" }, { id: "desc" }],
+      skip: offset, take: Math.min(limit, BOT_MEMORY_LIST_LIMIT - offset),
+    });
+    const lines: string[] = [];
+    let budget = 12_000;
+    for (const row of rows) {
+      const line = `- (${row.createdAt.toISOString().slice(0, 10)}) [${row.tier === "profile" ? "profile" : "journal"}] ${row.fact} [id: ${row.id}; origin: ${row.origin}]`;
+      if (line.length > budget) break;
+      lines.push(line);
+      budget -= line.length + 1;
+    }
+    const end = offset + lines.length;
+    return [`Active facts: ${total} (showing ${lines.length ? offset + 1 : 0}–${lines.length ? end : 0})`, ...lines,
+      end < Math.min(total, BOT_MEMORY_LIST_LIMIT) ? `More facts: use offset: ${end}` : "End of list."].join("\n");
+  }
+
+  async retireMemory(botId: string, id: string, reason: string, provenance: MemoryProvenance) {
+    botId = canonicalMemoryBotId(botId);
+    reason = reason.trim();
+    if (!reason || reason.length > 200) return { refused: "give a reason of 1–200 characters." };
+    if (!UUID_FOLDER.test(id)) return { refused: "use an active fact ID from ListMemory." };
+    return this.prisma.$transaction(async (tx) => {
+      await lockAgentLifecycle(tx, botId);
+      await this.requireManagedMemoryBot(tx, botId);
+      const source = memorySnapshotSource(provenance.source);
+      return this.withMemoryChange(tx, botId, "agent", { source, runId: provenance.turnId, pinBefore: source === "curation" }, async (changes) => {
+        const fact = await tx.memoryFact.findFirst({ where: { id, namespace: memoryNamespace(botId, "agent"), supersededAt: null } });
+        if (!fact) return { refused: "that fact is unavailable or already retired." };
+        await tx.memoryFact.update({ where: { id }, data: { supersededAt: new Date() } });
+        changes.push({ op: "retire", logicalId: fact.logicalId, tier: fact.tier, fact: fact.fact, reason });
+        await this.invalidateMemory(tx, botId, "agent");
+        return { retired: true, id, fact: fact.fact };
       });
     });
   }

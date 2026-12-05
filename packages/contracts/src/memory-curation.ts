@@ -20,12 +20,17 @@ export const RetireMemoryToolInput = Schema.Struct({
   reason: Schema.String.pipe(Schema.minLength(1), Schema.maxLength(RETIRE_REASON_LIMIT)),
 });
 export type RetireMemoryToolInput = typeof RetireMemoryToolInput.Type;
+export const RetireMemoryInvocationInput = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
+});
 
 export const ListMemoryToolInput = Schema.Struct({
   offset: Schema.optional(Schema.NonNegativeInt),
   limit: Schema.optional(Schema.Int.pipe(Schema.between(1, LIST_MEMORY_PAGE_LIMIT))),
 });
 export type ListMemoryToolInput = typeof ListMemoryToolInput.Type;
+export const decodeListMemoryInput = Schema.decodeUnknownSync(ListMemoryToolInput);
 
 export const RETIRE_MEMORY_TOOL = {
   name: "RetireMemory",

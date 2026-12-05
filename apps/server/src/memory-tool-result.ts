@@ -1,8 +1,9 @@
 // The reference's UpdateMemory outcomes. Memory is kept off the bot's computer,
 // so lookups point to RecallMemory. Structured results stay internal.
 export function formatMemoryToolResult(result: Record<string, unknown>): string | Record<string, unknown> {
-  if (result.target !== "memory" || !["write", "forget", "replace"].includes(String(result.action))) return result;
+  if (result.target !== "memory" || !["write", "forget", "replace", "retire"].includes(String(result.action))) return result;
   if (typeof result.refused === "string") return `Not saved: ${result.refused}`;
+  if (result.action === "retire") return `Retired from your memory: ${result.fact}. It stays in history and the owner can restore it.`;
   const label = result.type === "shared_profile" || result.type === "shared_journal" ? "shared user memory" : "your memory";
   if (result.action === "replace") {
     return result.saved

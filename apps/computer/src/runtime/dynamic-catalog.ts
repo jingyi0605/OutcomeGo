@@ -48,6 +48,10 @@ import {
   UpdateAvatarToolInput,
   UpdateChannelInput,
   UpdateProfileInvocationInput,
+  LIST_MEMORY_TOOL,
+  ListMemoryToolInput,
+  RETIRE_MEMORY_TOOL,
+  RetireMemoryInvocationInput,
   UpdateSkillToolInput,
 } from "@outcomego/contracts";
 import { Schema } from "effect";
@@ -336,6 +340,10 @@ export function dynamicCatalog(
           // Durable state beyond memory and routines: the parent agent and its routine runs only.
           controlPlaneTool(UPDATE_SKILL_TOOL, UpdateSkillToolInput),
           controlPlaneTool(UPDATE_PROFILE_TOOL, UpdateProfileInvocationInput),
+          ...((active.accessMode ?? "full") === "full" ? [
+            controlPlaneTool(LIST_MEMORY_TOOL, ListMemoryToolInput),
+            controlPlaneTool(RETIRE_MEMORY_TOOL, RetireMemoryInvocationInput),
+          ] : []),
           controlPlaneTool(UPDATE_AVATAR_TOOL, UpdateAvatarToolInput),
           controlPlaneTool(DISCONNECT_CHANNEL_TOOL, DisconnectChannelToolInput),
         ]),

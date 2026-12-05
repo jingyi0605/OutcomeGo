@@ -86,7 +86,7 @@ export function recallMemoryResult(input: unknown, candidates: readonly RecallCa
   let shown = 0;
   for (const fact of matches) {
     const status = fact.supersededAt
-      ? `superseded ${formatDate(fact.supersededAt)}${fact.supersededById ? ` by ${fact.supersededById}` : ""}`
+      ? `${fact.supersededById ? "superseded" : "retired"} ${formatDate(fact.supersededAt)}${fact.supersededById ? ` by ${fact.supersededById}` : ""}`
       : "active";
     const editable = fact.editableId && fact.editableId !== fact.id ? `; editable id: ${fact.editableId}` : "";
     const metadata = fact.noteId ? ` [noteId: ${fact.noteId}]` : fact.id ? ` [id: ${fact.id}; ${status}${editable}]` : "";

@@ -764,7 +764,7 @@ export class InternalToolService {
         "DraftExternalMessage", "CreateBotShareJson", "SendIMessage",
         "RequestUserForm",
         "RemapUserFormTargets",
-        "RecallMemory",
+        "RecallMemory", "ListMemory", "RetireMemory",
         "ReadTranscript",
         "ReadAgentActivity",
         "ListSections",
@@ -802,6 +802,9 @@ export class InternalToolService {
       }, request.arguments);
       if (request.tool === "RecallMemory") {
         return this.messaging.agentData.recallMemory(request.botId, request.arguments, run.channelId, research?.borrowedBotId);
+      }
+      if (request.tool === "ListMemory") {
+        return this.messaging.agentData.listMemory(request.botId, request.arguments);
       }
       if (request.tool === "CreateBotShareJson") {
         if (!this.richMessages) throw new Error("Review service unavailable");
@@ -897,7 +900,7 @@ export class InternalToolService {
           ...(research ? { research } : {}),
         }, signal));
       }
-      if (isStateTool(request.tool) && request.tool !== "RetireMemory") {
+      if (isStateTool(request.tool)) {
         const result = await this.durableState.executeTool(
           request.botId,
           request.callId,
