@@ -1,4 +1,4 @@
-import type { BotMemoryList } from "@outcomego/contracts";
+import type { BotMemoryCreateInput, BotMemoryList, BotMemoryUpdateInput } from "@outcomego/contracts";
 import { translateCurrent } from "./i18n-catalog";
 
 export interface MemoryViewState {
@@ -8,10 +8,14 @@ export interface MemoryViewState {
   pending: string | null;
 }
 
+export const isValidMemoryContent = (content: string) => Boolean(content.trim()) && content.length <= 500;
+
 /** Serialize refreshes and reject any read that started before a mutation. */
 export function createMemoryView(options: {
   load: () => Promise<BotMemoryList>;
   remove: (id?: string) => Promise<BotMemoryList>;
+  create?: (input: BotMemoryCreateInput) => Promise<BotMemoryList>;
+  update?: (id: string, input: BotMemoryUpdateInput) => Promise<BotMemoryList>;
   change: (state: MemoryViewState) => void;
 }) {
   let state: MemoryViewState = { data: null, error: null, loading: true, pending: null };
@@ -45,30 +49,43 @@ export function createMemoryView(options: {
       if (dirty && !state.pending && !stopped) void refresh();
     }
   };
-  return {
-    refresh,
-    async remove(id?: string) {
-      if (stopped || state.pending) return false;
+  const mutate = async (pending: string, action: () => Promise<BotMemoryList>, failure: string) => {
+      if (stopped || state.pending) return null;
       generation++;
       mutationError = false;
-      change({ pending: id ?? "clear", error: null });
+      change({ pending, error: null });
       try {
-        const data = await options.remove(id);
-        if (stopped) return false;
+        const data = await action();
+        if (stopped) return null;
         change({ data, loading: false });
-        return true;
-      } catch {
+        return data;
+      } catch (error) {
         mutationError = true;
         change({
-          error: translateCurrent(
-            "Could not delete memories. Check your connection and try again."
-          ),
+          error: error && typeof error === "object" && "status" in error && error.status === 409
+            ? translateCurrent("This memory changed. Refresh and review the latest memory before saving again.")
+            : failure,
         });
-        return false;
+        return null;
       } finally {
         change({ pending: null });
         if (!stopped) void refresh();
       }
+  };
+  return {
+    refresh,
+    async remove(id?: string) {
+      return Boolean(await mutate(id ?? "clear", () => options.remove(id), translateCurrent("Could not delete memories. Check your connection and try again.")));
+    },
+    create(input: BotMemoryCreateInput) {
+      return options.create && isValidMemoryContent(input.content)
+        ? mutate("create", () => options.create!(input), translateCurrent("Could not save memory. Check your connection and try again."))
+        : Promise.resolve(null);
+    },
+    update(id: string, input: BotMemoryUpdateInput) {
+      return options.update && (input.content === undefined || isValidMemoryContent(input.content))
+        ? mutate(id, () => options.update!(id, input), translateCurrent("Could not save memory. Check your connection and try again."))
+        : Promise.resolve(null);
     },
     stop() {
       stopped = true;
