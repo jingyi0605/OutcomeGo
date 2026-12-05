@@ -130,6 +130,9 @@ dbTest("automatic extraction applies an explicit correction and records the repl
   expect(await store.recallMemory(botId, { query })).not.toContain("Ronaldo");
   expect(await store.recallMemory(botId, { query })).toContain("Messi");
   expect((await prisma.memoryFact.findUniqueOrThrow({ where: { id: old.id } })).supersededById).toBeTruthy();
+  expect(await prisma.botMemorySnapshot.findFirst({ where: { botId, source: "extract" } })).toMatchObject({
+    factCount: 1, changes: [{ op: "replace", fact: newFact, from: { fact: oldFact } }],
+  });
 }));
 
 dbTest("delayed extraction cannot replace a fact already corrected by a concurrent tool write", () => fixture(async ({ prisma, store, botId, root }) => {

@@ -26,6 +26,7 @@ test('template import materializes memories, skills and setup workflows once, ac
   expect(await readdir(join(root, 'data/agents', botId, 'template-routines'))).toHaveLength(1);
   const bot = await prisma.bot.findUniqueOrThrow({ where: { id: botId } }); expect(bot.templateRecipe).toBeNull(); const setup = await prisma.memoryFact.findFirstOrThrow({ where: { namespace: `agent:${botId}`, fact: { contains: 'On the first conversation' } } }); expect(setup.fact).toContain('Research');
   expect(await prisma.routine.count({ where: { botId } })).toBe(0);
+  expect(await prisma.botMemorySnapshot.findMany({ where: { botId } })).toMatchObject([{ source: 'template', factCount: 5 }]);
   // Reinitializing after user edits must not replay the seed over the live state.
   const updated = await Effect.runPromise(service.update(botId, { title: 'Researcher', description: 'Updated profile' })); expect(updated.title).toBe('Researcher'); expect(updated.instructions).toBe('');
   const restarted = new AgentDataStore(prisma, { root: join(root, 'data'), workspaceRoot: root }); await restarted.initializeBot(botId);

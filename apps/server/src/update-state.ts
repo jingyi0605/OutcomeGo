@@ -390,7 +390,7 @@ export class DurableStateService {
       return { target: "memory", action: input.action, type, refused: SHARED_MEMORY_SHARED_CONVERSATION_REFUSAL };
     }
     if (input.action === "forget") {
-      const removed = await this.agentData.forgetMemory(botId, { scope, fact });
+      const removed = await this.agentData.forgetMemory(botId, { scope, fact }, runId ?? undefined);
       return { target: "memory", action: "forget", type, forgotten: removed.forgotten, fact: removed.content };
     }
     if (input.action === "replace") {
