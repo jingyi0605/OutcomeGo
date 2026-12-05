@@ -1965,6 +1965,8 @@ function describeTrigger(trigger2) {
 // Bots are drawn as robots: the default mark is one of the robot shapes the apps render.
 const adaptedProfileParameters = profileParameters.extend({
   avatar_shape: external_exports.enum(ROBOT_AVATAR_SHAPES).optional(),
+  identity: external_exports.string().optional(),
+  identity_append: external_exports.string().optional(),
 });
 const schemas={"UpdateMemory":memoryParameters,"UpdateRoutine":routineParameters,"UpdateSkill":skillParameters,"UpdateProfile":adaptedProfileParameters,"UpdateAvatar":avatarParameters,"DisconnectChannel":channelParameters,"Computer":computerActionParameters,"SendToUser":sendMessageParameters,"ReactToMessage":reactToMessageParameters,"request_box_help":requestBoxHelpParameters,"DraftExternalMessage":draftExternalMessageParameters,"CheckSubagent":checkSubagentParameters,"MessageSubagent":messageSubagentParameters,"StopSubagent":stopSubagentParameters,"SendToAgent":sendToAgentLenientParameters,"CreateAgent":createAgentParameters,"UpdateAgent":updateAgentParameters,"CreateChannel":createChannelParameters,"UpdateChannel":updateChannelParameters,"CopyToBox":withArgumentAlias(copyToBoxParameters, COPY_TO_BOX_COMPUTER_PATH_ALIAS),"CopyFromBox":copyFromBoxParameters,"RecallMemory":recallMemoryParameters};
 // Explicit deployment extensions: connector secrets and personal environment scope.

@@ -738,6 +738,7 @@ describe("API contracts", () => {
     ).toEqual(["UpdateSkill", "UpdateProfile", "UpdateAvatar", "DisconnectChannel"]);
     expect(STATE_TOOL_TARGETS).toEqual({
       UpdateMemory: "memory",
+      RetireMemory: "memory",
       UpdateRoutine: "routine",
       UpdateSkill: "skill",
       UpdateProfile: "profile",
@@ -748,6 +749,7 @@ describe("API contracts", () => {
     expect(isStateTool("UpdateProject")).toBe(false);
     for (const name of Object.keys(STATE_TOOL_TARGETS)) {
       expect(isStateTool(name)).toBe(true);
+      if (name === "RetireMemory") continue;
       const schema = referenceTool(name).inputSchema as { properties: Record<string, unknown> };
       expect(schema.properties).not.toHaveProperty("target");
       // Every advertised argument survives the argument parser.
@@ -789,6 +791,7 @@ describe("API contracts", () => {
     });
     expect(Object.keys((UPDATE_PROFILE_TOOL.inputSchema as { properties: object }).properties)).toEqual([
       "name", "description", "title", "avatar_shape", "avatar_color", "notify_on_updates", "drafting_disabled",
+      "identity", "identity_append",
     ]);
     expect(
       Schema.decodeUnknownSync(UpdateMemoryToolInput)({

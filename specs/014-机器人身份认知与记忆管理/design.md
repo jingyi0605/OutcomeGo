@@ -298,6 +298,7 @@ interface BotMemorySnapshotDetail extends BotMemorySnapshotSummary {
 - 校验：
   - 两者同时出现，或去空白后为空：身份部分 `refused`。
   - 追加或替换后超过 20000：身份部分 `refused`，原文不变。
+  - 模型可见契约与严格字段契约声明 1–20000 字符；运行时参数传递保留身份字符串，让服务端单独校验，不因身份字段无效丢弃合规的其他字段。任务 1.2 中所有者确认此行为，消除需求 1.3 与 1.4 对混合调用的冲突。
   - 回合准入检查（见 §2.3.1 步骤 3）：`Run.origin !== user`、频道不是该机器人的 `bot_dm`、`runId` 缺失，均 `refused`。
 - 输出（仅身份字段部分）：
   - 成功：`identity_updated: true`、`identity_revision_id`、`identity_previous_length`、`identity_length`；内容未变时 `identity_updated: false`。

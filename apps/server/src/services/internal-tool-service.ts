@@ -897,7 +897,7 @@ export class InternalToolService {
           ...(research ? { research } : {}),
         }, signal));
       }
-      if (isStateTool(request.tool)) {
+      if (isStateTool(request.tool) && request.tool !== "RetireMemory") {
         const result = await this.durableState.executeTool(
           request.botId,
           request.callId,

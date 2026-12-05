@@ -1,0 +1,53 @@
+import { Schema } from "effect";
+
+export const MEMORY_SNAPSHOT_LIMIT = 30;
+export const MEMORY_PRE_CURATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
+export const BOT_IDENTITY_REVISION_LIMIT = 50;
+export const MEMORY_CURATION_RETIRE_RATIO = 0.2;
+export const MEMORY_CURATION_RETIRE_MAX = 30;
+export const MEMORY_CURATION_RETIRE_MIN = 3;
+export const MEMORY_CURATION_WRITE_LIMIT = 10;
+export const MEMORY_CURATION_SLUG = "memory-curation";
+export const MEMORY_CURATION_SCHEDULE = "0 3 * * *";
+export const MEMORY_CURATION_FALLBACK_PROMPT =
+  "Review your memory. Read every fact with ListMemory. Retire (RetireMemory, with a short reason) facts that a newer fact contradicts, that have clearly expired, or that duplicate another. Keep anything uncertain, and never touch facts the owner wrote.";
+
+const RETIRE_REASON_LIMIT = 200;
+export const LIST_MEMORY_PAGE_LIMIT = 50;
+
+export const RetireMemoryToolInput = Schema.Struct({
+  id: Schema.UUID,
+  reason: Schema.String.pipe(Schema.minLength(1), Schema.maxLength(RETIRE_REASON_LIMIT)),
+});
+export type RetireMemoryToolInput = typeof RetireMemoryToolInput.Type;
+
+export const ListMemoryToolInput = Schema.Struct({
+  offset: Schema.optional(Schema.NonNegativeInt),
+  limit: Schema.optional(Schema.Int.pipe(Schema.between(1, LIST_MEMORY_PAGE_LIMIT))),
+});
+export type ListMemoryToolInput = typeof ListMemoryToolInput.Type;
+
+export const RETIRE_MEMORY_TOOL = {
+  name: "RetireMemory",
+  description: "Retire one active fact from your own memory. Give its ID and a reason. Retired facts stay in history and the owner can restore them, unlike facts permanently removed with forget.",
+  inputSchema: {
+    type: "object",
+    required: ["id", "reason"],
+    properties: {
+      id: { type: "string", format: "uuid", description: "Fact ID from ListMemory or RecallMemory." },
+      reason: { type: "string", minLength: 1, maxLength: RETIRE_REASON_LIMIT },
+    },
+  },
+} as const;
+
+export const LIST_MEMORY_TOOL = {
+  name: "ListMemory",
+  description: "List active facts from your own memory, newest first. Use offset to continue from the previous page and limit to choose how many facts to read. For keyword search, use RecallMemory.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      offset: { type: "integer", minimum: 0 },
+      limit: { type: "integer", minimum: 1, maximum: LIST_MEMORY_PAGE_LIMIT },
+    },
+  },
+} as const;

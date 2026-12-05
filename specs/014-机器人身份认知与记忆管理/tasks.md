@@ -71,8 +71,8 @@
     - 核实测试库通过 `deploy-schema.ts` 的 Prisma `db push` 建表，无需登记到 `raw-schema.sql`。已验证重复迁移、默认 `kind`、唯一性、级联删除、回滚、重新部署与既有身份内容保留。
     - 遗留：无。
 
-- [ ] 1.2 契约与工具 Schema
-  - 状态：TODO
+- [x] 1.2 契约与工具 Schema
+  - 状态：DONE
   - 这一步到底做什么：在契约里加上 `UpdateProfile` 的 `identity`、`identity_append`，新增 `RetireMemory`、`ListMemory` 两个工具的定义与输入契约，新增记忆快照、身份修订、所有者新增修改的类型，集中放整理与快照常量。
   - 做完你能看到什么：服务器、电脑、客户端引用同一套类型；模型看到的工具说明与实际校验一致；两个对等测试通过且 `tool-reference.json` 没被改动。
   - 先依赖什么：无
@@ -95,7 +95,7 @@
     - `packages/contracts/test/main-parser-parity.test.ts`、`apps/computer/test/tool-schema-parity.test.ts`（按 `UpdateProfile` 扩展更新）
   - 这一步先不做什么：不写服务端行为，不改电脑端注册，不改桌面端。
   - 怎么算完成：
-    1. `identity`、`identity_append` 的解析接受 1–20000 字符，拒绝空字符串与超长〔验收 1.1、1.2、1.3〕
+    1. `identity`、`identity_append` 的严格契约接受 1–20000 字符，拒绝空字符串与超长；运行时参数传递保留原始字符串，供服务端按字段拒绝〔验收 1.1、1.2、1.3、1.4〕
     2. `tool-contracts.ts` 适配层给 `contracts.UpdateProfile` 增加两个字段与说明，说明里写明身份认知的含义和修改方式；已核实模型可见的 `UpdateProfile` 的来源（`withReferenceContract` 或 `cursor-tools.json`）并同步〔验收 1.6〕
     3. `main-parser-parity.test.ts`、`tool-schema-parity.test.ts` 通过，`tool-reference.json` 未被修改〔非功能 2.2〕
     4. `RetireMemoryToolInput`（`id` UUID、`reason` 1–200 字符）、`ListMemoryToolInput`（`offset` ≥ 0、`limit` 1–50）的 Effect Schema 与 JSON Schema 一致，有对照测试；两个工具不在 `tool-reference.json` 中〔验收 7.1、7.5〕
@@ -104,8 +104,14 @@
     7. `identity-changed` 事件元数据结构可编解码，且没有承载身份认知全文的字段〔验收 2.3，非功能 4.1〕
     8. 整理与快照常量集中在 `memory-curation.ts`：常规快照 30、整理前快照保留 7 天、修订 50、退役比例 20%、退役上限 30、下限 3、写入上限 10、例程 slug、计划、兜底提示词〔验收 6.5、6.13、8.1、8.6〕
   - 怎么验证：`bun test packages/contracts/test apps/computer/test/tool-schema-parity.test.ts`；`bun run typecheck`
-  - 对应需求：需求 1.1–1.3、1.6、2.3、2.5、6.5–6.7、6.13、7.1、7.5、7.7、8.1、8.6；非功能 2.2、4.1
+  - 对应需求：需求 1.1–1.4、1.6、2.3、2.5、6.5–6.7、6.13、7.1、7.5、7.7、8.1、8.6；非功能 2.2、4.1
   - 对应设计：`design.md` §3.2.3–§3.2.5、§3.3.1–§3.3.3、§3.3.7、§9.1.2
+  - 回写：
+    - 更新 `packages/contracts` 的资料工具、记忆管理、状态工具与子任务分派契约，新增 `identity-revisions.ts` 和 `memory-curation.ts` 及其测试。`dynamic-catalog.ts` 接入资料工具的传输契约；服务端在任务 4.1 注册退役行为前保持原有分发范围。
+    - 新增测试先失败，签入前 `bun test packages/contracts/test apps/computer/test/tool-schema-parity.test.ts` 通过，394 项成功。`bun run typecheck` 通过，15 个任务成功。
+    - 核实 `CURSOR_TOOLS` 用 `withReferenceContract` 覆盖描述与输入 Schema，电脑端目录亦使用该适配。`cursor-tools.json` 和 `tool-reference.json` 无改动，两个新工具不在捕获基线中。
+    - 偏离原因：需求 1.3 与 1.4 对混合调用互相冲突，且原有运行时按整个调用校验。按照所有者确认的规则保留有效资料变更，严格契约与模型 Schema 仍声明长度上限，运行时保留身份字符串以便服务端按字段拒绝。四份追踪文档已同步。
+    - 遗留：身份业务校验在任务 2.2，两个工具的运行时行为在任务 4.1，真实机器人验证在任务 6.1。
 
 ### 阶段检查
 
@@ -169,7 +175,7 @@
   - 怎么算完成：
     1. 私聊（`origin = user` 且 `bot_dm`）里 `identity` 整体替换、`identity_append` 追加，结果含 `identity_revision_id` 与前后长度〔验收 1.1、1.2〕
     2. 追加后超过 20000、`identity` 与 `identity_append` 同时出现、内容为空白均被拒绝且原文不变〔验收 1.2、1.3〕
-    3. 与名称、描述等其他字段同时传入时其他字段照常保存，身份被拒不影响它们；只传身份且被拒时返回整体 `refused` 结果，而不是 HTTP 错误〔验收 1.4、3.4〕
+    3. 与名称、描述等其他字段同时传入时其他字段照常保存，包括身份字段为空白、超长、同时传入或回合不具备权限的情况；只传身份且被拒时返回整体 `refused` 结果，而不是 HTTP 错误〔验收 1.4、3.4〕
     4. `routine`、`outcome`、`outcome_thread`、`event`、`connector`、`agent`、`group`、`bootstrap`、`background_revival`、`handoff_resume`、`broadcast` 各 `origin`、群聊频道、缺失 `runId` 均被拒绝，返回让机器人转告所有者的说明〔验收 3.1、3.2〕
     5. 子任务机器人无法写入身份认知〔验收 3.3〕
     6. 直接编辑 `profile.json` 不影响身份认知，`profile.json` 字段集合不变〔验收 1.7〕

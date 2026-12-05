@@ -73,7 +73,7 @@
 
 1. WHEN 机器人在前台私聊回合调用 `UpdateProfile` 且传入 `identity` THEN System SHALL 用该文本整体替换 `bot.instructions`，并在结果中返回 `revision_id`、修改前后字符数。
 2. WHEN 机器人传入 `identity_append` THEN System SHALL 以一个空行分隔，把文本追加到现有身份认知末尾；追加后超过 20000 字符时 SHALL 拒绝并保持原文不变。
-3. WHEN 同一次调用同时传入 `identity` 与 `identity_append`，或 `identity`、`identity_append` 为空白 THEN System SHALL 拒绝并说明原因，不修改任何字段。机器人不能通过工具清空身份认知。
+3. WHEN 同一次调用同时传入 `identity` 与 `identity_append`，或身份字段为空白或超过长度上限 THEN System SHALL 拒绝身份认知写入并说明原因，不修改身份认知。机器人不能通过工具清空身份认知。
 4. WHEN `UpdateProfile` 同时包含身份认知与名称、描述等其他字段 THEN System SHALL 照常处理其他字段，身份认知的拒绝不影响它们。
 5. WHEN 身份认知变更成功 THEN System SHALL 沿用现有“Bot-specific instructions”更新通知，使该机器人的下一回合收到 `<instructions_update>`，并在下次对话摘要后并入系统提示词。
 6. WHEN 机器人阅读自己的系统提示词 THEN System SHALL 以明确标题标出身份认知段落，并说明可用 `UpdateProfile` 的 `identity`、`identity_append` 修改；身份认知为空时 `UpdateProfile` 的工具说明仍必须让机器人知道该能力。

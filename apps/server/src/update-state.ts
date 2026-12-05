@@ -64,7 +64,7 @@ const stateToolArguments = {
   UpdateProfile: UpdateProfileToolInput,
   UpdateAvatar: UpdateAvatarToolInput,
   DisconnectChannel: DisconnectChannelToolInput,
-} satisfies Record<StateToolName, Schema.Schema.AnyNoContext>;
+} satisfies Record<Exclude<StateToolName, "RetireMemory">, Schema.Schema.AnyNoContext>;
 
 const eventPayload = (value: Record<string, unknown>): Prisma.InputJsonValue =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -100,7 +100,7 @@ export class DurableStateService {
   async executeTool(
     botId: string,
     callId: string,
-    tool: StateToolName,
+    tool: keyof typeof stateToolArguments,
     args: unknown,
     runId: string | null = null
   ): Promise<Record<string, unknown>> {

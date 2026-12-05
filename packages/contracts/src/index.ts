@@ -15,6 +15,7 @@ export * from "./asset-ref";
 import { OutcomePlanMode, OutcomeThreadPurposeSchema, TurnAccessMode } from "./outcome-plan";
 import { TurnImageGeneration } from "./image-generation";
 import { BOT_AVATAR_COLOR_NAMES } from "./bot-avatar";
+import { BOT_IDENTITY_MAX_LENGTH } from "./identity-revisions";
 export { validateProcessSecretName } from "./process-secrets";
 import {
   MAX_INLINE_IMAGE_URL_LENGTH,
@@ -47,6 +48,8 @@ export * from "./plugin-settings";
 export * from "./plugin-notifications";
 export * from "./routine-types";
 export * from "./memory-management";
+export * from "./memory-curation";
+export * from "./identity-revisions";
 export * from "./automation-tools";
 export * from "./state-tools";
 export * from "./computer-network-policy";
@@ -216,7 +219,7 @@ export const UpdateBotInput = Schema.Struct({
   ),
   title: Schema.optional(Schema.String.pipe(Schema.maxLength(120))),
   description: Schema.optional(Schema.String.pipe(Schema.maxLength(2_000))),
-  identityRecognition: Schema.optional(Schema.String.pipe(Schema.maxLength(20_000))),
+  identityRecognition: Schema.optional(Schema.String.pipe(Schema.maxLength(BOT_IDENTITY_MAX_LENGTH))),
   voice: Schema.optional(Schema.String.pipe(Schema.maxLength(200))),
   icon: Schema.optional(Schema.String.pipe(Schema.maxLength(16))),
   color: Schema.optional(Schema.String.pipe(Schema.pattern(/^#[0-9a-fA-F]{6}$/))),
@@ -1314,6 +1317,7 @@ export const UpdateStateInput = Schema.Struct({
     "write",
     "forget",
     "replace",
+    "retire",
     "create",
     "get",
     "update",
@@ -1337,6 +1341,9 @@ export const UpdateStateInput = Schema.Struct({
     )
   ),
   description: Schema.optional(Schema.String),
+  identity: Schema.optional(Schema.String),
+  identity_append: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
   prompt: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
   schedule: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
   trigger: Schema.optional(Schema.Unknown),
@@ -1391,7 +1398,7 @@ export const UpdateSkillToolInput = Schema.Struct({
 });
 export type UpdateSkillToolInput = typeof UpdateSkillToolInput.Type;
 
-export const UpdateProfileToolInput = Schema.Struct({
+const profileToolFields = {
   name: optionalText,
   description: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
@@ -1399,8 +1406,21 @@ export const UpdateProfileToolInput = Schema.Struct({
   avatar_color: UpdateStateInput.fields.avatar_color,
   notify_on_updates: Schema.optional(Schema.Boolean),
   drafting_disabled: Schema.optional(Schema.Boolean),
+};
+
+const boundedIdentityText = Schema.optional(Schema.String.pipe(Schema.minLength(1), Schema.maxLength(BOT_IDENTITY_MAX_LENGTH)));
+export const UpdateProfileToolInput = Schema.Struct({
+  ...profileToolFields,
+  identity: boundedIdentityText,
+  identity_append: boundedIdentityText,
 });
 export type UpdateProfileToolInput = typeof UpdateProfileToolInput.Type;
+
+export const UpdateProfileInvocationInput = Schema.Struct({
+  ...profileToolFields,
+  identity: UpdateStateInput.fields.identity,
+  identity_append: UpdateStateInput.fields.identity_append,
+});
 
 export const UpdateComputerNetworkPolicyInput = Schema.Union(
   Schema.Struct({ approvalId: Schema.String.pipe(Schema.pattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)) }),
