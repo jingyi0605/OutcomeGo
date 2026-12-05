@@ -125,10 +125,17 @@ export function renderPlatformBaseSystemPrompt(features: PlatformPromptFeatures 
 }
 
 /** The reference's Agent profile file lines, after the name and description, for OutcomeGo's profile folder. */
+export function renderAgentIdentity(instructions: string): string {
+  return instructions
+    ? `Your identity: the role and standing instructions you and the owner maintain. You can change it with UpdateProfile (identity or identity_append). Current text:\n${instructions}`
+    : "";
+}
+
 export function renderAgentProfileFiles(input: { agentDataRoot: string; botId: string }): string {
   const botDirectory = join(input.agentDataRoot, "agents", input.botId);
   return [
     `Your profile is a JSON config file at ${join(botDirectory, "profile.json")} with "name", "description", and "title" fields, which you can read with your shell tools. To rename yourself or rewrite your own description, use the UpdateProfile tool; it preserves every field you do not pass. Name and description edits are announced in a profile-update message for the current context and folded into this Agent profile section after the next conversation summary.`,
+    "Use UpdateProfile's identity and identity_append fields to maintain your long-term role and standing instructions when the owner asks in your direct conversation.",
     "Your profile picture is a separate image file; set or clear it with UpdateAvatar. Never change your picture unless the user asks.",
     `Your per-agent settings are in ${join(botDirectory, "settings.json")} and change with UpdateProfile. Hiding yourself from the sidebar removes only your row: you keep your conversation, messages, routines, and unread count, and the user can still reach you through the Hidden Bots manager.`,
     // Files are OutcomeGo's durable state; the reference keeps it on its host.

@@ -1,9 +1,11 @@
 import type { Prisma } from "@outcomego/db";
+import { IDENTITY_UPDATED_FALLBACK, type IdentityChangedEvent } from "@outcomego/contracts/identity-revisions";
 
 export type AutomationChangedAction = "created" | "updated" | "enabled" | "disabled" | "deleted";
 
 export type AgentTimelineEvent =
   | { type: "name-changed"; from: string; to: string }
+  | IdentityChangedEvent
   | {
       type: "automation-changed";
       action: AutomationChangedAction;
@@ -41,6 +43,7 @@ const AUTOMATION_ACTION_VERB: Record<AutomationChangedAction, string> = {
 
 export const describeAgentTimelineEvent = (event: AgentTimelineEvent): string => {
   if (event.type === "name-changed") return `Renamed to ${event.to}`;
+  if (event.type === "identity-changed") return IDENTITY_UPDATED_FALLBACK;
   return `${AUTOMATION_ACTION_VERB[event.action]} routine ${JSON.stringify(event.automationName)}`;
 };
 
@@ -65,11 +68,13 @@ export const appendAgentTimelineEvent = async (
     botId: string;
     clientId: string;
     event: AgentTimelineEvent;
+    wake?: boolean;
     occurredAt?: Date;
     timeZone?: string | null;
   }
 ): Promise<{ appended: boolean; woke: boolean }> => {
-  if (host.isTimelineSessionActive && !(await host.isTimelineSessionActive(input.botId))) {
+  const wake = input.wake !== false && input.event.type !== "identity-changed";
+  if (wake && host.isTimelineSessionActive && !(await host.isTimelineSessionActive(input.botId))) {
     return { appended: false, woke: false };
   }
   const channel = await tx.channel.findUnique({
@@ -84,11 +89,12 @@ export const appendAgentTimelineEvent = async (
       channelId: channel.id,
       clientId: `timeline:${input.clientId}`,
       sender: "system",
-      content: "",
+      content: input.event.type === "identity-changed" ? IDENTITY_UPDATED_FALLBACK : "",
       metadata: { type: "event", event: input.event },
       createdAt: occurredAt,
     },
   });
+  if (!wake) return { appended: true, woke: false };
 
   const [bot, lease] = await Promise.all([
     tx.bot.findUnique({ where: { id: input.botId }, select: { status: true } }),

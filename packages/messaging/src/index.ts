@@ -114,6 +114,7 @@ import {
   PARALLEL_TOOL_CALLS,
   ROUTINES_SECTION,
   renderAgentProfileFiles,
+  renderAgentIdentity,
   renderPlatformBaseSystemPrompt,
   DIRECT_TEXT_DELEGATING_SECTION,
   renderSkillsSection,
@@ -2373,7 +2374,7 @@ export class AgentMessaging {
       ? (await this.prisma.routineExecution.findUnique({ where: { runId: context.scopeId }, select: { routineId: true } }))?.routineId
       : null;
     const frozen = await this.agentData.preparePlatformSections(botId, contextSessionId, agentPrompt.compactionEpoch, {
-      agent_instructions: bot.instructions ? `Additional durable instructions:\n${bot.instructions}` : "",
+      agent_instructions: renderAgentIdentity(bot.instructions),
       automations: "",
       agent_directory: `## Teammates and groups\n${teammates ? TEAMMATES_POINTER : NO_TEAMMATES_SECTION}`,
       mcp_instructions: connectorInstructions,

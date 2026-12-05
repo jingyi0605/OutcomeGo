@@ -175,6 +175,16 @@ test("timeline mutations persist events and only tap an active idle Bot", async 
     expect(inactiveResult).toEqual({ appended: false, woke: false });
     expect(await prisma.channelMessage.count({ where: { channelId, sender: "system" } })).toBe(2);
     expect(await prisma.run.count({ where: { botId, origin: "event" } })).toBe(1);
+
+    const identity = { type: "identity-changed", source: "bot", revisionId: randomUUID(), previousRevisionId: null, length: 42 } as const;
+    expect(await prisma.$transaction((tx) => appendAgentTimelineEvent(tx, messaging, {
+      botId, clientId: "identity-test", wake: false, event: identity,
+    }))).toEqual({ appended: true, woke: false });
+    expect(await prisma.channelMessage.findFirst({ where: { channelId, clientId: "timeline:identity-test" } })).toMatchObject({
+      sender: "system", content: "Identity updated", metadata: { type: "event", event: identity },
+    });
+    expect(await prisma.run.count({ where: { botId, origin: "event" } })).toBe(1);
+    expect(wakeJobs).toHaveLength(1);
   } finally {
     await prisma.bot.deleteMany({ where: { id: botId } });
     await prisma.$disconnect();

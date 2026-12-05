@@ -199,8 +199,8 @@
     - 核实内部工具服务传递 `request.runId`。微信 iLink 入站只接收绑定所有者的私聊消息，复用机器人主 `bot_dm`，`acceptDirectUserMessage` 生成 `origin = user` 的回合，符合准入条件。外部群聊在该入口直接拒绝。
     - 现有 `profile.json` 还有 `avatarColor`、`avatarShape`、`namedBy`，测试按实际字段集合断言且验证文件编辑不会改身份认知。真实外部消息联调推迟到调试环境。
 
-- [ ] 2.3 时间线事件与提示词标题
-  - 状态：TODO
+- [x] 2.3 时间线事件与提示词标题
+  - 状态：DONE
   - 这一步到底做什么：机器人改身份认知时在私聊时间线留下 `identity-changed` 事件（不唤醒机器人），并把系统提示词里身份认知段落的标题改清楚。
   - 做完你能看到什么：私聊里出现一条系统事件；旧客户端显示一行回退文字而不是空白；机器人从提示词里能认出“这是我的身份认知，可以用 `UpdateProfile` 改”。
   - 先依赖什么：2.2
@@ -227,6 +227,10 @@
   - 怎么验证：`bash scripts/test-db.sh packages/messaging/test/timeline-events.integration.test.ts`；`bun test packages/messaging/test/platform-system-prompt.test.ts packages/product-core/test`
   - 对应需求：需求 1.5、1.6、2.3、2.4；非功能需求 2.3、2.4、4.1
   - 对应设计：`design.md` §3.2.5、§3.4、§6.9、§9.2.3
+  - 回写：
+    - 更新消息层时间线、身份提示词、资料工具写入链路与 `product-core` 事件解析。时间线事件和修订同事务保存，回退文案为 `Identity updated`。
+    - 数据库验证 `bash scripts/test-db.sh packages/messaging/test/timeline-events.integration.test.ts apps/server/test/state-tools.integration.test.ts` 通过，3 项成功。`bun test packages/messaging/test/platform-system-prompt.test.ts packages/product-core/test` 通过，192 项成功。
+    - 已验证不依赖会话活跃状态、不唤醒、同调用 ID 不重复、原改名唤醒行为和标题更新的单次确认。客户端实际呈现由 5.4、6.1 核验。
 
 - [ ] 2.4 修订接口与客户端库
   - 状态：TODO

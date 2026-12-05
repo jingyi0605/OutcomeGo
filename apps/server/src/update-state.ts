@@ -464,7 +464,7 @@ export class DurableStateService {
       if (name === "") return finish(refused("profile", "set", "a blank name is not allowed."));
       if (identityWrite) await lockAgentLifecycle(tx, botId);
       const previous = await tx.bot.findUniqueOrThrow({ where: { id: botId } });
-      const identity = identityWrite ? await this.writeProfileIdentity(tx, botId, input, runId, previous.instructions) : null;
+      const identity = identityWrite ? await this.writeProfileIdentity(tx, botId, callId, input, runId, previous.instructions) : null;
       if (!changesProfile && identity?.identity_refused) {
         return finish(refused("profile", "set", identity.identity_refused));
       }
@@ -495,7 +495,7 @@ export class DurableStateService {
   }
 
   private async writeProfileIdentity(
-    tx: Prisma.TransactionClient, botId: string, input: UpdateStateInput, runId: string | null, previous: string
+    tx: Prisma.TransactionClient, botId: string, callId: string, input: UpdateStateInput, runId: string | null, previous: string
   ) {
     const eligible = runId && await tx.run.findFirst({
       where: {
@@ -518,6 +518,11 @@ export class DurableStateService {
     }
     const saved = await this.identity.setIdentity(tx, botId, content, { source: "bot", runId: eligible.id });
     if (!saved.updated) return { identity_updated: false };
+    await appendAgentTimelineEvent(tx, this.timelineHost, {
+      botId, clientId: `identity-state:${callId}`, wake: false,
+      event: { type: "identity-changed", revisionId: saved.revisionId, previousRevisionId: saved.previousRevisionId,
+        source: "bot", length: saved.length },
+    });
     return {
       identity_updated: true, identity_revision_id: saved.revisionId,
       identity_previous_length: saved.previousLength, identity_length: saved.length,

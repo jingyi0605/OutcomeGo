@@ -1,5 +1,5 @@
 import { taskProgressBaseInstructions } from "@outcomego/contracts/task-progress";
-import { preparePromptSections } from "../src/prompt-sections";
+import { acknowledgePromptSections, preparePromptSections } from "../src/prompt-sections";
 import { describe, expect, test } from "bun:test";
 import { AgentMessaging, validateSendToUserInput } from "../src";
 import type { AgentPromptContext } from "../src/agent-data";
@@ -11,6 +11,7 @@ import {
   PLATFORM_BASE_SYSTEM_PROMPT,
   ROUTINES_SECTION,
   renderAgentProfileFiles,
+  renderAgentIdentity,
   renderPlatformBaseSystemPrompt,
   renderSkillsSection,
 } from "../src/platform-system-prompt";
@@ -22,6 +23,21 @@ import { referenceTool } from "@outcomego/contracts/tool-contracts";
 import managedSkills from "../src/prompts/managed-skills.json";
 import { AUTOMATION_RUN_INSTRUCTIONS } from "../src/automation-results";
 import platformPrompt from "../src/prompts/platform.json";
+
+test("an upgraded identity heading produces one acknowledged instructions update", () => {
+  const previous = "Additional durable instructions:\nCheck sources.";
+  const snapshot = preparePromptSections(null, 0, { agent_instructions: previous }).snapshots;
+  const render = renderAgentIdentity("Check sources.");
+  expect(render).toContain("UpdateProfile (identity or identity_append)");
+  expect(renderAgentIdentity("")).toBe("");
+  const first = preparePromptSections(snapshot, 0, { agent_instructions: render });
+  expect(first.update).toContain("<instructions_update>");
+  expect(first.update).toContain("Bot-specific instructions");
+  expect(first.sections.agent_instructions).toBe(previous);
+  const seen = acknowledgePromptSections(first.snapshots, first.receipts);
+  expect(preparePromptSections(seen, 0, { agent_instructions: render }).receipts).toHaveLength(0);
+  expect(preparePromptSections(seen, 1, { agent_instructions: render }).sections.agent_instructions).toBe(render);
+});
 
 const mainAgent = (id: string) => {
   const profileSnapshot: AgentPromptContext["profileSnapshot"] = {
@@ -475,6 +491,7 @@ describe("platform prompt integration", () => {
       renderMainBoxSection("/work/current-project"),
     ].join("\n\n");
     expect(prompt).toContain("/var/lib/outcomego/agents/current-bot/profile.json");
+    expect(prompt).toContain("identity and identity_append");
     expect(prompt).toContain("User-created skills live as files at /var/lib/outcomego/workflows: one subfolder per skill");
     expect(prompt).toContain("The user lives in UTC (currently UTC+0), and the box clock is set to that zone, so `date`, file mtimes, and other box-local times already read in the user's time.");
     // Skills are files on the box, so the catalog text is the on-disk one.

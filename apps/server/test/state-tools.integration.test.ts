@@ -94,9 +94,18 @@ databaseTest("each state tool updates its fixed target and names itself in error
       "This UpdateProfile call id was already used with different arguments"
     );
     expect(await call("UpdateProfile", { notify_on_updates: true })).toMatchObject({ target: "settings", notify_on_updates: true });
-    expect(await call("UpdateProfile", { identity: "Long-term role" })).toMatchObject({
+    const identityCall = { identity: "Long-term role" };
+    const identityResult = await call("UpdateProfile", identityCall, "state-identity");
+    expect(identityResult).toMatchObject({
       identity_updated: true, identity_revision_id: expect.any(String), identity_length: 14,
     });
+    expect(await call("UpdateProfile", identityCall, "state-identity")).toEqual(identityResult);
+    const identityMessages = await prisma.channelMessage.findMany({ where: { channelId, sender: "system" } });
+    expect(identityMessages).toHaveLength(1);
+    expect(identityMessages[0]).toMatchObject({ content: "Identity updated", metadata: { type: "event", event: {
+      type: "identity-changed", source: "bot", revisionId: identityResult.identity_revision_id, previousRevisionId: null, length: 14,
+    } } });
+    expect(JSON.stringify(identityMessages[0]?.metadata)).not.toContain(identityCall.identity);
     expect(await call("UpdateProfile", {})).toMatchObject({
       refused: "nothing to change. Pass at least one of name, description, title, avatar_shape, avatar_color, identity, or identity_append.",
     });
