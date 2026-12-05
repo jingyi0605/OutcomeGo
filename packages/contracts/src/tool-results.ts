@@ -120,17 +120,20 @@ export function renderControlResult(
     // A refused state change or read is an ordinary result, not a tool failure.
     if (typeof result.refused === "string")
       return `${result.target === "routine" && args.action === "get" ? "Not read" : "Not saved"}: ${result.refused}`;
-    // UpdateProfile saves its settings fields as a second update beside the profile.
-    if (result.target === "profile" && result.updated)
+    if (result.target === "profile" && (result.updated || result.identity_updated === false || typeof result.identity_refused === "string")) {
+      const changedFields = Object.keys(labels).filter((key) => args[key] !== undefined).map((key) => labels[key]);
       return [
-        `Updated your ${Object.keys(labels)
-          .filter((key) => args[key] !== undefined)
-          .map((key) => labels[key])
-          .join(", ")}.`,
+        ...(changedFields.length && result.updated ? [`Updated your ${changedFields.join(", ")}.`] : []),
+        ...(result.identity_updated === true ? [
+          `Updated your identity from ${result.identity_previous_length} to ${result.identity_length} characters (revision ${result.identity_revision_id}).`,
+        ] : []),
+        ...(result.identity_updated === false ? ["Your identity is unchanged."] : []),
+        ...(typeof result.identity_refused === "string" ? [`Identity not saved: ${result.identity_refused}`] : []),
         ...(result.settings?.updated ? [settingsText()] : []),
         ...(typeof result.settings?.refused === "string" ? [`Settings not saved: ${result.settings.refused}`] : []),
         ...(typeof result.settings_error === "string" ? [`Settings not saved: ${result.settings_error}`] : []),
       ].join("\n");
+    }
     if (result.target === "settings" && result.updated) return settingsText();
     if (result.target === "skill")
       return result.deleted

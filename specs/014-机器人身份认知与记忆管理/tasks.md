@@ -167,8 +167,8 @@
     - 核实所有者现有保存允许清空。经所有者确认继续保留此能力，并保存可恢复的空修订，因为原设计的 1 字符下限与既有测试冲突。已同步需求、设计、任务与覆盖矩阵。
     - 遗留：机器人工具写入、带回合 ID 的修订、工具调用重试由 2.2 验证，恢复空修订由 2.4 验证。
 
-- [ ] 2.2 `UpdateProfile` 身份字段与回合准入
-  - 状态：TODO
+- [x] 2.2 `UpdateProfile` 身份字段与回合准入
+  - 状态：DONE
   - 这一步到底做什么：让机器人通过 `UpdateProfile` 的 `identity`、`identity_append` 修改自己的身份认知，并只在所有者在场的私聊回合允许。
   - 做完你能看到什么：私聊里让机器人改身份认知能成功；后台定时任务、群聊里同样的调用被拒绝并说明原因。
   - 先依赖什么：2.1
@@ -193,6 +193,11 @@
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/state-tools.integration.test.ts apps/server/test/profile-state.integration.test.ts`
   - 对应需求：需求 1.1–1.4、1.7、3.1–3.4；非功能需求 2.3
   - 对应设计：`design.md` §2.3.1、§3.3.1、§6.2、§9.2.2
+  - 回写：
+    - 更新 `update-state.ts`、`tool-results.ts` 与两份状态工具集成测试。身份写入、修订与调用回执同事务完成，重复追加使用原回执；混合调用保留其他有效字段。
+    - 实现前测试因身份字段未进入业务处理失败。实现后两个数据库测试文件共 4 项通过，契约结果相关测试 35 项通过，服务端类型检查通过。
+    - 核实内部工具服务传递 `request.runId`。微信 iLink 入站只接收绑定所有者的私聊消息，复用机器人主 `bot_dm`，`acceptDirectUserMessage` 生成 `origin = user` 的回合，符合准入条件。外部群聊在该入口直接拒绝。
+    - 现有 `profile.json` 还有 `avatarColor`、`avatarShape`、`namedBy`，测试按实际字段集合断言且验证文件编辑不会改身份认知。真实外部消息联调推迟到调试环境。
 
 - [ ] 2.3 时间线事件与提示词标题
   - 状态：TODO

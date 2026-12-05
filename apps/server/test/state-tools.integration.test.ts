@@ -94,8 +94,11 @@ databaseTest("each state tool updates its fixed target and names itself in error
       "This UpdateProfile call id was already used with different arguments"
     );
     expect(await call("UpdateProfile", { notify_on_updates: true })).toMatchObject({ target: "settings", notify_on_updates: true });
+    expect(await call("UpdateProfile", { identity: "Long-term role" })).toMatchObject({
+      identity_updated: true, identity_revision_id: expect.any(String), identity_length: 14,
+    });
     expect(await call("UpdateProfile", {})).toMatchObject({
-      refused: "nothing to change. Pass at least one of name, description, title, avatar_shape, or avatar_color.",
+      refused: "nothing to change. Pass at least one of name, description, title, avatar_shape, avatar_color, identity, or identity_append.",
     });
     await expect(call("UpdateProfile", { name: "  " })).rejects.toThrow("Invalid arguments:\nname: ");
     // Only the user turns drafts off (from a draft card); the bot can turn them back on.
