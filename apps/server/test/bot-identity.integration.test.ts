@@ -10,6 +10,9 @@ import { clientRoutes } from "../src/routes/client";
 import { errorResponse } from "../src/http";
 import { createOutcomeGoClient } from "../../../packages/client-core/src/client";
 import { CURSOR_TOOL_NAMES, NATIVE_TOOL_NAMES } from "@outcomego/contracts";
+import { DurableStateService } from "../src/update-state";
+import { preparePromptSections } from "../../../packages/messaging/src/prompt-sections";
+import { renderAgentIdentity } from "../../../packages/messaging/src/platform-system-prompt";
 
 const url = process.env.OUTCOMEGO_TEST_DATABASE_URL;
 
@@ -100,8 +103,23 @@ test.skipIf(!url)("only the owner client can list and restore revisions belongin
       { source: "owner", restoredFromId: initial!.id, length: 7 },
       empty!, initial!,
     ]);
+    const channel = await prisma.channel.findUniqueOrThrow({ where: { directKey: `bot:${botId}` } });
+    const conversation = await prisma.conversation.findUniqueOrThrow({ where: { botId } });
+    const run = await prisma.run.create({ data: { botId, conversationId: conversation.id, channelId: channel.id, userMessageId: crypto.randomUUID() } });
+    const state = new DurableStateService(prisma, {} as never, agentData, {} as never);
+    const saved = await state.executeTool(botId, "history-flow", "UpdateProfile", { identity: "Bot role" }, run.id);
+    expect(await prisma.channelMessage.findFirst({ where: { channelId: channel.id } })).toMatchObject({
+      metadata: { event: { type: "identity-changed", revisionId: saved.identity_revision_id } },
+    });
+    const [botRevision] = await client.botIdentityRevisions(botId);
+    expect(botRevision).toMatchObject({ id: saved.identity_revision_id, source: "bot" });
+    const pinned = preparePromptSections(null, 0, { agent_instructions: renderAgentIdentity("Bot role") });
+    const restored = await client.restoreBotIdentityRevision(botId, initial!.id);
+    expect(preparePromptSections(pinned.snapshots, 0, { agent_instructions: renderAgentIdentity(restored.instructions) }).update)
+      .toContain("<instructions_update>");
     expect([...CURSOR_TOOL_NAMES, ...NATIVE_TOOL_NAMES].filter((name) => /identity|revision/i.test(name))).toEqual([]);
   } finally {
+    await prisma.idempotencyRecord.deleteMany({ where: { scope: `state:${botId}` } });
     await prisma.channel.deleteMany({ where: { directKey: { in: [`bot:${botId}`, `bot:${otherBotId}`] } } });
     await prisma.bot.deleteMany({ where: { id: { in: [botId, otherBotId] } } });
     await prisma.event.deleteMany({ where: { entityId: { in: [botId, otherBotId] } } });
