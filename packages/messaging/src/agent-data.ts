@@ -96,7 +96,7 @@ import {
   OUTCOME_NOTE_MEMORY_NAMESPACE,
   type MemoryProvenance,
 } from "./memory-facts";
-import { memorySnapshotSource } from "./memory-snapshots";
+import { eraseSnapshotFacts, memorySnapshotSource } from "./memory-snapshots";
 import {
   deleteSkillFolder,
   parseSkillFile,
@@ -2416,8 +2416,19 @@ export class AgentDataStore {
       await this.requireManagedMemoryBot(tx, botId);
       const namespace = memoryNamespace(botId, "agent");
       await lockMemoryNamespace(tx, namespace);
-      const { count } = await tx.memoryFact.deleteMany({ where: { namespace, ...(memoryId ? { logicalId: memoryId } : {}) } });
-      if (count > 0) await this.invalidateMemory(tx, botId, "agent");
+      if (memoryId) {
+        await this.withMemoryChange(tx, botId, "agent", { source: "owner" }, async (changes) => {
+          const { count } = await tx.memoryFact.deleteMany({ where: { namespace, logicalId: memoryId } });
+          if (count > 0) {
+            changes.push({ op: "forget", logicalId: memoryId });
+            await this.invalidateMemory(tx, botId, "agent");
+          }
+        });
+      } else {
+        const { count } = await tx.memoryFact.deleteMany({ where: { namespace } });
+        await tx.botMemorySnapshot.deleteMany({ where: { botId } });
+        if (count > 0) await this.invalidateMemory(tx, botId, "agent");
+      }
       // The owner's deletion reaches the bot at once: unpin memory in every conversation, even on an idempotent clear.
       await tx.$executeRaw`UPDATE "outcomego_context_prompt_snapshot" SET "promptSections" = "promptSections" - 'memory' WHERE "contextSessionId" IN (SELECT "id" FROM "outcomego_context_session" WHERE "botId" = ${botId}::uuid)`;
       return this.managedMemoryList(tx, botId);
@@ -2478,6 +2489,16 @@ export class AgentDataStore {
       } });
     } else {
       await create("rolling", context.source, facts, changes);
+    }
+    const forgotten = new Set(changes.filter((change) => change.op === "forget").map((change) => change.logicalId));
+    if (forgotten.size) {
+      const snapshots = await tx.botMemorySnapshot.findMany({ where: { botId }, select: { id: true, facts: true, changes: true } });
+      for (const snapshot of snapshots) {
+        const erased = eraseSnapshotFacts(snapshot.facts as SnapshotFact[], snapshot.changes as MemoryChangeOp[], forgotten);
+        if (erased) await tx.botMemorySnapshot.update({ where: { id: snapshot.id }, data: {
+          ...erased, factCount: erased.facts.length,
+        } });
+      }
     }
     const oldest = await tx.botMemorySnapshot.findFirst({
       where: { botId, kind: "rolling" }, orderBy: { seq: "desc" }, skip: MEMORY_SNAPSHOT_LIMIT - 1, select: { seq: true },

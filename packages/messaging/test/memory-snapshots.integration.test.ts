@@ -59,3 +59,46 @@ test.skipIf(!url)("memory mutations snapshot the baseline, merge a run, and reta
     await rm(root, { recursive: true, force: true });
   }
 }, 30_000);
+
+test.skipIf(!url)("forget and owner deletion erase all copies in snapshot history, and clear removes the history", async () => {
+  const prisma = createPrismaClient(url!);
+  const root = await mkdtemp(join(tmpdir(), "outcomego-memory-erasure-"));
+  const botId = crypto.randomUUID();
+  const store = new AgentDataStore(prisma, { root, workspaceRoot: root });
+  const write = (fact: string, provenance?: Parameters<AgentDataStore["writeMemory"]>[2]) =>
+    store.writeMemory(botId, { scope: "agent", tier: "profile", fact }, provenance);
+  const history = () => prisma.botMemorySnapshot.findMany({ where: { botId } });
+  try {
+    await prisma.bot.create({ data: { id: botId, name: "Erasure test", defaultDirectory: root, status: "active" } });
+    const old = await write("Old private fact");
+    const next = await store.replaceMemory(botId, { scope: "agent", tier: "profile", id: old.id!, fact: "New private fact" });
+    await write("Unrelated memory", { source: "curation", turnId: crypto.randomUUID() });
+    await prisma.$executeRaw`ALTER TABLE "outcomego_bot_memory_snapshot" ADD CONSTRAINT "snapshot_test_erasure_failure" CHECK (kind <> 'pre_curation' OR "factCount" > 0) NOT VALID`;
+    try {
+      await expect(store.deleteBotMemories(botId, next.logicalId)).rejects.toThrow();
+      expect(await prisma.memoryFact.findUnique({ where: { id: next.id } })).not.toBeNull();
+      expect(JSON.stringify(await history())).toContain("New private fact");
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE "outcomego_bot_memory_snapshot" DROP CONSTRAINT "snapshot_test_erasure_failure"`;
+    }
+    await store.deleteBotMemories(botId, next.logicalId);
+    const afterDelete = await history();
+    expect(JSON.stringify(afterDelete)).not.toContain("New private fact");
+    expect(JSON.stringify(afterDelete)).toContain("Old private fact");
+    expect(afterDelete.find((snapshot) => snapshot.kind === "pre_curation")).toMatchObject({ factCount: 0, facts: [] });
+    expect(afterDelete.some((snapshot) => snapshot.source === "owner" && JSON.stringify(snapshot.changes).includes('"op":"forget"'))).toBe(true);
+    await store.forgetMemory(botId, { scope: "agent", fact: old.content });
+    const afterForget = await history();
+    expect(JSON.stringify(afterForget)).not.toContain("Old private fact");
+    expect(afterForget.some((snapshot) => JSON.stringify(snapshot.changes).includes('"erased":true'))).toBe(true);
+    expect(await prisma.memoryFact.count({ where: { namespace: `agent:${botId}`, logicalId: old.logicalId } })).toBe(0);
+    await store.deleteBotMemories(botId);
+    expect(await history()).toEqual([]);
+  } finally {
+    await prisma.memoryFact.deleteMany({ where: { writtenByBotId: botId } });
+    await prisma.event.deleteMany({ where: { entityId: botId } });
+    await prisma.bot.deleteMany({ where: { id: botId } });
+    await prisma.$disconnect();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -320,8 +320,8 @@
     - 所有者确认交错写入仍按回合与来源合并，变更后的保留批次移到最新位置，以解决需求 6.3 与原设计的差异；另确认需求 8.3 使用 `ListMemory`，因为 `RecallMemory` 无列举模式。已同步追踪文档。
     - 遗留：快照读接口与到期校验由 3.3 完成，其他写入路径由对应任务接入记录器。
 
-- [ ] 3.2 永久删除时抹除快照与记录
-  - 状态：TODO
+- [x] 3.2 永久删除时抹除快照与记录
+  - 状态：DONE
   - 这一步到底做什么：机器人 `forget` 或所有者删除单条记忆时，在同一事务里把该事实的内容从所有保留的快照和变更记录中抹掉；清空记忆时删除全部快照。
   - 做完你能看到什么：删除一条记忆后，翻遍该机器人所有快照和记录都找不到它的文字，记录里只剩“已永久删除”的操作类型与时间。
   - 先依赖什么：3.1
@@ -343,6 +343,7 @@
   - 怎么验证：`bun test packages/messaging/test/memory-snapshots.test.ts`；`bash scripts/test-db.sh packages/messaging/test/memory-snapshots.integration.test.ts packages/messaging/test/memory-history-reliability.integration.test.ts`
   - 对应需求：需求 6.9、6.10、7.4；非功能需求 4.4
   - 对应设计：`design.md` §2.3.6、§6.6、§9.3.2
+  - 回写：`agent-data.ts` 与 `memory-snapshots.ts` 在删除事务内清理全部保留快照及操作内容，清空时删除全部历史。新增数据库测试先确认残留，再验证按逻辑 ID 抹除、旧版本独立删除及注入抹除失败后的事务回滚。快照单元测试与两份数据库测试共 5 项通过，消息层类型检查通过。
 
 - [ ] 3.3 快照接口与恢复
   - 状态：TODO
