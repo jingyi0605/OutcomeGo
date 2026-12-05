@@ -8,6 +8,13 @@ import reference from "../src/tool-reference.json";
 
 const id = "29fbea59-1255-455a-8897-9831332ddc5d";
 
+test("memory tool descriptions distinguish paging, search and permanent removal", () => {
+  for (const text of ["reason", "owner can restore", "permanently", "forget"])
+    expect(RETIRE_MEMORY_TOOL.description).toContain(text);
+  for (const text of ["offset", "limit", "next page", "keyword search", "RecallMemory"])
+    expect(LIST_MEMORY_TOOL.description).toContain(text);
+});
+
 test("first-party dynamic memory tools match their model schemas at input boundaries", () => {
   const retire = createToolValidator(RETIRE_MEMORY_TOOL.inputSchema);
   const list = createToolValidator(LIST_MEMORY_TOOL.inputSchema);

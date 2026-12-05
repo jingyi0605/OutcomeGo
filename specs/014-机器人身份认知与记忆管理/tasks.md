@@ -511,8 +511,8 @@
   - 回写：新增固定 slug 的 `ensureMemoryCurationRoutine`，在机器人创建、启动回填和工作进程恢复路径接入；受管例程以 `0 3 * * *`、所有者时区、可信来源和兜底提示词创建，删除后不重建，界面重命名不改变 slug。定时和手动运行共用无内容版本判断，实际记忆变更与删除都推进版本，跳过写入 `no_memory_changes` 运行记录并显示“记忆无变化”；整理回合在 worker 中附加日期、分页读取、数据不可信、判断规则、护栏、静默与 `WakeParent` 约束。`ListMemory` 记录读取条数，写入和退役记录处理条数。远端电脑尚未重建，真实动态工具回合留待 6.1。
   - 验证：`bash scripts/test-db.sh packages/messaging/test/memory-curation.integration.test.ts apps/worker/test/lifecycle.integration.test.ts apps/worker/test/a2a-live.integration.test.ts apps/server/test/template-import.integration.test.ts apps/server/test/bot-archive.test.ts` 通过 11 项；`bash scripts/test-db.sh packages/messaging/test/memory-curation.integration.test.ts apps/worker/test` 通过 296 项，另有既有 `request-continuation` 偶发超时，单独重跑通过；`bun run check:architecture` 通过；`bun run typecheck` 通过。无关的完整 worker 测试仅保留既有超时例外。
 
-- [ ] 4.4 记忆策略提示词与工具说明对齐
-  - 状态：TODO
+- [x] 4.4 记忆策略提示词与工具说明对齐
+  - 状态：DONE
   - 这一步到底做什么：把机器人读到的记忆策略和两个新工具的说明写清楚：什么时候退役、什么时候永久删除、临时信息怎么写。
   - 做完你能看到什么：机器人读到“系统每天整理一次记忆”“有时效的事实要写日期”，并知道 `RetireMemory`、`ListMemory` 怎么用。
   - 先依赖什么：4.1
@@ -520,7 +520,7 @@
     - `requirements.md` 需求 9、非功能需求 4.2
     - `design.md` §3.4、§9.4.4
   - 主要改哪里：
-    - `packages/messaging/src/memory-prompts.ts`
+    - `packages/messaging/src/memory-rendering.ts`
     - `packages/contracts/src/memory-curation.ts`
     - `packages/messaging/test/memory-rendering.test.ts`
   - 这一步先不做什么：不改提取器提示词与行协议，不改共享记忆的展示。
@@ -532,6 +532,7 @@
   - 怎么验证：`bun test packages/messaging/test/memory-rendering.test.ts packages/messaging/test/memory-learning.test.ts packages/contracts/test/memory-curation.test.ts`
   - 对应需求：需求 9.1–9.3；非功能需求 4.2
   - 对应设计：`design.md` §3.4、§9.4.4
+  - 回写：编辑实际定义 `MEMORY_UPDATE_GUIDANCE` 的 `memory-rendering.ts`，补充更正、软退役、永久遗忘和时限说明；工具说明明确必填原因、可恢复、分页与关键词搜索。指定 `bun test` 命令 17 项通过，保留事实的不可信数据边界，未改共享记忆渲染或提取器提示词。
 
 ### 阶段检查
 

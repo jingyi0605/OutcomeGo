@@ -34,7 +34,7 @@ export const decodeListMemoryInput = Schema.decodeUnknownSync(ListMemoryToolInpu
 
 export const RETIRE_MEMORY_TOOL = {
   name: "RetireMemory",
-  description: "Retire one active fact from your own memory. Give its ID and a reason. Retired facts stay in history and the owner can restore them, unlike facts permanently removed with forget.",
+  description: "Retire one active fact from your own memory. The fact ID and a short reason are required. Retired facts stay in history and the owner can restore them, unlike facts permanently removed with UpdateMemory forget.",
   inputSchema: {
     type: "object",
     required: ["id", "reason"],
@@ -47,7 +47,7 @@ export const RETIRE_MEMORY_TOOL = {
 
 export const LIST_MEMORY_TOOL = {
   name: "ListMemory",
-  description: "List active facts from your own memory, newest first. Use offset to continue from the previous page and limit to choose how many facts to read. For keyword search, use RecallMemory.",
+  description: "List active facts from your own memory, newest first. Start at offset 0 and use the returned offset for the next page. Set limit to read up to 50 facts per page. For keyword search, use RecallMemory.",
   inputSchema: {
     type: "object",
     properties: {
