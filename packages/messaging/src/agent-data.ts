@@ -42,6 +42,8 @@ import {
   type BotMemoryList,
   type BotMemorySnapshotSummary,
   type BotMemorySnapshotDetail,
+  type BotMemoryCreateInput,
+  type BotMemoryUpdateInput,
   type MemoryChangeOp,
   type SnapshotFact,
   MEMORY_SNAPSHOT_LIMIT,
@@ -2387,13 +2389,15 @@ export class AgentDataStore {
     const facts = await tx.memoryFact.findMany({
       where: { namespace: memoryNamespace(botId, "agent"), supersededAt: null },
       orderBy: [{ createdAt: "desc" }, { sourceOrdinal: "desc" }],
-      select: { logicalId: true, fact: true, tier: true, createdAt: true },
+      select: { logicalId: true, fact: true, tier: true, createdAt: true, origin: true },
     });
     const unique = new Map<string, BotMemoryEntry>();
     for (const fact of [...facts].sort((a, b) => Number(b.tier === "profile") - Number(a.tier === "profile"))) {
       if (!unique.has(fact.logicalId)) unique.set(fact.logicalId, {
         id: fact.logicalId, content: fact.fact, createdAt: fact.createdAt.getTime(),
         kind: fact.tier === "profile" ? "profile" : "log",
+        ...(["tool", "extract", "template", "owner", "curation"].includes(fact.origin)
+          ? { origin: fact.origin as BotMemoryEntry["origin"] } : {}),
       });
     }
     const memories = [...unique.values()].sort((a, b) =>
@@ -2405,6 +2409,45 @@ export class AgentDataStore {
     botId = canonicalMemoryBotId(botId);
     await this.requireManagedMemoryBot(this.prisma, botId);
     return this.managedMemoryList(this.prisma, botId);
+  }
+
+  async ownerAddMemory(botId: string, input: BotMemoryCreateInput): Promise<BotMemoryList> {
+    botId = canonicalMemoryBotId(botId);
+    const content = normalizeMemoryContent(input.content);
+    if (!content) throw new ApiError(400, "empty_memory_fact", "Memory content must not be empty");
+    return this.prisma.$transaction(async (tx) => {
+      await lockAgentLifecycle(tx, botId);
+      await this.requireManagedMemoryBot(tx, botId);
+      return this.withMemoryChange(tx, botId, "agent", { source: "owner" }, async (changes) => {
+        const result = await this.insertMemoryFact(tx, botId, { scope: "agent", tier: input.kind, fact: content }, { source: "owner" });
+        if (result.saved) {
+          changes.push({ op: "add", logicalId: result.logicalId, tier: memoryTier(content, input.kind), fact: content });
+          await this.invalidateMemory(tx, botId, "agent");
+        }
+        return { ...await this.managedMemoryList(tx, botId), saved: result.saved, savedId: result.logicalId };
+      });
+    });
+  }
+
+  async ownerUpdateMemory(botId: string, memoryId: string, input: BotMemoryUpdateInput): Promise<BotMemoryList> {
+    botId = canonicalMemoryBotId(botId);
+    if (!/^[a-f0-9]{16}$/.test(memoryId)) throw new ApiError(400, "invalid_memory_id", "Invalid memory id");
+    return this.prisma.$transaction(async (tx) => {
+      await lockAgentLifecycle(tx, botId);
+      await this.requireManagedMemoryBot(tx, botId);
+      return this.withMemoryChange(tx, botId, "agent", { source: "owner" }, async (changes) => {
+        const previous = await tx.memoryFact.findFirst({
+          where: { namespace: memoryNamespace(botId, "agent"), logicalId: memoryId, supersededAt: null },
+          orderBy: [{ tier: "asc" }, { createdAt: "desc" }, { sourceOrdinal: "desc" }],
+        });
+        if (!previous) throw new ApiError(409, "memory_fact_changed", "That fact changed. Reload the memory list.");
+        const fact = input.content === undefined ? previous.fact : normalizeMemoryContent(input.content);
+        if (!fact) throw new ApiError(400, "empty_memory_fact", "Memory content must not be empty");
+        const tier = input.kind ?? (previous.tier === "profile" ? "profile" : "log");
+        const saved = await this.replaceMemoryWithChange(tx, botId, { scope: "agent", tier, id: previous.id, fact }, { source: "owner" }, changes);
+        return { ...await this.managedMemoryList(tx, botId), saved: saved.saved, savedId: saved.logicalId };
+      });
+    });
   }
 
   async listMemorySnapshots(botId: string): Promise<BotMemorySnapshotSummary[]> {
@@ -2752,7 +2795,7 @@ export class AgentDataStore {
     const targetCopies = copies.filter(copy => copy.logicalId === logicalId);
     // A legacy duplicate cleanup needs an honest successor for the named source,
     // even when its text and type already match the requested result.
-    const existing = sameFact ? undefined : targetCopies.find(copy => copy.tier === tier);
+    const existing = sameFact || provenance.source === "owner" ? undefined : targetCopies.find(copy => copy.tier === tier);
     const retiredAt = new Date();
     if (!existing && targetCopies.length) {
       // A type change is a new revision too. Retire wrong-type copies before

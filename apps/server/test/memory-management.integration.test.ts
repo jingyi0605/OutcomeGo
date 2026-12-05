@@ -13,6 +13,24 @@ import { errorResponse } from "../src/http";
 const databaseUrl = process.env.OUTCOMEGO_TEST_DATABASE_URL;
 const dbTest = databaseUrl ? test : test.skip;
 
+dbTest("owners can create, deduplicate, edit, and restore their own memories", () =>
+  fixture(async ({ app, botId, client }) => {
+    await expect(client.createBotMemory(botId, { content: "   ", kind: "log" })).rejects.toMatchObject({ code: "empty_memory_fact" });
+    const created = await client.createBotMemory(botId, { content: "  A   memory  ", kind: "profile" });
+    expect(created).toMatchObject({ saved: true, memories: [{ content: "A memory", origin: "owner" }] });
+    const history = await client.botMemorySnapshots(botId);
+    expect(await client.createBotMemory(botId, { content: "A memory", kind: "log" })).toMatchObject({ saved: false, total: 1 });
+    expect(await client.botMemorySnapshots(botId)).toEqual(history);
+    expect(created.savedId).toMatch(/^[a-f0-9]{16}$/);
+    const changed = await client.updateBotMemory(botId, created.savedId!, { content: "B".repeat(501), kind: "log" });
+    expect(changed).toMatchObject({ saved: true, memories: [{ origin: "owner", kind: "log", content: "B".repeat(500) }] });
+    await expect(client.updateBotMemory(botId, created.savedId!, { content: "Stale" })).rejects.toMatchObject({ code: "memory_fact_changed", status: 409 });
+    expect(await app.prisma.memoryFact.findFirst({ where: { namespace: `agent:${botId}`, logicalId: created.savedId } })).toMatchObject({ supersededAt: expect.any(Date) });
+    expect((await client.botMemorySnapshots(botId))[0]).toMatchObject({ source: "owner", counts: { replace: 1 } });
+    expect((await client.restoreBotMemorySnapshot(botId, history[0]!.id)).memories).toMatchObject([{ content: "A memory", origin: "owner" }]);
+  })
+);
+
 dbTest("snapshot routes restore a retained curation pin and reject expired or foreign snapshots", () =>
   fixture(async ({ app, store, botId, peerId, client }) => {
     const first = await store.writeMemory(botId, { scope: "agent", tier: "profile", fact: "Prior memory", at: new Date(1234) });
