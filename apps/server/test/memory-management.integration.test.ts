@@ -28,6 +28,11 @@ dbTest("owners can create, deduplicate, edit, and restore their own memories", (
     expect(await app.prisma.memoryFact.findFirst({ where: { namespace: `agent:${botId}`, logicalId: created.savedId } })).toMatchObject({ supersededAt: expect.any(Date) });
     expect((await client.botMemorySnapshots(botId))[0]).toMatchObject({ source: "owner", counts: { replace: 1 } });
     expect((await client.restoreBotMemorySnapshot(botId, history[0]!.id)).memories).toMatchObject([{ content: "A memory", origin: "owner" }]);
+    await client.deleteBotMemory(botId, changed.savedId!);
+    const snapshots = await client.botMemorySnapshots(botId);
+    for (const snapshot of snapshots) {
+      expect(JSON.stringify(await client.botMemorySnapshot(botId, snapshot.id))).not.toContain("B".repeat(500));
+    }
   })
 );
 
