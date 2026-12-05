@@ -30,6 +30,7 @@ import {
 } from "./service-utils";
 import { verifyInferenceModelSelection } from "./inference-validation";
 import { type BotWithConversation, hasBotChat, toBotView } from "./view-mappers";
+import { BotIdentityService } from "./bot-identity";
 
 export class BotService {
   private readonly reportedIncompleteBots = new Set<string>();
@@ -40,7 +41,8 @@ export class BotService {
     private readonly workspaceRoot: string,
     private readonly computerFetch: ComputerFetch,
     private readonly agentData: AgentDataStore,
-    private readonly messaging?: AgentMessaging
+    private readonly messaging?: AgentMessaging,
+    private readonly identity = new BotIdentityService(prisma)
   ) {}
 
   list = (_includeHidden = false) =>
@@ -207,6 +209,8 @@ export class BotService {
       if (input.notificationsEnabled !== undefined) {
         fileTargets.push("settings");
       }
+      const settingsChanged = input.notificationsEnabled !== undefined || input.imageGenerationEnabled !== undefined ||
+        input.draftingDisabled !== undefined || input.draftAllowedRecipients !== undefined || input.model !== undefined;
       const bot = await this.agentData.mutateBotFiles(botId, fileTargets, async (tx) => {
         const existing = await tx.bot.findUnique({
           where: { id: botId },
@@ -215,13 +219,15 @@ export class BotService {
         if (!existing || existing.subagentIdentity) {
           throw new ApiError(404, "bot_not_found", "Bot not found");
         }
+        const identity = input.identityRecognition === undefined ? null : await this.identity.setIdentity(
+          tx, botId, input.identityRecognition, { source: "owner", settingsChanged }
+        );
         const updated = await tx.bot.update({
           where: { id: botId },
           data: {
             name,
             title: input.title?.trim(),
             description: input.description?.trim(),
-            instructions: input.identityRecognition,
             voice: input.voice?.trim(),
             icon: input.icon,
             color: input.color,
@@ -252,20 +258,14 @@ export class BotService {
             event: { type: "name-changed", from: existing.name, to: name },
           });
         }
-        await appendEvent(tx, "bot.updated", botId, {
+        if (!identity?.updated) await appendEvent(tx, "bot.updated", botId, {
           botId,
           profileChanged:
             input.name !== undefined ||
             input.title !== undefined ||
             input.description !== undefined ||
-            input.identityRecognition !== undefined ||
             input.voice !== undefined,
-          settingsChanged:
-            input.notificationsEnabled !== undefined ||
-            input.imageGenerationEnabled !== undefined ||
-            input.draftingDisabled !== undefined ||
-            input.draftAllowedRecipients !== undefined ||
-            input.model !== undefined,
+          settingsChanged,
         });
         return updated;
       });

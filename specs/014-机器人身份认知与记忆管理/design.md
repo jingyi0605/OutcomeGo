@@ -204,7 +204,7 @@ Routine 调度 ──► 整理例程 memory-curation ──► worker 识别并
 | --- | --- | --- | --- | --- |
 | `id` | `uuid` | 是 | 修订 ID | 主键 |
 | `botId` | `uuid` | 是 | 所属机器人 | 外键，机器人删除时级联删除 |
-| `content` | `text` | 是 | 变更后的完整身份认知（基线为变更前内容） | 1–20000 字符 |
+| `content` | `text` | 是 | 变更后的完整身份认知（基线为变更前内容） | 最多 20000 字符；所有者清空时保存空修订 |
 | `source` | `text` | 是 | `owner`、`bot`、`baseline` | 应用层校验 |
 | `runId` | `uuid` | 否 | 发起写入的回合（`bot` 来源） | 不建外键，回合可被清理 |
 | `restoredFromId` | `uuid` | 否 | 若由恢复产生，指向被恢复的修订 | 无外键 |

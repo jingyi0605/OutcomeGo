@@ -138,8 +138,8 @@
 
 ## 阶段 2：身份认知
 
-- [ ] 2.1 身份写入单一路径与修订
-  - 状态：TODO
+- [x] 2.1 身份写入单一路径与修订
+  - 状态：DONE
   - 这一步到底做什么：新增 `BotIdentityService.setIdentity`，让所有身份认知写入（含客户端现有的保存）都经过它，由它写修订、基线、裁剪历史、发 `bot.updated` 事件。
   - 做完你能看到什么：所有者在设置里改身份认知后，数据库里多一条修订；第一次变更前的原内容自动成为“初始版本”；超过 50 条自动裁剪。
   - 先依赖什么：1.1、1.2
@@ -157,10 +157,15 @@
     3. 超过 50 条后只保留最近 50 条〔验收 2.7〕
     4. 修订记录来源与发起回合 ID，可据此追溯〔非功能 3.2〕
     5. `bot.updated` 事件带 `identityChanged`，payload 不含身份认知全文〔非功能 4.1〕
-    6. 客户端 `PATCH` 保存身份认知的现有行为与测试保持不变；同一调用重复到达不重复产生修订〔验收 2.1，非功能 2.3〕
+    6. 客户端 `PATCH` 保存身份认知的现有行为与测试保持不变，清空后保存可恢复的空修订；同一内容重复保存不重复产生修订〔验收 2.1，非功能 2.3〕
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/bot-identity.integration.test.ts apps/server/test/bot-model.test.ts`（后者是既有的机器人更新测试，含 `identityRecognition`）
   - 对应需求：需求 2.1、2.2、2.7；非功能需求 2.3、3.2、4.1
   - 对应设计：`design.md` §2.3.1、§3.2.1、§6.1、§9.2.1
+  - 回写：
+    - 新增 `bot-identity.ts`，将 `BotService.update` 的身份写入接入 `setIdentity`。写入、基线、修订裁剪和 `bot.updated` 在同一事务完成。新增集成测试，更新既有 `bot-model.test.ts` 的数据库模拟。
+    - 实现前集成测试因修订列表为空失败。实现后 `bash scripts/test-db.sh apps/server/test/bot-identity.integration.test.ts apps/server/test/bot-model.test.ts` 通过，4 项成功。
+    - 核实所有者现有保存允许清空。经所有者确认继续保留此能力，并保存可恢复的空修订，因为原设计的 1 字符下限与既有测试冲突。已同步需求、设计、任务与覆盖矩阵。
+    - 遗留：机器人工具写入、带回合 ID 的修订、工具调用重试由 2.2 验证，恢复空修订由 2.4 验证。
 
 - [ ] 2.2 `UpdateProfile` 身份字段与回合准入
   - 状态：TODO
