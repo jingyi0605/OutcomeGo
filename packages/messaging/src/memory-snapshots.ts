@@ -1,7 +1,15 @@
 import type { BotMemorySnapshotSummary, MemoryChangeOp, SnapshotFact } from "@outcomego/contracts/memory-management";
 import type { MemoryProvenance } from "./memory-facts";
+import { MEMORY_PRE_CURATION_RETENTION_MS } from "@outcomego/contracts/memory-curation";
+import type { Prisma } from "@outcomego/db";
 
 type SnapshotSource = BotMemorySnapshotSummary["source"];
+
+export const visibleMemorySnapshot = (): Prisma.BotMemorySnapshotWhereInput => ({
+  OR: [{ kind: "rolling" }, { kind: "pre_curation", createdAt: { gt: new Date(Date.now() - MEMORY_PRE_CURATION_RETENTION_MS) } }],
+});
+
+export const snapshotFactKey = (fact: Pick<SnapshotFact, "logicalId" | "tier">) => `${fact.logicalId}:${fact.tier}`;
 
 export const memorySnapshotSource = (source: MemoryProvenance["source"] | "restore" | "baseline"): SnapshotSource =>
   source === "tool" ? "bot" : source;

@@ -644,6 +644,9 @@ export class AppService {
 
   listBots = (includeHidden = false) => this.bots.list(includeHidden);
   listBotMemories = (botId: string) => serviceEffect(() => this.agentData.listBotMemories(botId));
+  listBotMemorySnapshots = (botId: string) => serviceEffect(() => this.agentData.listMemorySnapshots(botId));
+  getBotMemorySnapshot = (botId: string, id: string) => serviceEffect(() => this.agentData.getMemorySnapshot(botId, id));
+  restoreBotMemorySnapshot = (botId: string, id: string) => serviceEffect(() => this.agentData.restoreMemorySnapshot(botId, id));
   deleteBotMemories = (botId: string, memoryId?: string) =>
     serviceEffect(() => this.agentData.deleteBotMemories(botId, memoryId));
 

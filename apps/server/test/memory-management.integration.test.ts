@@ -13,6 +13,28 @@ import { errorResponse } from "../src/http";
 const databaseUrl = process.env.OUTCOMEGO_TEST_DATABASE_URL;
 const dbTest = databaseUrl ? test : test.skip;
 
+dbTest("snapshot routes restore a retained curation pin and reject expired or foreign snapshots", () =>
+  fixture(async ({ app, store, botId, peerId, client }) => {
+    const first = await store.writeMemory(botId, { scope: "agent", tier: "profile", fact: "Prior memory", at: new Date(1234) });
+    await store.writeMemory(botId, { scope: "agent", tier: "log", fact: "Later memory" }, { source: "curation", turnId: crypto.randomUUID() });
+    const history = await client.botMemorySnapshots(botId);
+    expect(history).toHaveLength(3);
+    const pin = history.find((snapshot) => snapshot.kind === "pre_curation")!;
+    expect(pin).toMatchObject({ source: "curation", factCount: 1, expiresAt: expect.any(Number) });
+    expect(pin).not.toHaveProperty("facts");
+    expect(await client.botMemorySnapshot(botId, pin.id)).toMatchObject({ facts: [{ logicalId: first.logicalId, fact: first.content }] });
+    await expect(client.botMemorySnapshot(peerId, pin.id)).rejects.toMatchObject({ code: "memory_snapshot_not_found" });
+    await store.replaceMemory(botId, { scope: "agent", tier: "profile", id: first.id!, fact: "Changed memory" });
+    expect((await client.restoreBotMemorySnapshot(botId, pin.id)).memories).toMatchObject([{ content: first.content, createdAt: 1234 }]);
+    expect(await app.prisma.memoryFact.findFirst({ where: { namespace: `agent:${botId}`, supersededAt: null } })).toMatchObject({ origin: "tool", createdAt: new Date(1234) });
+    expect((await client.botMemorySnapshots(botId))[0]).toMatchObject({ source: "restore", restoredFromSeq: pin.seq, counts: { add: 1, retire: 2 } });
+    await app.prisma.botMemorySnapshot.update({ where: { id: pin.id }, data: { createdAt: new Date(0) } });
+    expect((await client.botMemorySnapshots(botId)).some((snapshot) => snapshot.id === pin.id)).toBe(false);
+    await expect(client.botMemorySnapshot(botId, pin.id)).rejects.toMatchObject({ status: 404 });
+    await expect(client.restoreBotMemorySnapshot(botId, pin.id)).rejects.toMatchObject({ status: 404 });
+  })
+);
+
 async function fixture(
   run: (f: {
     app: AppService;

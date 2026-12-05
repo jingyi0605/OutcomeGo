@@ -146,6 +146,9 @@ export async function clientRoutes(context: RouteContext): Promise<Response | un
 }
 
 const routes = [
+  effectRoute("GET", /^\/api\/bots\/([^/]+)\/memory-snapshots$/, ({ app }, id) => app.listBotMemorySnapshots(decodeURIComponent(id))),
+  effectRoute("GET", /^\/api\/bots\/([^/]+)\/memory-snapshots\/([^/]+)$/, ({ app }, id, snapshotId) => app.getBotMemorySnapshot(decodeURIComponent(id), decodeURIComponent(snapshotId))),
+  effectRoute("POST", /^\/api\/bots\/([^/]+)\/memory-snapshots\/([^/]+)\/restore$/, ({ app }, id, snapshotId) => app.restoreBotMemorySnapshot(decodeURIComponent(id), decodeURIComponent(snapshotId))),
   effectRoute("GET", /^\/api\/bots\/([^/]+)\/memories$/, ({ app }, id) =>
     app.listBotMemories(decodeURIComponent(id))
   ),
