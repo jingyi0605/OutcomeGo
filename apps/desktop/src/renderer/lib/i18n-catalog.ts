@@ -3606,6 +3606,7 @@ export const sourceTranslations: Record<string, string> = {
     "麦克风不可用或正被其他应用占用。请检查连接并关闭其他音频应用后重试。",
   "The recording is too large. Try a shorter voice note.": "录音文件过大。请录制更短的语音消息。",
   "The server could not verify your sign-in. Please try again.": "服务器无法验证你的登录。请重试。",
+  "The server took too long to respond. Please try again.": "服务器响应时间过长，请重试。",
   "The staged attachment is no longer available.": "暂存的附件已不存在。",
   "This document archive is invalid.": "此文档归档文件无效。",
   "This document is too large or complex to preview. Download it to open the full file.":

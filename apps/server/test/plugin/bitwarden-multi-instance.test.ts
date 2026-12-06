@@ -176,30 +176,34 @@ test("Bitwarden instance only becomes ready after computer bw.sh status succeeds
     }
   );
 
-  await expect(Effect.runPromise(service.connect("conn-1"))).rejects.toThrow("could not be unlocked");
-  expect(connections[0]!.status).toBe("error");
-  expect(connections[0]!.alias).toBe("default");
+  try {
+    await expect(Effect.runPromise(service.connect("conn-1"))).rejects.toThrow("could not be unlocked");
+    expect(connections[0]!.status).toBe("error");
+    expect(connections[0]!.alias).toBe("default");
 
-  checkOutcome = {
-    ok: true,
-    kind: "status",
-    serverOrigin: "https://vault.example.test",
-    authenticated: true,
-    unlocked: true,
-    synced: true,
-  };
-  await expect(Effect.runPromise(service.connect("conn-1"))).resolves.toMatchObject({
-    id: "conn-1",
-    status: "ready",
-  });
-  expect(connections[0]!.status).toBe("ready");
-  expect(connections[0]!.alias).toBe("alice@example.test");
+    checkOutcome = {
+      ok: true,
+      kind: "status",
+      serverOrigin: "https://vault.example.test",
+      authenticated: true,
+      unlocked: true,
+      synced: true,
+    };
+    await expect(Effect.runPromise(service.connect("conn-1"))).resolves.toMatchObject({
+      id: "conn-1",
+      status: "ready",
+    });
+    expect(connections[0]!.status).toBe("ready");
+    expect(connections[0]!.alias).toBe("alice@example.test");
 
-  // Manual rename clears autoAlias so future reconnects keep the custom alias.
-  await Effect.runPromise(service.renameAccount("conn-1", "Company Vault"));
-  expect(connections[0]!.alias).toBe("Company Vault");
-  await Effect.runPromise(service.connect("conn-1"));
-  expect(connections[0]!.alias).toBe("Company Vault");
+    // Manual rename clears autoAlias so future reconnects keep the custom alias.
+    await Effect.runPromise(service.renameAccount("conn-1", "Company Vault"));
+    expect(connections[0]!.alias).toBe("Company Vault");
+    await Effect.runPromise(service.connect("conn-1"));
+    expect(connections[0]!.alias).toBe("Company Vault");
+  } finally {
+    await service.close();
+  }
 });
 
 test("legacy plugin:bitwarden ProcessSecret automatically migrates into the first instance", async () => {

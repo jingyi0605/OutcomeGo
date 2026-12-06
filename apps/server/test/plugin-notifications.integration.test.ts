@@ -80,6 +80,7 @@ async function fixture(call: NotificationHostCall) {
   const delivery = (id: string) => h.prisma.outboxDelivery.findUniqueOrThrow({ where: { id } });
   async function cleanup() {
     await dispatcher.stop();
+    await plugins.close();
     await h.prisma.outboxDelivery.deleteMany({ where: { target: { in: targets } } });
     await h.cleanup();
   }

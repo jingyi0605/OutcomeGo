@@ -442,6 +442,9 @@ describe.skipIf(!databaseUrl)("live materials indexing and service behavior", ()
           { attachment: { assetId } },
         ]);
       } finally {
+        await app.eventWakeup.stop();
+        await app.agentData.stopWatching();
+        await app.plugins.close();
         await app.prisma.$disconnect();
       }
     }
