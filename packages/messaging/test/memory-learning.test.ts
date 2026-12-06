@@ -159,3 +159,21 @@ test("a wrapping Markdown fence is formatting, not a pair of memory facts", () =
   });
   expect(parseExtractedMemories('```text\nprofile: Likes tea.', [])).toEqual({ additions: [], removals: [] });
 });
+
+test("structured extraction lines preserve reasons for additions, replacements, and removals", () => {
+  expect(
+    parseExtractedMemories(
+      [
+        'profile: {"fact":"Prefers dark mode.","reason":"User stated UI preference"}',
+        'replace: {"old":"Lives in Boston.","fact":"Lives in NYC.","reason":"User relocated to NYC"}',
+        'remove: {"fact":"Temporarily visiting Seattle.","reason":"Trip has ended"}',
+      ].join("\n"),
+      ["Lives in Boston.", "Temporarily visiting Seattle."]
+    )
+  ).toEqual({
+    additions: [{ content: "Prefers dark mode.", kind: "profile", reason: "User stated UI preference" }],
+    removals: ["Temporarily visiting Seattle."],
+    removalReasons: { "temporarily visiting seattle.": "Trip has ended" },
+    replacements: [{ old: "Lives in Boston.", fact: "Lives in NYC.", reason: "User relocated to NYC" }],
+  });
+});

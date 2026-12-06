@@ -1,3 +1,5 @@
+import type { InferenceModelSelection } from "./inference";
+
 /** Public routine owner represented by the API. */
 export type RoutineOwnerKind = "bot" | "group";
 
@@ -49,6 +51,7 @@ export interface RoutineView {
   createdAt: string;
   updatedAt: string;
   latestExecution: RoutineExecutionView | null;
+  model?: InferenceModelSelection | null;
   trigger?: unknown;
   triggerPresentation: unknown;
 }
@@ -60,6 +63,7 @@ export interface CreateRoutineInput {
   trigger?: unknown;
   presentation?: unknown;
   enabled: boolean;
+  model?: InferenceModelSelection | null;
 }
 
 export interface UpdateRoutineInput {
@@ -69,5 +73,6 @@ export interface UpdateRoutineInput {
   trigger?: unknown;
   presentation?: unknown;
   enabled?: boolean;
+  model?: InferenceModelSelection | null;
   expectedRevision: number;
 }

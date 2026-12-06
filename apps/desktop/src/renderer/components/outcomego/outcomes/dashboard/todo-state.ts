@@ -4,8 +4,8 @@ import type { OutcomeClient } from "../../../../client/outcome-api";
 
 export type TodoSummary = Extract<OutcomeSummary, { kind: "todo" }>;
 /** A to-do row. The note, source and completion note are there only when its detail was read. */
-export type TodoOutcome = TodoSummary & Partial<Pick<OutcomeDetail, "description" | "sourceRef" | "closeSummary">>;
-export type TodoClient = Pick<OutcomeClient, "list" | "get" | "create" | "act" | "update" | "convert" | "autoAcceptRules">;
+export type TodoOutcome = TodoSummary & Partial<Pick<OutcomeDetail, "description" | "sourceRef" | "closeSummary" | "prepareInstruction">>;
+export type TodoClient = Pick<OutcomeClient, "list" | "get" | "create" | "act" | "update" | "convert" | "autoAcceptRules" | "plan">;
 export type TodoPanelView = "all" | "suggestions" | "history";
 
 export const isTodoOutcome = <T extends { kind: OutcomeSummary["kind"] }>(outcome: T): outcome is T & { kind: "todo" } =>

@@ -544,6 +544,7 @@ var memoryParameters = external_exports.object({
   }),
   id: external_exports.string().uuid().optional().describe("For replace, use the editable id from RecallMemory when shown; otherwise your own active fact id."),
   fact: external_exports.string().trim().min(1).describe("One self-contained sentence. For replace, the corrected fact. For forget, the exact recorded text."),
+  reason: external_exports.string().trim().min(1).max(200).optional().describe("Short reason (1–200 chars) explaining why this fact is being added, merged, or replaced."),
   type: external_exports.enum(MEMORY_TYPE_NAMES, {
     errorMap: () => ({
       message: `${UPDATE_MEMORY_TOOL_NAME}: pick the memory type it belongs in: ${MEMORY_TYPE_NAMES.join(", ")}.`
@@ -1965,6 +1966,8 @@ function describeTrigger(trigger2) {
 // Bots are drawn as robots: the default mark is one of the robot shapes the apps render.
 const adaptedProfileParameters = profileParameters.extend({
   avatar_shape: external_exports.enum(ROBOT_AVATAR_SHAPES).optional(),
+  identity: external_exports.string().optional(),
+  identity_append: external_exports.string().optional(),
 });
 const schemas={"UpdateMemory":memoryParameters,"UpdateRoutine":routineParameters,"UpdateSkill":skillParameters,"UpdateProfile":adaptedProfileParameters,"UpdateAvatar":avatarParameters,"DisconnectChannel":channelParameters,"Computer":computerActionParameters,"SendToUser":sendMessageParameters,"ReactToMessage":reactToMessageParameters,"request_box_help":requestBoxHelpParameters,"DraftExternalMessage":draftExternalMessageParameters,"CheckSubagent":checkSubagentParameters,"MessageSubagent":messageSubagentParameters,"StopSubagent":stopSubagentParameters,"SendToAgent":sendToAgentLenientParameters,"CreateAgent":createAgentParameters,"UpdateAgent":updateAgentParameters,"CreateChannel":createChannelParameters,"UpdateChannel":updateChannelParameters,"CopyToBox":withArgumentAlias(copyToBoxParameters, COPY_TO_BOX_COMPUTER_PATH_ALIAS),"CopyFromBox":copyFromBoxParameters,"RecallMemory":recallMemoryParameters};
 // Explicit deployment extensions: connector secrets and personal environment scope.

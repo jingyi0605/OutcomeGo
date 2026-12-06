@@ -15,6 +15,7 @@ import {
   type NeedsMeItem,
   type NeedsMeResponse,
   type NeedsMeState,
+  type PluginWorkActivityItem,
   type RequestBlockSource,
   type RequestDisplayState,
   type RequestProgressDetailView,
@@ -32,6 +33,8 @@ import {
 import { readRequestTitles } from "./request-titles";
 import { groupTaskOverview, groupTaskOverviewFields } from "./group-task-overview";
 import type { ActivityDigestService } from "./activity-digest-service";
+import { activityPluginWork, PluginWorkReadModel, pluginWorkQueue, type PluginWorkFold } from "./plugin/work-read-model";
+import type { PluginWorkSyncer } from "./plugin/work-sync";
 
 /** What the runtime keeps in `Run.requestProgress`: written by the bot, bounded by its tool. */
 interface StoredProgress {
@@ -88,20 +91,44 @@ type RequestRow = Prisma.RunGetPayload<{ select: typeof requestRows }>;
  * never exposed to a bot tool, so what one bot wrote cannot reach another bot through it.
  */
 export class ActivityService {
+  private readonly pluginWork: PluginWorkReadModel;
+
   constructor(
     private readonly prisma: PrismaClient,
     private readonly stopRequestWorkers?: (botId: string, requestRunId: string, callId: string) => Promise<number>,
     private readonly cancelRun?: (runId: string) => Promise<void>,
     private readonly digests?: Pick<ActivityDigestService, "lookup">,
-  ) {}
+    pluginWorkSyncer?: Pick<PluginWorkSyncer, "refreshIfStale">,
+  ) {
+    this.pluginWork = new PluginWorkReadModel(prisma, pluginWorkSyncer);
+  }
 
   async list(query: ActivityQuery, now = new Date()): Promise<ActivityResponse> {
     const policy = await this.policy();
-    const recentHours = query.recentHours ?? policy.recentCompletedHours;
+    const recentHours = query.recentHours ?? Number(policy["activity.recentCompletedHours"]);
     const cutoff = new Date(now.getTime() - recentHours * 3_600_000);
+    const checkOverdueMinutes = Number(policy["activity.checkOverdueMinutes"]);
+    const [{ visible, upcoming, truncated }, mirror] = await Promise.all([
+      this.activityItems(query, cutoff, now, checkOverdueMinutes),
+      this.pluginWork.read({ ...query, ownerId: query.ownerId ?? "local", policy, now, refresh: true,
+        requestKeys: () => this.needsMeRequestKeys(now, checkOverdueMinutes),
+      }),
+    ]);
+    const work = activityPluginWork(mirror.work, this.requestStates(visible), query.includeAll ? null : cutoff);
+    const withFoldedWork = visible.map((item) => {
+      const foldedWork = item.type === "request" ? work.requestSummaries.get(item.id.slice("request:".length)) : undefined;
+      return foldedWork ? { ...item, foldedWork } : item;
+    });
+    return { ...(await this.withCardText(query, withFoldedWork)), upcoming,
+      ...(mirror.sync.length ? { pluginWork: work.standalone.slice(0, ACTIVITY_LIST_LIMIT), pluginWorkSync: mirror.sync,
+        outcomeFoldedWork: Object.fromEntries(work.outcomeSummaries) } : {}),
+      truncated: truncated || work.standalone.length > ACTIVITY_LIST_LIMIT };
+  }
+
+  private async activityItems(query: ActivityQuery, cutoff: Date, now: Date, checkOverdueMinutes: number) {
     // Each source reads its own records; they share the types, the derivation and the limit, and nothing else.
     const [requests, routines, goalTasks, groupTasks, upcoming] = await Promise.all([
-      this.requestItems(query, cutoff, now, policy.checkOverdueMinutes),
+      this.requestItems(query, cutoff, now, checkOverdueMinutes),
       this.routineItems(query, cutoff),
       this.goalTaskItems(query, now),
       this.groupTaskItems(query, cutoff),
@@ -115,9 +142,35 @@ export class ActivityService {
     );
     const upcomingIds = new Set(upcoming.map((item) => item.id));
     const items = merged.filter((item) => !upcomingIds.has(item.id));
-    return { ...(await this.withCardText(query, items.slice(0, ACTIVITY_LIST_LIMIT))),
+    return {
+      visible: items.slice(0, ACTIVITY_LIST_LIMIT),
       upcoming: upcoming.slice(0, ACTIVITY_LIST_LIMIT),
-      truncated: items.length > ACTIVITY_LIST_LIMIT || upcoming.length > ACTIVITY_LIST_LIMIT };
+      truncated: items.length > ACTIVITY_LIST_LIMIT || upcoming.length > ACTIVITY_LIST_LIMIT,
+    };
+  }
+
+  private requestStates(items: ActivityItem[]): ReadonlyMap<string, ActivityItem["state"]> {
+    return new Map(items.flatMap((item) => item.type === "request" ? [[item.id.slice("request:".length), item.state]] : []));
+  }
+
+  async foldedPluginWork(target: PluginWorkFold, query: ActivityQuery, now = new Date()): Promise<{ items: PluginWorkActivityItem[] }> {
+    const policy = await this.policy();
+    const checkOverdueMinutes = Number(policy["activity.checkOverdueMinutes"]);
+    const cutoff = new Date(now.getTime() - (query.recentHours ?? Number(policy["activity.recentCompletedHours"])) * 3_600_000);
+    const [{ visible }, mirror] = await Promise.all([
+      this.activityItems(query, cutoff, now, checkOverdueMinutes),
+      this.pluginWork.read({ ...query, ownerId: query.ownerId ?? "local", policy, now,
+        requestKeys: () => this.needsMeRequestKeys(now, checkOverdueMinutes),
+      }),
+    ]);
+    const { folded } = activityPluginWork(mirror.work, this.requestStates(visible), query.includeAll ? null : cutoff);
+    return { items: folded.flatMap((row) => target.requestRunId
+      ? (row.target.requestRunId === target.requestRunId ? [row.activity] : [])
+      : (row.target.outcomeId === target.outcomeId ? [row.activity] : [])) };
+  }
+
+  acknowledgePluginWork(id: string, revision: number, ownerId = "local") {
+    return this.pluginWork.acknowledge(id, revision, ownerId);
   }
 
   /** Adds the short card wording that is already generated; the rest is generated for a later read. */
@@ -196,8 +249,25 @@ export class ActivityService {
    * same rows the activity list marks `needsOwner`, so the two cannot disagree. Derived on every read and stored nowhere:
    * once the request moves on, it is simply no longer here.
    */
-  async needsMe(now = new Date(), _ownerId?: string): Promise<NeedsMeResponse> {
-    const { checkOverdueMinutes } = await this.policy();
+  async needsMe(now = new Date(), ownerId = "local"): Promise<NeedsMeResponse> {
+    const policy = await this.policy();
+    const requests = this.needsMeRequests(now, Number(policy["activity.checkOverdueMinutes"]));
+    const [items, mirror] = await Promise.all([
+      requests,
+      this.pluginWork.read({ ownerId, policy, now, refresh: true,
+        requestKeys: async () => new Set((await requests).map((item) => item.key)),
+      }),
+    ]);
+    return { items, ...(mirror.sync.length ? {
+      pluginWork: pluginWorkQueue(mirror.work).slice(0, ACTIVITY_LIST_LIMIT), pluginWorkSync: mirror.sync,
+    } : {}) };
+  }
+
+  private async needsMeRequestKeys(now: Date, checkOverdueMinutes: number): Promise<ReadonlySet<string>> {
+    return new Set((await this.needsMeRequests(now, checkOverdueMinutes)).map((item) => item.key));
+  }
+
+  private async needsMeRequests(now: Date, checkOverdueMinutes: number): Promise<NeedsMeItem[]> {
     // Only a blocked or a waiting request can need the owner; the rest are left in the database.
     const rows = await this.prisma.run.findMany({
       where: activeRequestRunWhere(
@@ -217,7 +287,7 @@ export class ActivityService {
       const item = this.item(row, titles.get(row.userMessageId) ?? "", now, checkOverdueMinutes);
       return [{ key: item.id, source: "request", botId: row.botId, title: item.title, state: state as NeedsMeState, zone, reason: item.reason, since: item.lastActivityAt, link: item.link }];
     });
-    return { items: items.sort(compareNeedsMe).slice(0, ACTIVITY_LIST_LIMIT) };
+    return items.sort(compareNeedsMe).slice(0, ACTIVITY_LIST_LIMIT);
   }
 
   /** One request with what the list leaves out (evidence, the tool's error). Null when it is not a tracked request. */
@@ -239,7 +309,7 @@ export class ActivityService {
       botId: row.botId,
       title: titles.get(row.userMessageId) ?? "",
       state: progress.state,
-      displayState: this.displayState(row, progress, now, policy.checkOverdueMinutes),
+      displayState: this.displayState(row, progress, now, Number(policy["activity.checkOverdueMinutes"])),
       summary: progress.summary,
       remaining: progress.remaining ?? [],
       nextAction: progress.nextAction ?? null,
@@ -444,12 +514,8 @@ export class ActivityService {
     });
   }
 
-  private async policy(): Promise<{ recentCompletedHours: number; checkOverdueMinutes: number }> {
-    const policy = resolveTaskPolicy((await readFeatureSettings(this.prisma)).taskPolicy);
-    return {
-      recentCompletedHours: policy["activity.recentCompletedHours"] as number,
-      checkOverdueMinutes: policy["activity.checkOverdueMinutes"] as number,
-    };
+  private async policy() {
+    return resolveTaskPolicy((await readFeatureSettings(this.prisma)).taskPolicy);
   }
 
   private displayState(row: RequestRow, progress: StoredProgress, now: Date, checkOverdueMinutes: number): RequestDisplayState {

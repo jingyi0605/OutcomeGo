@@ -12,6 +12,7 @@ import {
 } from "../../ui/alert-dialog";
 import { SettingsSelectContent } from "./select-content";
 import { useModelSetup } from "../../../hooks/use-model-setup";
+import { useFeatureSettings } from "../../../hooks/use-feature-settings";
 import { providerName } from "../../../lib/provider-names";
 import { LoadingOrb } from "../../ui/loading-orb";
 import {
@@ -26,8 +27,10 @@ import { ModelPicker } from "../setup/model-picker";
 import { OpenCodeFreeTermsDialog } from "../setup/opencode-terms-dialog";
 import { useI18n } from "../../../lib/i18n";
 import { ProviderRowMark } from "../setup/provider-icon";
+import { ModelOverrideSelect } from "./model-override-select";
 import {
   SettingsGroup,
+  SettingsHeading,
   SettingsRow,
   SettingsIntro,
   settingsPrimaryButton,
@@ -62,6 +65,7 @@ const reasoningLabel = (value: string): string =>
 export default function ModelSettings() {
   const { t } = useI18n();
   const setup = useModelSetup();
+  const features = useFeatureSettings();
   const { data, provider, busy } = setup;
   const working = Boolean(busy) || setup.test.status === "running";
   const signingIn = Boolean(setup.authSession);
@@ -69,9 +73,30 @@ export default function ModelSettings() {
   const [confirmingOpenCodeTerms, setConfirmingOpenCodeTerms] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  const [savingOverride, setSavingOverride] = useState(false);
+  const [overrideError, setOverrideError] = useState<string | null>(null);
   // A finished sign-in stays on screen as "Connected"; only a running one blocks adding.
   const signInRunning =
     signingIn && !["connected", "failed", "cancelled"].includes(setup.authSession?.status ?? "");
+
+  const saveFeatureModel = async (
+    patch: Parameters<typeof features.update>[0]
+  ) => {
+    setSavingOverride(true);
+    setOverrideError(null);
+    try {
+      await features.update(patch);
+    } catch (error) {
+      setOverrideError(
+        error instanceof Error && error.message
+          ? error.message
+          : t("Couldn't save this setting. Try again.")
+      );
+      throw error;
+    } finally {
+      setSavingOverride(false);
+    }
+  };
 
   return (
     <>
@@ -391,6 +416,48 @@ export default function ModelSettings() {
               {t("Try again")}
             </button>
           ) : null}
+        </div>
+      ) : null}
+      <SettingsHeading>{t("Specialized models")}</SettingsHeading>
+      <SettingsGroup>
+        <SettingsRow
+          stackControl
+          title={t("Background utility model")}
+          description={t(
+            "Used for memory extraction, voice narration, and background summaries. Route these to a separate provider or API key to keep main bot traffic clean."
+          )}
+          control={
+            <ModelOverrideSelect
+              ariaLabel={t("Background utility model")}
+              className="ml-auto"
+              defaultLabel={t("Use global model")}
+              disabled={savingOverride}
+              onChange={(model) => saveFeatureModel({ utilityModel: model })}
+              value={features.utilityModel ?? null}
+            />
+          }
+        />
+        <SettingsRow
+          stackControl
+          title={t("Default routine model")}
+          description={t(
+            "Default model for scheduled and event-driven routines. Individual routines can override this."
+          )}
+          control={
+            <ModelOverrideSelect
+              ariaLabel={t("Default routine model")}
+              className="ml-auto"
+              defaultLabel={t("Use bot or global model")}
+              disabled={savingOverride}
+              onChange={(model) => saveFeatureModel({ routineModel: model })}
+              value={features.routineModel ?? null}
+            />
+          }
+        />
+      </SettingsGroup>
+      {overrideError ? (
+        <div className="mt-2 px-2 text-[12px] text-red-600 dark:text-red-400" role="alert">
+          {overrideError}
         </div>
       ) : null}
       <Suspense fallback={null}>

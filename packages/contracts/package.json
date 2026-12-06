@@ -1,6 +1,6 @@
 {
   "name": "@outcomego/contracts",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
@@ -29,6 +29,9 @@
     "./plugin-settings": "./src/plugin-settings.ts",
     "./plugin-workflows": "./src/plugin-workflows.ts",
     "./routine-types": "./src/routine-types.ts",
+    "./identity-revisions": "./src/identity-revisions.ts",
+    "./memory-management": "./src/memory-management.ts",
+    "./memory-curation": "./src/memory-curation.ts",
     "./server-updates": "./src/server-updates.ts",
     "./service-protocol": "./src/service-protocol.ts",
     "./version-compatibility": "./src/version-compatibility.ts",
@@ -79,7 +82,8 @@
     "./knowledge": "./src/knowledge.ts",
     "./human-work": "./src/human-work.ts",
     "./outcome-runtime": "./src/outcome-runtime.ts",
-    "./outcome-plan": "./src/outcome-plan.ts"
+    "./outcome-plan": "./src/outcome-plan.ts",
+    "./silent-reply": "./src/silent-reply.ts"
   },
   "scripts": {
     "build": "bun build src/index.ts --outdir dist --target bun",

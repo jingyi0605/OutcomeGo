@@ -1,4 +1,4 @@
-import { ApiError, type SearchCategory } from "@outcomego/contracts";
+import { ApiError, type InferenceModelSelection, type SearchCategory } from "@outcomego/contracts";
 import type { RoutineMutationInput } from "@outcomego/messaging";
 
 export const searchCategories = new Set<SearchCategory>([
@@ -93,6 +93,28 @@ export const routineBody = async (
   ) {
     throw new ApiError(400, "invalid_routine", "presentation must be a bounded object");
   }
+  const parseOptionalModel = (): InferenceModelSelection | null | undefined => {
+    const value = input.model;
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new ApiError(400, "invalid_routine", "model must be an object or null");
+    }
+    const record = value as Record<string, unknown>;
+    if (typeof record.providerId !== "string" || typeof record.modelId !== "string") {
+      throw new ApiError(400, "invalid_routine", "model.providerId and model.modelId must be strings");
+    }
+    if (record.reasoning !== undefined && typeof record.reasoning !== "string") {
+      throw new ApiError(400, "invalid_routine", "model.reasoning must be a string");
+    }
+    return {
+      providerId: record.providerId,
+      modelId: record.modelId,
+      ...(record.reasoning !== undefined
+        ? { reasoning: record.reasoning as InferenceModelSelection["reasoning"] }
+        : {}),
+    };
+  };
   return {
     action: "update",
     name: optionalString("name"),
@@ -101,6 +123,7 @@ export const routineBody = async (
     trigger: input.trigger,
     presentation,
     enabled: optionalBoolean("enabled"),
+    model: parseOptionalModel(),
     expectedRevision: expectedRevision === undefined ? undefined : Number(expectedRevision),
     clientId:
       typeof input.clientId === "string" && input.clientId.trim()

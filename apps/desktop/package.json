@@ -1,6 +1,6 @@
 {
   "name": "@outcomego/desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "license": "GPL-3.0-only",
   "author": "OutcomeGo contributors",
   "main": "dist-electron/main.js",
@@ -28,6 +28,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "concurrently": "10.0.5",
+    "diff": "8.0.4",
     "electron": "43.4.1",
     "electron-builder": "26.15.3",
     "electron-updater": "^6.8.9",
@@ -90,7 +91,11 @@
         "NSMicrophoneUsageDescription": "OutcomeGo uses the microphone when you record a voice note or test your input. Only voice notes are sent to your server for transcription.",
         "NSContactsUsageDescription": "OutcomeGo searches Contacts to find a person when needed for your task.",
         "NSAppleEventsUsageDescription": "OutcomeGo reads and sends Messages to carry out your tasks.",
-        "NSLocalNetworkUsageDescription": "OutcomeGo connects to your OutcomeGo server on your local network."
+        "NSLocalNetworkUsageDescription": "OutcomeGo connects to your OutcomeGo server on your local network.",
+        "NSBonjourServices": [
+          "_http._tcp",
+          "_https._tcp"
+        ]
       },
       "category": "public.app-category.productivity",
       "target": [

@@ -62,7 +62,61 @@ test("DSH-WEB saves its endpoint and API key through the shared setup-values flo
     token: "test-api-key",
   });
   expect(substituteConfiguration(plugin!.connections[0]!.endpoint, fields)).toBe(mcpUrl);
-  expect(fields.token).toBe("test-api-key");
+  expect(fields).toEqual({ mcpUrl, token: "test-api-key" });
+  expect(plugin!.setup!.fields.find((field) => field.key === "webhookSecret")).toMatchObject({
+    type: "string", required: false, secret: true,
+  });
+  expect(plugin!.setup!.fields.find((field) => field.key === "excludedWorkspaceIds")).toMatchObject({
+    type: "string", required: false, secret: false,
+  });
+});
+
+test("DSH-WEB 0.2.0 preserves its work tracking mapping through package export and import", () => {
+  const plugin = pluginCatalog.find((entry) => entry.key === "dsh-web")!;
+  const restored = importPackageArchive(exportPackageArchive(plugin)).definition;
+  expect(restored.version).toBe("0.2.0");
+  expect(restored.connections[0]!.workTracking).toEqual({
+    scope: {
+      tool: "workspace_list", itemsPath: "workspaces", idPath: "workspaceId", namePath: "name",
+      hiddenWhen: { path: "hidden", equals: true }, excludeConfigKey: "excludedWorkspaceIds",
+    },
+    list: {
+      tool: "session_list", itemsPath: "sessions", idPath: "sessionId", workspacePath: "workspaceId",
+      titlePath: "title", updatedAtPath: "updatedAt", actorPath: "agentId",
+      running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
+      waitingWhen: { path: "waiting", equals: true },
+      skipWhen: [{ path: "origin", equals: "subagent" }, { path: "blank", equals: true }],
+      intervalSeconds: 60,
+    },
+    questions: {
+      tool: "session_questions", idArg: "sessionId", itemsPath: "questions", refPath: "callId",
+      openWhen: { path: "state", equals: "open" },
+    },
+    createdBy: { tool: "session_create", idPath: "sessionId" },
+    webhook: {
+      secretConfigKey: "webhookSecret",
+      signature: {
+        scheme: "hmac-sha256-timestamp-dot-body",
+        signatureHeader: "X-CodingNS-Signature", timestampHeader: "X-CodingNS-Timestamp",
+      },
+      eventIdPath: "eventId", typePath: "eventType", occurredAtPath: "occurredAt",
+      sessionIdPath: "session.id", sessionTitlePath: "session.title", actorPath: "agentId",
+      workspaceIdPath: "workspace.id", workspaceNamePath: "workspace.name",
+      events: {
+        "session.completed": { state: "completed", summaryPath: "data.lastMessage" },
+        "session.failed": {
+          state: "failed", refPath: "data.errorCode", summaryPath: "data.errorMessage",
+          stateWhenRef: { SESSION_ABORTED: "interrupted" },
+        },
+        "session.question_asked": {
+          state: "waiting_owner", attention: "question", refPath: "data.callId", summaryPath: "data.questions.0.text",
+        },
+        "session.permission_requested": {
+          state: "waiting_owner", attention: "permission", refPath: "data.requestId", summaryPath: "data.reason",
+        },
+      },
+    },
+  });
 });
 
 test("DSH-WEB skill covers all 22 tools, error code guidance, and safety rules", () => {
@@ -103,9 +157,11 @@ test("DSH-WEB skill covers all 22 tools, error code guidance, and safety rules",
     expect(skill.body).toContain(term);
   }
 
-  // The event tool is for the host. The skill explains subscribing without naming a tool Bots cannot call.
   expect(skill.body).not.toContain("session_events");
-  for (const term of ['"type": "plugin"', '"plugin": "dsh-web"', "resourceIds", "actors", "<plugin_event>", "session.events_gap"]) {
+  for (const term of [
+    '"type": "plugin"', '"plugin": "dsh-web"', "resourceIds", "actors", "<plugin_event>", "Webhook",
+    "## 与活动视图的关系", "另建目标或待办", "请求进展",
+  ]) {
     expect(skill.body).toContain(term);
   }
 
@@ -113,4 +169,6 @@ test("DSH-WEB skill covers all 22 tools, error code guidance, and safety rules",
   expect(readme).toContain("22");
   expect(readme).toContain("session_history");
   expect(readme).toContain("session_search");
+  expect(readme).toContain("## 与活动视图的关系");
+  expect(readme).toContain("纯轮询");
 });

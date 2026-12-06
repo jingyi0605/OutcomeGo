@@ -28,16 +28,16 @@ test("automation webhook service reads the current OutcomeGo public URL environm
 });
 
 test("automation webhook public URL settings override the environment and apply immediately", async () => {
-  let saved: string | null = null;
+  const saved = { publicUrl: null as string | null, pluginWebhookBaseUrl: "http://plugin.example.test" };
   const checked: string[] = [];
   const db: any = {
     automationWebhookSettings: {
-      findUnique: async () => (saved ? { publicUrl: saved } : null),
-      upsert: async ({ create }: any) => {
-        saved = create.publicUrl;
+      findUnique: async () => saved,
+      upsert: async ({ update }: { update: Partial<typeof saved> }) => {
+        Object.assign(saved, update);
       },
-      deleteMany: async () => {
-        saved = null;
+      updateMany: async ({ data }: { data: Partial<typeof saved> }) => {
+        Object.assign(saved, data);
       },
     },
     automationWebhook: {
@@ -74,6 +74,7 @@ test("automation webhook public URL settings override the environment and apply 
   expect(checked).toEqual(["https://settings.example.test/api/v0/health"]);
 
   await service.updatePublicUrl({ publicUrl: "" });
+  expect(saved).toEqual({ publicUrl: null, pluginWebhookBaseUrl: "http://plugin.example.test" });
   expect(service.publicUrlView()).toMatchObject({
     publicUrl: "https://env.example.test",
     source: "environment",

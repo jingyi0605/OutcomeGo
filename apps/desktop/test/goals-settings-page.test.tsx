@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TASK_POLICY_FIELDS } from "@outcomego/contracts/task-policy";
+import { parseHTML } from "linkedom";
 import type { OutcomeAutoAcceptRulesClient } from "../src/renderer/client/outcome-api";
 
 // Specs/004.10 task 2.9, requirements E1-E3. The api module is replaced so no request leaves the test.
@@ -83,6 +84,24 @@ describe("goal management page", () => {
     for (const entry of activityFields.filter((field) => field.type === "integer")) {
       expect(html).toContain(`${entry.min}`);
       expect(html).toContain(`${entry.max}`);
+    }
+  });
+
+  test("DSH-WEB sessions displays all eight policies with the supported values and units", () => {
+    const { document } = parseHTML(render(features()));
+    const section = document.querySelector('[data-settings-anchor="goal-plugin-work"]')!;
+    expect(section.getAttribute("aria-label")).toBe("DSH-WEB sessions");
+    const policies = TASK_POLICY_FIELDS.filter((entry) => entry.group === "pluginWork");
+    expect(section.querySelectorAll("[data-policy-key]")).toHaveLength(8);
+    for (const entry of policies) {
+      const row = section.querySelector(`[data-policy-key="${entry.key}"]`)!;
+      if (entry.type === "integer") {
+        expect(row.textContent).toContain(`${entry.unit} · Allowed: ${entry.min} to ${entry.max} · Initial: ${entry.initial}`);
+      } else if (entry.type === "enum") {
+        expect([...row.querySelectorAll("option")].map((option) => option.value)).toEqual(entry.options!);
+      } else {
+        expect(row.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+      }
     }
   });
 

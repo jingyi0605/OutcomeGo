@@ -5,6 +5,7 @@ export const APP_SETTINGS_ANCHORS = [
   "microphone",
   "computers",
   "browser-network",
+  "plugin-webhook-base-url",
   "inference-provider",
   "inference-model",
   "inference-reasoning",

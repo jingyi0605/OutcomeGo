@@ -2,22 +2,27 @@ import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import {
   ApiError,
+  BOT_IDENTITY_MAX_LENGTH,
   DisconnectChannelToolInput,
   resolveBotAvatarColorName,
   STATE_TOOL_TARGETS,
   type StateToolName,
   UpdateAvatarToolInput,
   UpdateMemoryToolInput,
-  UpdateProfileToolInput,
+  UpdateProfileInvocationInput,
+  RetireMemoryInvocationInput,
   UpdateRoutineToolInput,
   UpdateSkillToolInput,
   type UpdateStateInput,
 } from "@outcomego/contracts";
 import type { Prisma, PrismaClient } from "@outcomego/db";
 import type { AutomationWebhooksService } from "./services/automation-webhooks";
+import { BotIdentityService } from "./services/bot-identity";
 import {
   appendAgentTimelineEvent,
   automationContextRunId,
+  isMemoryCurationRun,
+  lockAgentLifecycle,
   type AgentDataStore,
   type RoutineService,
   type TimelineEventWakeHost,
@@ -44,6 +49,11 @@ const stateError = (tool: StateToolName, action: string): never => {
 };
 
 const PROFILE_FIELDS = ["name", "description", "title", "avatar_shape", "avatar_color"] as const;
+const IDENTITY_FIELDS = ["identity", "identity_append"] as const;
+const PROFILE_TOOL_FIELDS = [...PROFILE_FIELDS, ...IDENTITY_FIELDS];
+const hasIdentityWrite = (input: UpdateStateInput) => IDENTITY_FIELDS.some((field) => input[field] !== undefined);
+const IDENTITY_DIRECT_CHAT_REFUSAL =
+  "the identity can only be changed in a direct conversation with the owner. Tell the owner what you wanted to change and let them ask for it there.";
 const SHARED_MEMORY_SHARED_CONVERSATION_REFUSAL =
   "shared_profile and shared_journal are the owner's memory across their assistants and are not written from a shared conversation.";
 const SETTINGS_FIELDS = ["notify_on_updates", "drafting_disabled"] as const;
@@ -59,9 +69,10 @@ const ROUTINE_RUN_REFUSALS = {
 
 const stateToolArguments = {
   UpdateMemory: UpdateMemoryToolInput,
+  RetireMemory: RetireMemoryInvocationInput,
   UpdateRoutine: UpdateRoutineToolInput,
   UpdateSkill: UpdateSkillToolInput,
-  UpdateProfile: UpdateProfileToolInput,
+  UpdateProfile: UpdateProfileInvocationInput,
   UpdateAvatar: UpdateAvatarToolInput,
   DisconnectChannel: DisconnectChannelToolInput,
 } satisfies Record<StateToolName, Schema.Schema.AnyNoContext>;
@@ -93,7 +104,8 @@ export class DurableStateService {
     private readonly routines: RoutineService,
     private readonly agentData: AgentDataStore,
     private readonly timelineHost: TimelineEventWakeHost,
-    private readonly automationWebhooks?: AutomationWebhooksService
+    private readonly automationWebhooks?: AutomationWebhooksService,
+    private readonly identity = new BotIdentityService(prisma)
   ) {}
 
   /** Run one state tool call as an update of its fixed target. */
@@ -108,24 +120,28 @@ export class DurableStateService {
     const input: Partial<UpdateStateInput> = Schema.decodeUnknownSync(schema)(args);
     const run = (state: UpdateStateInput, key = callId) => this.execute(botId, key, state, runId, tool);
     if (tool === "DisconnectChannel") return run({ ...input, target: "channel", action: "disconnect" });
+    if (tool === "RetireMemory") return run({ ...input, target: "memory", action: "retire" });
     if (tool === "UpdateRoutine" && input.action === "get") return this.readRoutine(botId, runId, input.id);
     if (tool !== "UpdateProfile") return run({ ...input, target: STATE_TOOL_TARGETS[tool], action: input.action! });
     // Profile and settings are separate state. When both change, the settings half is
     // its own idempotent update under a derived call id.
     const passed = (fields: readonly (keyof UpdateStateInput)[]) =>
       Object.fromEntries(fields.filter((field) => input[field] !== undefined).map((field) => [field, input[field]]));
-    const profile: UpdateStateInput = { ...passed(PROFILE_FIELDS), target: "profile", action: "set" };
+    const profile: UpdateStateInput = { ...passed(PROFILE_TOOL_FIELDS), target: "profile", action: "set" };
     const settings: UpdateStateInput = { ...passed(SETTINGS_FIELDS), target: "settings", action: "set" };
     const changesSettings = SETTINGS_FIELDS.some((field) => input[field] !== undefined);
-    if (!changesSettings || PROFILE_FIELDS.every((field) => input[field] === undefined))
+    if (!changesSettings || PROFILE_TOOL_FIELDS.every((field) => input[field] === undefined))
       return run(changesSettings ? settings : profile);
     const saved = await run(profile);
-    if (typeof saved.refused === "string") return saved;
+    if (typeof saved.refused === "string" && !hasIdentityWrite(profile)) return saved;
+    const profileResult = typeof saved.refused === "string"
+      ? { target: "profile", action: "set", identity_refused: saved.refused }
+      : saved;
     try {
-      return { ...saved, settings: await run(settings, `${callId}:settings`) };
+      return { ...profileResult, settings: await run(settings, `${callId}:settings`) };
     } catch (error) {
       // The profile change stands; report the settings that did not save.
-      return { ...saved, settings_error: error instanceof Error ? error.message : String(error) };
+      return { ...profileResult, settings_error: error instanceof Error ? error.message : String(error) };
     }
   }
 
@@ -142,6 +158,7 @@ export class DurableStateService {
       throw new ApiError(404, "bot_not_found", "Active bot not found");
     }
     const scope = `state:${botId}`;
+    const identityWrite = input.target === "profile" && hasIdentityWrite(input);
     const requestHash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
     const existing = await this.prisma.idempotencyRecord.findUnique({
       where: { scope_key: { scope, key: callId } },
@@ -157,6 +174,7 @@ export class DurableStateService {
       if (existing.status === "completed" && existing.response) {
         return sanitizeRoutineToolResult(existing.response as Record<string, unknown>);
       }
+      if (identityWrite) throw new ApiError(409, "state_call_in_progress", `This ${tool} call is in progress. Retry the same call id.`);
     } else {
       try {
         await this.prisma.idempotencyRecord.create({
@@ -175,11 +193,7 @@ export class DurableStateService {
     }
 
     try {
-      const result = sanitizeRoutineToolResult(
-        await this.mutate(botId, callId, runId, input, tool)
-      );
-      await this.agentData.projectBot(botId);
-      await this.prisma.$transaction(async (tx) => {
+      const complete = async (tx: Prisma.TransactionClient, result: Record<string, unknown>) => {
         await tx.event.create({
           data: {
             topic: "bot.state.updated",
@@ -197,7 +211,15 @@ export class DurableStateService {
           where: { scope_key: { scope, key: callId } },
           data: { status: "completed", response: eventPayload(result) },
         });
-      });
+      };
+      if (identityWrite) {
+        const result = await this.profile(botId, callId, input, tool, runId, complete);
+        await this.agentData.projectBot(botId);
+        return result;
+      }
+      const result = sanitizeRoutineToolResult(await this.mutate(botId, callId, runId, input, tool));
+      await this.agentData.projectBot(botId);
+      await this.prisma.$transaction((tx) => complete(tx, result));
       return result;
     } catch (error) {
       await this.prisma.idempotencyRecord.deleteMany({
@@ -360,6 +382,16 @@ export class DurableStateService {
     runId: string | null,
     tool: StateToolName
   ): Promise<Record<string, unknown>> {
+    const curation = await isMemoryCurationRun(this.prisma, botId, runId);
+    const provenance = { source: curation ? "curation" as const : "tool" as const, turnId: runId ?? undefined };
+    if (curation && (input.action === "forget" || input.action === "replace")) {
+      return refused("memory", input.action, "curation only adds merged facts and retires obsolete facts. Use RetireMemory with a reason.");
+    }
+    if (input.action === "retire") {
+      const result = await this.agentData.retireMemory(botId, input.id ?? "", input.reason ?? "", provenance);
+      if (curation && "retired" in result && result.retired) console.info("memory.curation.processed", { botId, runId, action: "retire", count: 1 });
+      return { target: "memory", action: "retire", ...result };
+    }
     if (input.action !== "write" && input.action !== "forget" && input.action !== "replace") {
       return stateError(tool, input.action);
     }
@@ -372,21 +404,29 @@ export class DurableStateService {
       return { target: "memory", action: input.action, type, refused: SHARED_MEMORY_SHARED_CONVERSATION_REFUSAL };
     }
     if (input.action === "forget") {
-      const removed = await this.agentData.forgetMemory(botId, { scope, fact });
+      const removed = await this.agentData.forgetMemory(botId, { scope, fact }, runId ?? undefined);
       return { target: "memory", action: "forget", type, forgotten: removed.forgotten, fact: removed.content };
     }
     if (input.action === "replace") {
       const id = requiredText(input.id, "id", tool, input.action);
+      if (input.reason !== undefined && input.reason.trim().length > 200) {
+        return refused("memory", "replace", "give a reason of 1–200 characters.");
+      }
       const saved = await this.agentData.replaceMemory(botId,
-        { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", id, fact },
+        { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", id, fact, reason: input.reason },
         { source: "tool", ...(runId ? { turnId: runId } : {}) });
       return { target: "memory", action: "replace", type, ...saved, fact: saved.content };
     }
+    if (input.reason !== undefined && input.reason.trim().length > 200) {
+      return refused("memory", "write", "give a reason of 1–200 characters.");
+    }
     const saved = await this.agentData.writeMemory(
       botId,
-      { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", fact },
-      { source: "tool", ...(runId ? { turnId: runId } : {}) }
+      { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", fact, reason: input.reason },
+      provenance
     );
+    if (saved.refused) return refused("memory", "write", saved.refused);
+    if (curation && saved.saved) console.info("memory.curation.processed", { botId, runId, action: "write", count: 1 });
     return { target: "memory", action: "write", type, id: saved.logicalId, saved: saved.saved, fact: saved.content };
   }
 
@@ -427,21 +467,34 @@ export class DurableStateService {
     botId: string,
     callId: string,
     input: UpdateStateInput,
-    tool: StateToolName
+    tool: StateToolName,
+    runId: string | null = null,
+    complete?: (tx: Prisma.TransactionClient, result: Record<string, unknown>) => Promise<void>
   ): Promise<Record<string, unknown>> {
     if (input.action !== "set") return stateError(tool, input.action);
-    if (PROFILE_FIELDS.every((field) => input[field] === undefined))
-      return refused("profile", "set", "nothing to change. Pass at least one of name, description, title, avatar_shape, or avatar_color.");
-    if (input.name !== undefined && !input.name.trim()) return refused("profile", "set", "a blank name is not allowed.");
+    if (PROFILE_TOOL_FIELDS.every((field) => input[field] === undefined))
+      return refused("profile", "set", "nothing to change. Pass at least one of name, description, title, avatar_shape, avatar_color, identity, or identity_append.");
+    const identityWrite = hasIdentityWrite(input);
+    const changesProfile = PROFILE_FIELDS.some((field) => input[field] !== undefined);
     const name = input.name?.trim();
     const description = input.description?.trim();
-    const bot = await this.agentData.mutateBotFiles(botId, ["profile"], async (tx) => {
+    return this.agentData.mutateBotFiles(botId, changesProfile ? ["profile"] : [], async (tx) => {
+      const finish = async (result: Record<string, unknown>) => {
+        await complete?.(tx, result);
+        return result;
+      };
+      if (name === "") return finish(refused("profile", "set", "a blank name is not allowed."));
+      if (identityWrite) await lockAgentLifecycle(tx, botId);
       const previous = await tx.bot.findUniqueOrThrow({ where: { id: botId } });
-      const updated = await tx.bot.update({
+      const identity = identityWrite ? await this.writeProfileIdentity(tx, botId, callId, input, runId, previous.instructions) : null;
+      if (!changesProfile && identity?.identity_refused) {
+        return finish(refused("profile", "set", identity.identity_refused));
+      }
+      const bot = changesProfile ? await tx.bot.update({
         where: { id: botId },
         data: { name, description, title: input.title, icon: input.avatar_shape, color: input.avatar_color === undefined ? undefined : resolveBotAvatarColorName(input.avatar_color) },
         select: { id: true, name: true, description: true, title: true, icon: true, color: true },
-      });
+      }) : previous;
       if (name) {
         await tx.channel.updateMany({
           where: { directKey: `bot:${botId}` },
@@ -455,17 +508,46 @@ export class DurableStateService {
           event: { type: "name-changed", from: previous.name, to: name },
         });
       }
-      return updated;
+      return finish({
+        target: "profile", action: "set", name: bot.name, description: bot.description, title: bot.title,
+        avatar_shape: bot.icon, avatar_color: bot.color, updated: changesProfile || identity?.identity_updated === true,
+        ...identity,
+      });
+    });
+  }
+
+  private async writeProfileIdentity(
+    tx: Prisma.TransactionClient, botId: string, callId: string, input: UpdateStateInput, runId: string | null, previous: string
+  ) {
+    const eligible = runId && await tx.run.findFirst({
+      where: {
+        id: runId, botId, origin: "user", bot: { status: "active", subagentIdentity: null },
+        channel: { kind: "bot_dm", directKey: `bot:${botId}`, archivedAt: null },
+      },
+      select: { id: true },
+    });
+    if (!eligible) return { identity_refused: IDENTITY_DIRECT_CHAT_REFUSAL };
+    if (input.identity !== undefined && input.identity_append !== undefined) {
+      return { identity_refused: "pass either identity or identity_append, never both." };
+    }
+    const text = input.identity ?? input.identity_append ?? "";
+    if (!text.trim()) return { identity_refused: "the identity text must not be blank." };
+    const content = input.identity_append !== undefined && previous.trimEnd()
+      ? `${previous.trimEnd()}\n\n${text.trimStart()}`
+      : text;
+    if (text.length > BOT_IDENTITY_MAX_LENGTH || content.length > BOT_IDENTITY_MAX_LENGTH) {
+      return { identity_refused: `the identity must be at most ${BOT_IDENTITY_MAX_LENGTH} characters.` };
+    }
+    const saved = await this.identity.setIdentity(tx, botId, content, { source: "bot", runId: eligible.id });
+    if (!saved.updated) return { identity_updated: false };
+    await appendAgentTimelineEvent(tx, this.timelineHost, {
+      botId, clientId: `identity-state:${callId}`, wake: false,
+      event: { type: "identity-changed", revisionId: saved.revisionId, previousRevisionId: saved.previousRevisionId,
+        source: "bot", length: saved.length },
     });
     return {
-      target: "profile",
-      action: "set",
-      name: bot.name,
-      description: bot.description,
-      title: bot.title,
-      avatar_shape: bot.icon,
-      avatar_color: bot.color,
-      updated: true,
+      identity_updated: true, identity_revision_id: saved.revisionId,
+      identity_previous_length: saved.previousLength, identity_length: saved.length,
     };
   }
 

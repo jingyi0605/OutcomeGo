@@ -38,6 +38,7 @@ function makeBotFixture(initial?: { provider?: string | null; model?: string | n
   let verifyStatus = 200;
   let verifyError = "";
   const tx = {
+    $executeRaw: async () => 0,
     bot: {
       findUnique: async () => row,
       update: async ({ data }: any) => {
@@ -53,6 +54,10 @@ function makeBotFixture(initial?: { provider?: string | null; model?: string | n
       },
     },
     channel: { updateMany: async () => ({ count: 1 }) },
+    botIdentityRevision: {
+      findFirst: async () => null,
+      create: async () => ({ id: crypto.randomUUID() }),
+    },
     event: { create: async () => ({}) },
   };
   const prisma = { ...tx, $transaction: async (fn: any) => fn(tx) };

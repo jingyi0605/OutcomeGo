@@ -3,6 +3,7 @@ import type { UpdateStateInput } from "./index";
 /** Which durable-state target each state tool changes through the shared handler. */
 export const STATE_TOOL_TARGETS = {
   UpdateMemory: "memory",
+  RetireMemory: "memory",
   UpdateRoutine: "routine",
   UpdateSkill: "skill",
   UpdateProfile: "profile",

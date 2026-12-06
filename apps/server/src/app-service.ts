@@ -58,6 +58,7 @@ import {
   GroupTaskService,
   readFeatureSettings,
   type RoutineMutationInput,
+  MemoryCurationService,
   RoutineService,
   updateFeatureSettings,
   userTimeZoneView,
@@ -75,6 +76,8 @@ import { InternalToolService } from "./services/internal-tool-service";
 import { NotificationService } from "./services/notification-service";
 import { PluginService } from "./services/plugin-service";
 import { PluginEventPoller } from "./services/plugin/events";
+import { PluginWorkNotifier } from "./services/plugin/work-notify";
+import { PluginWorkSyncer } from "./services/plugin/work-sync";
 import {
   ExternalDeliveryService,
   ExternalInboundMessageService,
@@ -144,6 +147,7 @@ export class AppService {
   readonly outcomeReviews: OutcomeReviewService;
   private readonly outcomeEvidence: OutcomeEvidenceConsumer;
   private readonly outcomeResultSummaries: OutcomeResultSummaryWorker;
+  readonly memoryCuration: MemoryCurationService;
   readonly routines: RoutineService;
   readonly durableState: DurableStateService;
   readonly bots: BotService;
@@ -173,6 +177,8 @@ export class AppService {
   private deliveryRecoveryTimer: ReturnType<typeof setInterval> | null = null;
   private eventPruneTimer: ReturnType<typeof setInterval> | null = null;
   private readonly pluginEvents: PluginEventPoller;
+  readonly pluginWorkSyncer: PluginWorkSyncer;
+  readonly pluginWorkNotifier: PluginWorkNotifier;
   private readonly externalBindings: ExternalMessagingBindingService;
   private readonly externalPoller: ExternalInboundPoller;
   private readonly pluginNotificationDispatcher: PluginNotificationDispatcher;
@@ -274,7 +280,11 @@ export class AppService {
       this.prisma,
       (path, init) => this.computerFetch(path, init)
     );
-    const inferOutcome = outcomeInference(this.agentData, (path, init) => this.computerJson(path, init));
+    const inferOutcome = outcomeInference(
+      this.agentData,
+      (path, init) => this.computerJson(path, init),
+      () => readFeatureSettings(this.prisma).then((settings) => settings.utilityModel ?? null)
+    );
     this.outcomeBriefs = new OutcomeBriefService(inferOutcome, prismaOutcomeBriefStore(this.prisma));
     this.outcomeThreads = new OutcomeThreadService(this.prisma, this.messaging);
     this.outcomes = new OutcomeService(this.prisma, this.messaging, this.runs, withdrawSupersededDecisions,
@@ -319,11 +329,16 @@ export class AppService {
     );
     this.outcomePlans = new OutcomePlanService(this.prisma, this.outcomes, this.messaging);
     this.outcomeSchedule = new OutcomeScheduleService(this.prisma, this.outcomes, this.messaging);
+    this.pluginWorkNotifier = new PluginWorkNotifier(this.prisma);
+    this.pluginWorkSyncer = new PluginWorkSyncer(this.prisma, this.plugins.callHostTool, {
+      onSynced: (connectionId, confirmation) => this.pluginWorkNotifier.evaluate(connectionId, confirmation),
+    });
     this.activity = new ActivityService(
       this.prisma,
       (botId, requestRunId, callId) => this.subagents.stopRequestWorkers(botId, requestRunId, callId),
       (runId) => Effect.runPromise(this.runs.cancel(runId)).then(() => undefined),
       new ActivityDigestService(inferOutcome, prismaActivityDigestStore(this.prisma)),
+      this.pluginWorkSyncer,
     );
     this.schedule = new ScheduleService(this.prisma);
     this.calendarFeeds = new CalendarFeedService(this.prisma, this.schedule);
@@ -370,6 +385,7 @@ export class AppService {
       (path, init) => this.computerFetch(path, init),
       this.agentData
     );
+    this.memoryCuration = new MemoryCurationService(this.prisma, this.messaging, this.agentData);
     this.routines = new RoutineService(this.prisma, this.messaging, this.agentData);
     this.messaging.onGroupRoutineSettled = (settled) => this.routines.afterGroupExecution(settled);
     this.messaging.onGroupDeliverySettled = (settled) => this.voice.onGroupDeliverySettled(settled);
@@ -528,6 +544,7 @@ export class AppService {
       }, 30_000);
       this.deliveryRecoveryTimer.unref?.();
       this.pluginEvents.start();
+      this.pluginWorkSyncer.start();
       this.externalPoller.start();
       this.pluginNotificationDispatcher.start();
       // Settles deliveries a previous process left unfinished, now and every 30 seconds.
@@ -605,6 +622,7 @@ export class AppService {
         this.assetCleanupTimer = null;
       }
       await this.pluginEvents.stop();
+      await this.pluginWorkSyncer.stop();
       await this.externalPoller.stop();
       await this.pluginNotificationDispatcher.stop();
       this.externalDelivery.stopRecovery();
@@ -644,6 +662,17 @@ export class AppService {
 
   listBots = (includeHidden = false) => this.bots.list(includeHidden);
   listBotMemories = (botId: string) => serviceEffect(() => this.agentData.listBotMemories(botId));
+  createBotMemory = (botId: string, input: import("@outcomego/contracts").BotMemoryCreateInput) =>
+    serviceEffect(() => this.agentData.ownerAddMemory(botId, input));
+  updateBotMemory = (botId: string, id: string, input: import("@outcomego/contracts").BotMemoryUpdateInput) =>
+    serviceEffect(() => this.agentData.ownerUpdateMemory(botId, id, input));
+  listBotMemorySnapshots = (botId: string) => serviceEffect(() => this.agentData.listMemorySnapshots(botId));
+  getBotMemorySnapshot = (botId: string, id: string) => serviceEffect(() => this.agentData.getMemorySnapshot(botId, id));
+  restoreBotMemorySnapshot = (botId: string, id: string) => serviceEffect(() => this.agentData.restoreMemorySnapshot(botId, id));
+  getBotMemoryCuration = (botId: string) => serviceEffect(() => this.memoryCuration.getSettings(botId));
+  updateBotMemoryCuration = (botId: string, input: import("@outcomego/contracts").BotMemoryCurationUpdateInput) =>
+    serviceEffect(() => this.memoryCuration.updateSettings(botId, input));
+  runBotMemoryCuration = (botId: string) => serviceEffect(() => this.memoryCuration.runNow(botId));
   deleteBotMemories = (botId: string, memoryId?: string) =>
     serviceEffect(() => this.agentData.deleteBotMemories(botId, memoryId));
 
@@ -680,30 +709,34 @@ export class AppService {
         throw new ApiError(409, "bot_not_runnable", "Choose an active, runnable bot for the review role");
       }
     }
-    const plannerModel =
-      input.plannerModel === undefined
+    const verifyOptionalModel = async (
+      selection: UpdateFeatureSettingsInput["plannerModel"]
+    ) =>
+      selection === undefined
         ? undefined
-        : input.plannerModel === null
+        : selection === null
           ? null
-          : await verifyInferenceModelSelection((path, init) => this.computerFetch(path, init), this.agentData, input.plannerModel).then((v) => ({
+          : verifyInferenceModelSelection(
+              (path, init) => this.computerFetch(path, init),
+              this.agentData,
+              selection
+            ).then((v) => ({
               providerId: v.providerId,
               modelId: v.modelId,
               ...(v.reasoning ? { reasoning: v.reasoning } : {}),
             }));
-    const reviewerModel =
-      input.reviewerModel === undefined
-        ? undefined
-        : input.reviewerModel === null
-          ? null
-          : await verifyInferenceModelSelection((path, init) => this.computerFetch(path, init), this.agentData, input.reviewerModel).then((v) => ({
-              providerId: v.providerId,
-              modelId: v.modelId,
-              ...(v.reasoning ? { reasoning: v.reasoning } : {}),
-            }));
+    const [plannerModel, reviewerModel, utilityModel, routineModel] = await Promise.all([
+      verifyOptionalModel(input.plannerModel),
+      verifyOptionalModel(input.reviewerModel),
+      verifyOptionalModel(input.utilityModel),
+      verifyOptionalModel(input.routineModel),
+    ]);
     const settings = await updateFeatureSettings(this.prisma, {
       ...input,
       ...(plannerModel !== undefined ? { plannerModel } : {}),
       ...(reviewerModel !== undefined ? { reviewerModel } : {}),
+      ...(utilityModel !== undefined ? { utilityModel } : {}),
+      ...(routineModel !== undefined ? { routineModel } : {}),
     });
     if (input.streamBotReplies === false) this.replyPreviews.clear();
     return settings;
@@ -743,12 +776,30 @@ export class AppService {
       this.automationWebhooks.routineWebhook(routineId, await this.routines.owner(routineId))
     );
 
+  private verifyRoutineModelInput = async (
+    model: RoutineMutationInput["model"]
+  ): Promise<RoutineMutationInput["model"]> => {
+    if (model === undefined || model === null) return model;
+    const verified = await verifyInferenceModelSelection(
+      (path, init) => this.computerFetch(path, init),
+      this.agentData,
+      model
+    );
+    return {
+      providerId: verified.providerId,
+      modelId: verified.modelId,
+      ...(verified.reasoning ? { reasoning: verified.reasoning } : {}),
+    };
+  };
+
   createGroupRoutine = (channelId: string, clientId: string, input: RoutineMutationInput) =>
     serviceEffect(async () => {
       const owner = { kind: "group" as const, id: channelId };
       this.validateRoutineWebhookInput(input.trigger);
+      const model = await this.verifyRoutineModelInput(input.model);
       const created = await this.routines.mutateOwner(owner, clientId, null, {
         ...input,
+        ...(model !== undefined ? { model } : {}),
         action: "create",
         source: "ui",
       });
@@ -759,9 +810,11 @@ export class AppService {
   createRoutine = (botId: string, clientId: string, input: RoutineMutationInput) =>
     serviceEffect(async () => {
       this.validateRoutineWebhookInput(input.trigger);
+      const model = await this.verifyRoutineModelInput(input.model);
       const owner = { kind: "bot" as const, id: botId };
       const created = await this.routines.mutate(botId, clientId, null, {
         ...input,
+        ...(model !== undefined ? { model } : {}),
         action: "create",
         source: "ui",
       });
@@ -774,8 +827,10 @@ export class AppService {
       const owner = await this.routines.owner(routineId);
       const previous = await this.routines.detailOwner(owner, routineId);
       if (input.trigger !== undefined) this.validateRoutineWebhookInput(input.trigger);
+      const model = await this.verifyRoutineModelInput(input.model);
       await this.routines.mutateOwner(owner, clientId, null, {
         ...input,
+        ...(model !== undefined ? { model } : {}),
         id: routineId,
         action: "update",
         source: "ui",

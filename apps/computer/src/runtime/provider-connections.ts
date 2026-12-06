@@ -81,7 +81,7 @@ export class InferenceProviderConnections {
       else return { release() {} };
     }
     if (!id) {
-      id = `inference:${crypto.randomUUID()}`;
+      id = crypto.randomUUID();
       this.entries.set(id, { key, busy: false });
     }
     const sessionId = id;

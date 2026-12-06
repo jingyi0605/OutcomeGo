@@ -1,7 +1,14 @@
 import { TaskProgressInput, RequestProgressInput } from "@outcomego/contracts/task-progress";
 import { reportTaskProgress, reportRequestProgress, requestProgressSnapshot } from "@outcomego/messaging";
 import { readAgentActivity, readFeatureSettings, readOutcomesEnabled, readTranscript } from "@outcomego/messaging";
-import { MAX_REPLY_PREVIEW_CHARS, REPLY_PREVIEW_CONTROL } from "@outcomego/contracts";
+import {
+  isSilentReplyText,
+  MAX_REPLY_PREVIEW_CHARS,
+  mayBeSilentReplyPrefix,
+  REPLY_PREVIEW_CONTROL,
+  sanitizeSilentReplyText,
+  stripLeadingSilentNotes,
+} from "@outcomego/contracts";
 import type { ReplyPreviews } from "./reply-previews";
 import { normalizeMainToolArguments } from "@outcomego/contracts/reference-main-parsers";
 import { subagentUsesParentConnectors } from "@outcomego/contracts/task-configuration";
@@ -28,7 +35,7 @@ import {
   isStateTool,
 } from "@outcomego/contracts";
 import { Prisma, type PrismaClient } from "@outcomego/db";
-import { type AgentMessaging, validateSendToUserInput, wakeAutomationParent, automationContextRunId, assertBackgroundRequestDeliveryAllowed, publishMessageNotification } from "@outcomego/messaging";
+import { type AgentMessaging, validateSendToUserInput, wakeAutomationParent, automationContextRunId, assertBackgroundRequestDeliveryAllowed, publishMessageNotification, isMemoryCurationRun } from "@outcomego/messaging";
 import { Schema } from "effect";
 import type { DurableStateService } from "../update-state";
 import { formatMemoryToolResult } from "../memory-tool-result";
@@ -249,9 +256,12 @@ export class InternalToolService {
           return { published: true };
         }
         if (typeof input.content !== "string" || !input.content.trim() ||
+            mayBeSilentReplyPrefix(input.content) || isSilentReplyText(input.content) ||
             input.content.length > MAX_REPLY_PREVIEW_CHARS || run.origin !== "user" ||
             context.deliveryId || context.isFork || childIdentity || !context.channelId)
           return { published: false };
+        const previewContent = stripLeadingSilentNotes(input.content);
+        if (!previewContent) return { published: false };
         const [features, channel, externalOrigin, saved] = await Promise.all([
           readFeatureSettings(this.prisma),
           this.prisma.channel.findFirst({ where: {
@@ -265,7 +275,7 @@ export class InternalToolService {
           }),
         ]);
         if (!features.streamBotReplies || !channel || externalOrigin || saved) return { published: false };
-        this.replyPreviews.publish(channel.id, inbox.id, inbox.attempts, { runId: run.id, clientId, content: input.content });
+        this.replyPreviews.publish(channel.id, inbox.id, inbox.attempts, { runId: run.id, clientId, content: previewContent });
         return { published: true };
       }
       // A goal's own thread has its own small tool set, bound to that goal (specs/004.8).
@@ -763,7 +773,7 @@ export class InternalToolService {
         "DraftExternalMessage", "CreateBotShareJson", "SendIMessage",
         "RequestUserForm",
         "RemapUserFormTargets",
-        "RecallMemory",
+        "RecallMemory", "ListMemory", "RetireMemory",
         "ReadTranscript",
         "ReadAgentActivity",
         "ListSections",
@@ -801,6 +811,12 @@ export class InternalToolService {
       }, request.arguments);
       if (request.tool === "RecallMemory") {
         return this.messaging.agentData.recallMemory(request.botId, request.arguments, run.channelId, research?.borrowedBotId);
+      }
+      if (request.tool === "ListMemory") {
+        const curation = run.origin === "routine"
+          ? await isMemoryCurationRun(this.prisma, request.botId, automationContextRunId(run.id, inboxPayload))
+          : false;
+        return this.messaging.agentData.listMemory(request.botId, request.arguments, curation ? run.id : undefined);
       }
       if (request.tool === "CreateBotShareJson") {
         if (!this.richMessages) throw new Error("Review service unavailable");
@@ -1009,19 +1025,32 @@ export class InternalToolService {
         const addressed = input.channel && this.externalDelivery && (input.type === "text" || input.type === "attachment")
           ? await this.externalDelivery.resolveAddress(request.botId, input.channel)
           : null;
-        if (externalOrigin && input.to !== "dm" && this.externalDelivery && (input.type === "text" || input.type === "attachment")) {
-          result = this.externalAck(await this.externalDelivery.send({ context, input, mappingId: externalOrigin }));
+        const normalizedInput =
+          input.type === "text" && typeof input.content === "string"
+            ? { ...input, content: sanitizeSilentReplyText(input.content) }
+            : input;
+        if (
+          normalizedInput.type === "text" &&
+          !normalizedInput.images?.length &&
+          typeof input.content === "string" &&
+          input.content.trim().length > 0 &&
+          !normalizedInput.content
+        ) {
+          this.replyPreviews?.commit(context.channelId, context.runId, context.callId);
+          result = { acknowledgement: { sent: false, silent: true }, interruptRunId: null };
+        } else if (externalOrigin && normalizedInput.to !== "dm" && this.externalDelivery && (normalizedInput.type === "text" || normalizedInput.type === "attachment")) {
+          result = this.externalAck(await this.externalDelivery.send({ context, input: normalizedInput, mappingId: externalOrigin }));
         } else if (!input.channel) {
-          result = await this.messaging.sendVisible(context, input);
+          result = await this.messaging.sendVisible(context, normalizedInput);
           const messageId = result && typeof result === "object" && "acknowledgement" in result && result.acknowledgement && typeof result.acknowledgement === "object" && "message_id" in result.acknowledgement && typeof result.acknowledgement.message_id === "string" ? result.acknowledgement.message_id : null;
           if (messageId) this.replyPreviews?.commit(context.channelId, context.runId, context.callId);
           if (messageId && this.onVisibleMessage) await this.onVisibleMessage(request.runId, messageId).catch(() => undefined);
         } else if (addressed) {
           // A messaging platform: the same delivery service and the same honest result as an automatic reply.
-          result = this.externalAck(await this.externalDelivery!.send({ context, input: { ...input, channel: undefined }, mappingId: addressed.mappingId }));
+          result = this.externalAck(await this.externalDelivery!.send({ context, input: { ...normalizedInput, channel: undefined }, mappingId: addressed.mappingId }));
         } else {
-          const content = input.type === "text" ? input.content ?? "" : input.alt ?? "";
-          const sources = input.type === "text" ? input.images ?? [] : input.type === "attachment" ? [{url:input.url!,alt:input.alt}] : [];
+          const content = normalizedInput.type === "text" ? normalizedInput.content ?? "" : normalizedInput.alt ?? "";
+          const sources = normalizedInput.type === "text" ? normalizedInput.images ?? [] : normalizedInput.type === "attachment" ? [{url:normalizedInput.url!,alt:normalizedInput.alt}] : [];
           try {
             const files = await Promise.all(sources.map(async source => {
               const asset = await this.messaging.assets.ingestSource(source);

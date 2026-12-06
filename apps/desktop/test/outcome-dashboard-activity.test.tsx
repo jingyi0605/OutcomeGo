@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { parseHTML } from "linkedom";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
-import type { ActivityItem } from "@outcomego/contracts/task-overview";
+import type { ActivityItem, PluginWorkActivityItem } from "@outcomego/contracts/task-overview";
 import type { OutcomeSummary } from "@outcomego/contracts/outcomes";
+import type { OutcomeClient } from "../src/renderer/client/outcome-api";
 
 // Specs/004.10 task 4.3 (requirements A1.5 to A1.8, A9): the activity area on the dashboard, beside the two goal lanes.
 // The clients are replaced, so no request leaves the test. Fixtures are scenario-neutral placeholders.
@@ -62,6 +63,7 @@ interface Options {
   /** Replaces the activity call; omit it altogether to model a server that has no such call. */
   activity?: ((query?: { includeAll?: boolean }) => Promise<unknown>) | null;
   stopRequest?: (id: string) => Promise<{ stopped: true; requestRunId: string }>;
+  foldedPluginWork?: OutcomeClient["foldedPluginWork"];
   cardMaxItems?: number;
 }
 async function mount(options: Options = {}) {
@@ -75,6 +77,7 @@ async function mount(options: Options = {}) {
       ? {}
       : { activity: options.activity ?? (async (query?: { includeAll?: boolean }) => (calls.push(query), { items: options.items ?? [], truncated: false })) }),
     ...(options.stopRequest ? { stopRequest: options.stopRequest } : {}),
+    ...(options.foldedPluginWork ? { foldedPluginWork: options.foldedPluginWork } : {}),
   };
   const inbox = { list: async () => ({ items: [], nextCursor: null }), decision: async () => null, resolve: async () => null };
   host = dom.document.createElement("div");
@@ -103,6 +106,85 @@ async function mount(options: Options = {}) {
 const text = () => host.textContent ?? "";
 const section = (name: string) => host.querySelector(`section[aria-label="${name}"]`);
 const click = (el: Element) => act(async () => void el.dispatchEvent(new dom.window.Event("click", { bubbles: true })));
+
+const pluginSession = (id: string, overrides: Partial<PluginWorkActivityItem> = {}): PluginWorkActivityItem => ({
+  id: `plugin_work:${id}`, plugin: "dsh-web", account: "local", workspaceId: "workspace", workspaceName: "Workbench",
+  title: id, summary: null, display: "working", attention: null, origin: "external", needsOwner: false,
+  lastActivityAt: "2026-11-25T10:00:00.000Z", syncedAt: "2026-11-25T11:00:00.000Z", ...overrides,
+});
+
+describe("plugin work in activity", () => {
+  for (const cardMaxItems of [1, 10]) {
+    test(`groups sessions by workspace and keeps needs-me sessions out (card limit ${cardMaxItems})`, async () => {
+      const primary = pluginSession("<strong>Session title</strong>", { summary: "<img src=x> **Plain summary**" });
+      await mount({ cardMaxItems, activity: async () => ({ items: [], pluginWork: [
+        primary, pluginSession("Second session"), pluginSession("Separate workspace", { workspaceId: "other", workspaceName: "" }),
+        pluginSession("Already in the queue", { needsOwner: true }), pluginSession("Done session", { display: "ended" }),
+      ] }) });
+      const active = section("In progress")!;
+      const groups = [...active.querySelectorAll("[data-plugin-activity-group]")];
+      expect(groups).toHaveLength(2);
+      expect(groups[0]!.textContent).toContain("DSH-WEB · Workbench");
+      expect(groups[0]!.textContent).toContain("Second session");
+      expect(groups[0]!.textContent).toContain("<strong>Session title</strong>");
+      expect(groups[0]!.textContent).toContain("<img src=x> **Plain summary**");
+      expect(groups[0]!.textContent).toContain("From DSH-WEB");
+      expect(groups[0]!.querySelector("img, strong")).toBeNull();
+      expect([...groups[0]!.querySelectorAll("time")].map((node) => node.getAttribute("datetime") ?? node.getAttribute("dateTime"))).toContain(primary.syncedAt!);
+      expect(groups[0]!.querySelector('[data-animated="true"]')).not.toBeNull();
+      expect(groups[1]!.textContent).toContain("DSH-WEB · other");
+      expect(active.textContent).not.toContain("Already in the queue");
+      expect(active.textContent).not.toContain("Done session");
+      const recent = section("Recently completed")!;
+      await click(recent.querySelector('button[aria-expanded="false"]')!);
+      expect(recent.textContent).toContain("Done session");
+    });
+  }
+
+  test("stale status is shown by the workspace name and matching account only", async () => {
+    const syncedAt = new Date(Date.now() - 12.5 * 60_000).toISOString();
+    await mount({ activity: async () => ({ items: [], pluginWork: [
+      pluginSession("Stale work", { display: "unknown", syncedAt }),
+      pluginSession("Fresh work", { account: "other-account", workspaceId: "fresh-workspace", workspaceName: "Fresh workspace" }),
+    ], pluginWorkSync: [
+      { plugin: "dsh-web", account: "local", syncedAt, stale: true, webhook: true },
+      { plugin: "dsh-web", account: "other-account", syncedAt, stale: false, webhook: true },
+      { plugin: "dsh-web", account: "never", syncedAt: null, stale: true, webhook: false },
+    ] }) });
+    const groups = [...section("In progress")!.querySelectorAll("[data-plugin-activity-group]")];
+    expect(groups[0]!.querySelector("h3")!.textContent).toContain("Status unknown, last synced 12 minutes ago");
+    expect(groups[1]!.textContent).not.toContain("Status unknown");
+    expect(groups[2]!.textContent).toContain("Status unknown, never synced");
+  });
+
+  test("request and goal summaries expand independently and only fetch details when opened", async () => {
+    const summary = { total: 2, working: 1, waitingOwner: 1, failed: 0, completed: 0 };
+    const runningGoal = goal("running", "Goal with sessions");
+    const calls: Array<Parameters<NonNullable<OutcomeClient["foldedPluginWork"]>>[0]> = [];
+    const { opened } = await mount({ goals: [runningGoal], activity: async () => ({
+      items: [activity({ id: "request:matching-run", title: "Request with sessions", foldedWork: summary })],
+      outcomeFoldedWork: { [runningGoal.id]: summary },
+    }), foldedPluginWork: async (target) => {
+      calls.push(target);
+      return { items: [pluginSession(target.requestRunId ? "Request child" : "Goal child", { origin: "bot" })] };
+    } });
+    const inProgress = section("In progress")!;
+    const request = inProgress.querySelector('[data-folded-plugin-work="request:matching-run"]')!;
+    const target = inProgress.querySelector(`[data-folded-plugin-work="outcome:${runningGoal.id}"]`)!;
+    expect(request.textContent).toContain("Includes 2 DSH-WEB sessions: 1 working · 1 waiting for an answer");
+    expect(target.textContent).toContain("Includes 2 DSH-WEB sessions");
+    expect(calls).toEqual([]);
+    await click(request.querySelector("button")!);
+    expect(request.textContent).toContain("Request child");
+    expect(target.textContent).not.toContain("Goal child");
+    await click(target.querySelector("button")!);
+    expect(target.textContent).toContain("Goal child");
+    expect(calls).toEqual([{ requestRunId: "matching-run" }, { outcomeId: runningGoal.id }]);
+    expect(opened.outcome).toEqual([]);
+    expect(opened.channel).toEqual([]);
+    expect(inProgress.querySelector("[data-plugin-activity-group]")).toBeNull();
+  });
+});
 
 describe("the unified In progress area", () => {
   test("merges bot activity with active, paused and failed goals in one section and removes separate lanes", async () => {
@@ -154,26 +236,37 @@ describe("an older server", () => {
     await mount({ activity: null, goals: [goal("running", "Still here")] });
     expect(section("In progress")!.textContent).toContain("Still here");
     expect(section("In progress")!.textContent).not.toContain("Show all");
+    expect(section("Recently completed")).toBeNull();
     expect(host.querySelector('[role="alert"]')).toBeNull();
     await act(async () => root!.unmount());
     host.remove();
     await mount({ activity: async () => { throw Object.assign(new Error("not found"), { status: 404 }); }, goals: [goal("running", "Still here too")] });
     expect(section("In progress")!.textContent).toContain("Still here too");
     expect(section("In progress")!.textContent).not.toContain("Show all");
+    expect(section("Recently completed")).toBeNull();
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });
 
 describe("showing everything, and opening an item", () => {
-  test("'Show all' asks for everything, and 'Show less' goes back", async () => {
+  test("'Show all' lives in Recently completed, asks for everything, and 'Recent only' goes back", async () => {
     const { calls } = await mount({ items: [activity()] });
     expect(calls).toEqual([{ includeAll: false }]);
-    const toggle = () => Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Show all" || b.textContent === "Show less")!;
+    expect(section("In progress")!.textContent).not.toContain("Show all");
+    const completed = () => section("Recently completed")!;
+    expect(completed()).not.toBeNull();
+    expect(completed().querySelector('button[aria-expanded]')).toBeNull();
+    const toggle = () =>
+      Array.from(completed().querySelectorAll<HTMLButtonElement>("button")).find(
+        (b) => b.textContent === "Show all" || b.textContent === "Recent only",
+      )!;
     await click(toggle());
     expect(calls.at(-1)).toEqual({ includeAll: true });
-    expect(toggle().textContent).toBe("Show less");
+    expect(toggle().textContent).toBe("Recent only");
+    expect(completed().textContent).toContain("No completed history yet.");
     await click(toggle());
     expect(calls.at(-1)).toEqual({ includeAll: false });
+    expect(toggle().textContent).toBe("Show all");
   });
 
   test("a goal task opens its goal, a request or routine in a channel opens that channel, and one that leads nowhere is text", async () => {
@@ -253,24 +346,30 @@ describe("recently completed section", () => {
     expect(section("Recently completed")!.textContent).not.toContain("Already finished");
   });
 
-  test("toggling Show all expands Recently completed and Show less collapses it again", async () => {
+  test("toggling Show all in Recently completed expands it with Recent only, and Recent only collapses it again", async () => {
     const done = activity({ id: "request:done-all", state: "completed", title: "Done yesterday" });
     const { calls } = await mount({ items: [done] });
 
     expect(section("In progress")!.textContent).toContain("No goals in progress.");
+    expect(section("In progress")!.textContent).not.toContain("Show all");
     expect(section("Recently completed")!.textContent).not.toContain("Done yesterday");
 
-    const toggle = () => Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Show all" || b.textContent === "Show less")!;
+    const toggle = () =>
+      Array.from(section("Recently completed")!.querySelectorAll<HTMLButtonElement>("button")).find(
+        (b) => b.textContent === "Show all" || b.textContent === "Recent only",
+      )!;
     await click(toggle());
     expect(calls.at(-1)).toEqual({ includeAll: true });
+    expect(toggle().textContent).toBe("Recent only");
     expect(section("Recently completed")!.textContent).toContain("Done yesterday");
+    expect(section("Recently completed")!.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')!.textContent).toBe("Collapse");
 
     await click(toggle());
     expect(calls.at(-1)).toEqual({ includeAll: false });
     expect(section("Recently completed")!.textContent).not.toContain("Done yesterday");
   });
 
-  test("removing the last completed item hides Recently completed", async () => {
+  test("removing the last completed item clears it while keeping the Recently completed history entry", async () => {
     const done = activity({ id: "request:33333333-3333-4333-8333-333333333333", state: "completed", title: "Finished request" });
     let items = [done];
     const stopped: string[] = [];
@@ -287,6 +386,22 @@ describe("recently completed section", () => {
     await click(removeButton);
     await act(async () => void (await Promise.resolve()));
     expect(stopped).toEqual(["33333333-3333-4333-8333-333333333333"]);
-    expect(section("Recently completed")).toBeNull();
+    const completed = section("Recently completed");
+    expect(completed).not.toBeNull();
+    expect(completed!.textContent).not.toContain("Finished request");
+    expect(completed!.textContent).toContain("No recently completed items.");
+    expect(completed!.textContent).toContain("Show all");
+  });
+
+  test("omits Next check column when Recently completed renders as a table", async () => {
+    const items = [
+      activity({ id: "request:done-1", state: "completed", title: "Finished 1" }),
+      activity({ id: "request:done-2", state: "completed", title: "Finished 2" }),
+      activity({ id: "request:done-3", state: "completed", title: "Finished 3" }),
+    ];
+    await mount({ cardMaxItems: 2, items });
+    await click(section("Recently completed")!.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!);
+    const headers = [...section("Recently completed")!.querySelectorAll("thead th")].map((th) => th.textContent);
+    expect(headers).toEqual(["Title", "Status", "Last activity"]);
   });
 });

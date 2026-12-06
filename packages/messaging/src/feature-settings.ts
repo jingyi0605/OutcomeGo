@@ -40,6 +40,8 @@ type FeatureSettingsRow = {
   reviewerBotId?: string | null;
   plannerModel?: unknown;
   reviewerModel?: unknown;
+  utilityModel?: unknown;
+  routineModel?: unknown;
   environmentNote?: string | null;
   taskPolicy?: unknown;
   updatedAt?: Date | null;
@@ -58,6 +60,8 @@ export const featureSettingsView = (
   reviewerBotId: row?.reviewerBotId ?? null,
   plannerModel: parseInferenceModelSelection(row?.plannerModel),
   reviewerModel: parseInferenceModelSelection(row?.reviewerModel),
+  utilityModel: parseInferenceModelSelection(row?.utilityModel),
+  routineModel: parseInferenceModelSelection(row?.routineModel),
   environmentNote: row?.environmentNote ?? null,
   // Only the keys the owner changed, with anything unknown or out of range dropped. Missing keys mean "initial value".
   taskPolicy: mergeTaskPolicy(row?.taskPolicy, {}) as Record<string, number | boolean | string>,
@@ -115,6 +119,12 @@ export const updateFeatureSettings = async (
     ...(input.reviewerModel !== undefined
       ? { reviewerModel: input.reviewerModel === null ? Prisma.DbNull : (input.reviewerModel as unknown as Prisma.InputJsonValue) }
       : {}),
+    ...(input.utilityModel !== undefined
+      ? { utilityModel: input.utilityModel === null ? Prisma.DbNull : (input.utilityModel as unknown as Prisma.InputJsonValue) }
+      : {}),
+    ...(input.routineModel !== undefined
+      ? { routineModel: input.routineModel === null ? Prisma.DbNull : (input.routineModel as unknown as Prisma.InputJsonValue) }
+      : {}),
     ...(input.environmentNote !== undefined
       ? { environmentNote: input.environmentNote === null ? null : input.environmentNote }
       : {}),
@@ -130,6 +140,12 @@ export const updateFeatureSettings = async (
       : {}),
     ...(input.reviewerModel !== undefined
       ? { reviewerModel: input.reviewerModel === null ? undefined : (input.reviewerModel as unknown as Prisma.InputJsonValue) }
+      : {}),
+    ...(input.utilityModel !== undefined
+      ? { utilityModel: input.utilityModel === null ? undefined : (input.utilityModel as unknown as Prisma.InputJsonValue) }
+      : {}),
+    ...(input.routineModel !== undefined
+      ? { routineModel: input.routineModel === null ? undefined : (input.routineModel as unknown as Prisma.InputJsonValue) }
       : {}),
     ...(input.environmentNote !== undefined ? { environmentNote: input.environmentNote } : {}),
   };

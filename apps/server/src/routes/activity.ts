@@ -3,7 +3,7 @@ import { TASK_POLICY_FIELDS } from "@outcomego/contracts/task-policy";
 import { json } from "../http";
 import type { ActivityQuery, ActivityService } from "../services/activity-service";
 import type { OutcomeService } from "../services/outcome-service";
-import { run, type RouteContext } from "./context";
+import type { RouteContext } from "./context";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The window a caller may ask for is the one the owner's own setting accepts: one definition, in the policy metadata.
@@ -34,31 +34,61 @@ function parseActivityQuery(params: URLSearchParams): ActivityQuery {
 }
 
 /**
- * The owner's view of what every bot is doing (specs/004.10 design §3.8). Read-only. Authentication has already
- * established the deployment's single owner; no body and no bot credential is accepted here, and nothing in this file is
- * reachable from a bot tool.
+ * The deployment owner's activity and queue. These routes are not reachable from bot tools.
  */
-export const createActivityRoutes = (activity: ActivityService, todos?: Pick<OutcomeService, "ownerForSession" | "attention" | "digest">) => async (context: RouteContext): Promise<Response | undefined> => {
+export const createActivityRoutes = (
+  activity: ActivityService,
+  todos?: Pick<OutcomeService, "ownerForSession" | "attention" | "digest"> & Partial<Pick<OutcomeService, "upcomingTodos">>,
+) => async (context: RouteContext): Promise<Response | undefined> => {
   const { request, path, authMode, authenticatedSessionId, url } = context;
   const list = path === "/api/activity";
   const detail = path.match(/^\/api\/activity\/requests\/([^/]+)$/);
   const stop = path.match(/^\/api\/activity\/requests\/([^/]+)\/stop$/);
   const needsMe = path === "/api/needs-me";
+  const foldedWork = path === "/api/plugin-work" && request.method === "GET";
+  const acknowledgeWork = request.method === "POST" && path.match(/^\/api\/plugin-work\/([^/]+)\/acknowledge$/);
   if (stop && request.method === "POST") {
     if (authMode === "required" && !authenticatedSessionId) throw new ApiError(401, "unauthorized", "Sign in to OutcomeGo to continue");
     const requestRunId = stop[1]!;
     if (!UUID.test(requestRunId)) throw badRequest("Expected a UUID");
     return json(await activity.stopRequest(requestRunId), 200, { "cache-control": "no-store" });
   }
-  if ((!list && !detail && !needsMe) || request.method !== "GET") return undefined;
+  if (!foldedWork && !acknowledgeWork && ((!list && !detail && !needsMe) || request.method !== "GET")) return undefined;
   if (authMode === "required" && !authenticatedSessionId) throw new ApiError(401, "unauthorized", "Sign in to OutcomeGo to continue");
   const ownerId = await todos?.ownerForSession(authMode, authenticatedSessionId);
+  if (acknowledgeWork) {
+    const workId = acknowledgeWork[1]!;
+    if (!UUID.test(workId)) throw badRequest("Expected a UUID");
+    const body = await request.json().catch(() => null) as { revision?: unknown } | null;
+    const revision = body?.revision;
+    if (typeof revision !== "number" || !Number.isInteger(revision) || revision < 0 || revision > 2_147_483_647) {
+      throw badRequest("revision must be a non-negative integer");
+    }
+    return json(await activity.acknowledgePluginWork(workId, revision, ownerId ?? undefined), 200, { "cache-control": "no-store" });
+  }
+  if (foldedWork) {
+    const requestRunIds = url.searchParams.getAll("requestRunId");
+    const outcomeIds = url.searchParams.getAll("outcomeId");
+    const id = requestRunIds[0] ?? outcomeIds[0];
+    if (requestRunIds.length + outcomeIds.length !== 1 || !id || !UUID.test(id)) {
+      throw badRequest("Provide one requestRunId or outcomeId UUID");
+    }
+    const target = requestRunIds.length ? { requestRunId: id } : { outcomeId: id };
+    const query = { ...parseActivityQuery(url.searchParams), ...(ownerId ? { ownerId } : {}) };
+    return json(await activity.foldedPluginWork(target, query), 200, { "cache-control": "no-store" });
+  }
   if (needsMe) {
     const response = await activity.needsMe(undefined, ownerId ?? undefined);
     if (ownerId && todos) {
-      const [attention, digest] = await Promise.allSettled([todos.attention(ownerId), todos.digest(ownerId)]);
+      const [attention, upcoming, digest] = await Promise.allSettled([
+        todos.attention(ownerId),
+        todos.upcomingTodos ? todos.upcomingTodos(ownerId) : Promise.resolve(undefined),
+        todos.digest(ownerId),
+      ]);
       if (attention.status === "fulfilled") response.todos = attention.value;
       else console.error("todo-attention", attention.reason);
+      if (upcoming.status === "fulfilled" && upcoming.value !== undefined) response.upcomingTodos = upcoming.value;
+      else if (upcoming.status === "rejected") console.error("todo-upcoming", upcoming.reason);
       if (digest.status === "fulfilled") response.todoDigest = digest.value;
       else console.error("todo-digest", digest.reason);
     }

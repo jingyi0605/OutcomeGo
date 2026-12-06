@@ -6,8 +6,12 @@ const onceGuidance = "For a one-time arrangement, do not save a routine: one-tim
 
 const normalizeUnrelatedPromptChanges = (value: string) =>
   value
+    .replace("Use UpdateProfile's identity and identity_append fields to maintain your long-term role and standing instructions when the owner asks in your direct conversation.\n", "")
+    .replace("Your identity: the role and standing instructions you and the owner maintain. You can change it with UpdateProfile (identity or identity_append). Current text:", "Additional durable instructions:")
     .replace(/- Drafting an email[\s\S]*?- An ask covers exactly what it names:/g, "- MAIL_DRAFT_RULE\n- An ask covers exactly what it names:")
-    .replace(/- Email or messages to anyone but the user[^\n]*/g, "- MAIL_SAFETY_RULE");
+    .replace(/- Email or messages to anyone but the user[^\n]*/g, "- MAIL_SAFETY_RULE")
+    .replace(/<untrusted_tool_output source="([^"]+)">([\s\S]*?)<\/untrusted_tool_output>/g, '<cursor_untrusted_data_1337 source="$1">$2</cursor_untrusted_data_1337>')
+    .replace('If you stay silent, emit only NO_REPLY (or "(pass)") — never parenthetical notes such as "(no change.)". ', "");
 
 test("ordinary platform prompt adds only the one-time arrangement guidance to the pre-runtime baseline", async () => {
   const { instructions, ...rest } = await promptFixture("home");

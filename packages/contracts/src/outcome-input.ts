@@ -39,10 +39,24 @@ const editableFields = {
   budget: Schema.optional(Schema.NullOr(OutcomeBudgetInput.annotations(Strict))),
 };
 
-export const validateOutcomePreparation = ({ prepareAt, scheduledAt }: { prepareAt?: string | null | undefined; scheduledAt?: string | null | undefined }) =>
-  prepareAt && scheduledAt !== undefined && (!scheduledAt || Date.parse(prepareAt) >= Date.parse(scheduledAt))
-    ? { path: ["prepareAt"], message: "prepareAt must be before scheduledAt" }
-    : undefined;
+export const validateOutcomePreparation = ({
+  prepareAt,
+  scheduledAt,
+  dueAt,
+}: {
+  prepareAt?: string | null | undefined;
+  scheduledAt?: string | null | undefined;
+  dueAt?: string | null | undefined;
+}) => {
+  if (!prepareAt) return undefined;
+  if (scheduledAt && Date.parse(prepareAt) >= Date.parse(scheduledAt)) {
+    return { path: ["prepareAt"], message: "prepareAt must be before scheduledAt" };
+  }
+  if (dueAt && Date.parse(prepareAt) >= Date.parse(dueAt)) {
+    return { path: ["prepareAt"], message: "prepareAt must be before dueAt" };
+  }
+  return undefined;
+};
 
 export const CreateOutcomeFields = Schema.Struct({
   ...editableFields,
@@ -60,8 +74,8 @@ export function validateCreateOutcomeFields(input: typeof CreateOutcomeFields.Ty
   if (input.kind === "scheduled_once") {
     if (!input.scheduledAt) return { path: ["scheduledAt"], message: "scheduledAt is required for scheduled_once" };
     if (!input.description?.trim()) return { path: ["description"], message: "An execution instruction is required for scheduled_once" };
-  } else if (input.prepareAt !== undefined || input.prepareInstruction !== undefined) {
-    return { path: ["prepareAt"], message: "Preparation fields are only supported for scheduled_once" };
+  } else if (input.kind !== "todo" && (input.prepareAt !== undefined || input.prepareInstruction !== undefined)) {
+    return { path: ["prepareAt"], message: "Preparation fields are only supported for scheduled_once and todo" };
   }
   if (input.syncToMemory !== undefined && input.kind !== "note") {
     return { path: ["syncToMemory"], message: "Only notes can sync to memory" };

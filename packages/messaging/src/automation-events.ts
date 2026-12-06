@@ -1,4 +1,5 @@
 import { RE2JS } from "re2js";
+import { parseStoredTrigger } from "./automation-trigger";
 /** Normalized event contract for authenticated connector adapters. Event IDs must
  * be stable provider delivery IDs. Payload text is data, never authority. */
 export interface AutomationEvent {
@@ -124,6 +125,56 @@ export function parseAutomationEvent(raw: unknown): AutomationEvent {
 }
 const member = (filter: unknown, value?: string) =>
   !Array.isArray(filter) || !filter.length || (value !== undefined && filter.includes(value));
+
+export interface PluginWorkSubscriptionRoutine {
+  botId: string | null;
+  enabled: boolean;
+  deletedAt: Date | null;
+  pausedAt: Date | null;
+  trigger: unknown;
+}
+
+export interface PluginWorkSubscriptionTarget {
+  botId: string | null;
+  plugin: string;
+  resourceId: string;
+  actor?: string | null;
+  accountKey?: string;
+}
+
+function matchesPluginScope(
+  trigger: Record<string, unknown>,
+  scope: Pick<AutomationEvent, "plugin" | "resourceId" | "actor" | "accountKey">,
+): boolean {
+  return trigger.plugin === scope.plugin &&
+    (scope.plugin !== "whatsapp" || (typeof trigger.accountKey === "string" && trigger.accountKey === scope.accountKey)) &&
+    member(trigger.resourceIds, scope.resourceId) &&
+    member(trigger.actors, scope.actor);
+}
+
+export function hasPluginWorkSubscription(
+  routines: readonly PluginWorkSubscriptionRoutine[],
+  target: PluginWorkSubscriptionTarget,
+): boolean {
+  if (target.botId === null) return false;
+  const scope = { ...target, actor: target.actor ?? undefined };
+  return routines.some((routine) => {
+    if (routine.botId !== target.botId || !routine.enabled || routine.deletedAt || routine.pausedAt) {
+      return false;
+    }
+    let trigger: Record<string, unknown>;
+    try {
+      trigger = parseStoredTrigger(routine.trigger);
+    } catch {
+      return false;
+    }
+    const listeners = Array.isArray(trigger.listeners) && trigger.type === "group"
+      ? trigger.listeners
+      : [trigger];
+    return listeners.some((listener) => listener.type === "plugin" && matchesPluginScope(listener, scope));
+  });
+}
+
 /** userAllowlist gates who drives each kind: the PR author for PR and comment events, the
  * reviewer or the PR author for review events, the assigner for assignments, and never CI. */
 const allowlisted = (filter: unknown, event: AutomationEvent) => {
@@ -234,12 +285,6 @@ export function matchesAutomationEvent(
     }
     case "plugin":
       // The host stamps the plugin and (for WhatsApp) the account key.
-      return (
-        trigger.plugin === event.plugin &&
-        (event.plugin !== "whatsapp" || (typeof trigger.accountKey === "string" && trigger.accountKey === event.accountKey)) &&
-        member(trigger.events, event.kind) &&
-        member(trigger.resourceIds, event.resourceId) &&
-        member(trigger.actors, event.actor)
-      );
+      return matchesPluginScope(trigger, event) && member(trigger.events, event.kind);
   }
 }

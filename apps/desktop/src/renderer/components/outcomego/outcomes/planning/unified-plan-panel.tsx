@@ -18,6 +18,7 @@ export function UnifiedPlanPanel({
   busy = false,
   canPlan = true,
   scheduled = false,
+  todo = false,
   onPlan,
 }: {
   turns?: readonly OutcomeThreadTurnView[];
@@ -26,6 +27,7 @@ export function UnifiedPlanPanel({
   busy?: boolean;
   canPlan?: boolean;
   scheduled?: boolean;
+  todo?: boolean;
   onPlan: () => void;
 }) {
   const { t } = useI18n();
@@ -54,15 +56,26 @@ export function UnifiedPlanPanel({
     notesCount > 0 ? t("{count} notes", { count: notesCount }) : null,
   ].filter(Boolean);
 
+  const heading = scheduled ? "Run advice" : todo ? "Preparation brief" : "Plan";
+  const actionLabel = result
+    ? todo
+      ? "Regenerate brief"
+      : "Refresh plan"
+    : scheduled
+      ? "Generate run advice"
+      : todo
+        ? "Generate preparation brief"
+        : "Plan";
+
   return (
-    <section aria-label={t(scheduled ? "Run advice" : "Plan")} className="outcome-card space-y-3">
+    <section aria-label={t(heading)} className="outcome-card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="font-medium">{t(scheduled ? "Run advice" : "Plan")}</h3>
-          <p className="text-xs text-foreground-secondary">{t("A structured brief from the Outcome planner.")}</p>
+          <h3 className="font-medium">{t(heading)}</h3>
+          {!todo && <p className="text-xs text-foreground-secondary">{t("A structured brief from the Outcome planner.")}</p>}
         </div>
         {canPlan && !pending && <OutcomeButton variant="secondary" disabled={busy} onClick={onPlan}>
-          {t(result ? "Refresh plan" : scheduled ? "Generate run advice" : "Plan")}
+          {t(actionLabel)}
         </OutcomeButton>}
       </div>
       {pending && <p role="status" aria-live="polite">{t(scheduled ? "Advice queued…" : "Plan queued…")}</p>}

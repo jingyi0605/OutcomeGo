@@ -51,6 +51,17 @@ test.skipIf(!url)("a fresh database receives the complete current schema and can
       "outcomego_web_search_settings.strategy",
     ]);
 
+    const identityAndMemoryTables = await db.query<{ table_name: string }>(`
+      SELECT table_name FROM information_schema.tables
+      WHERE table_schema = current_schema()
+        AND table_name IN ('outcomego_bot_identity_revision', 'outcomego_bot_memory_snapshot')
+      ORDER BY table_name
+    `);
+    expect(identityAndMemoryTables.rows.map((row) => row.table_name)).toEqual([
+      "outcomego_bot_identity_revision",
+      "outcomego_bot_memory_snapshot",
+    ]);
+
     const oldProviderBackfillFiles = await Array.fromAsync(
       new Bun.Glob("prisma/migrations/*/migration.sql").scan({ cwd: join(import.meta.dirname, "..") })
     );

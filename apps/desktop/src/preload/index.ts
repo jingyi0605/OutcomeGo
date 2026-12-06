@@ -215,6 +215,8 @@ contextBridge.exposeInMainWorld("outcomego", {
   auth: {
     connectMachine: request<[serverUrl: string]>("machine:connect"),
     machineStatus: request("machine:status"),
+    testConnection: request<[serverUrl: string]>("auth:test-connection"),
+    openLocalNetworkSettings: request("local-network:open-settings"),
     signIn: request<[serverUrl: string, username: string, password: string]>("auth:sign-in"),
     signOut: request<[serverUrl: string, token: string]>("auth:sign-out"),
     readToken: async () =>

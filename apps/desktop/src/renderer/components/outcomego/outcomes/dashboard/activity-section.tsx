@@ -1,16 +1,22 @@
-import type { ActivityItem } from "@outcomego/contracts/task-overview";
+import type { ActivityItem, FoldedPluginWorkSummary, PluginWorkActivityItem, PluginWorkSyncStatus } from "@outcomego/contracts/task-overview";
 import { Bot, ChevronDown, ChevronRight, ChevronUp, Sparkles, Target, Trash2 } from "lucide-react";
-import { Fragment, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useId, useState, type ReactNode, type RefObject } from "react";
+import type { OutcomeClient } from "../../../../client/outcome-api";
 import { useI18n } from "../../../../lib/i18n";
 import {
   activityAge,
   activityCardText,
   activityPresentation,
   groupActivityByBot,
+  groupActivityByPlugin,
+  pluginWorkName,
+  pluginWorkWorkspace,
   styleForActivity,
   visibleActivity,
   type ActivityGroup,
+  type PluginActivityGroup,
 } from "./activity-state";
+import { waitingMinutes } from "./dashboard-state";
 
 /**
  * Unified "In progress" / bot activity view. Cards while the list is short, one table past the owner's limit;
@@ -20,6 +26,10 @@ import {
  */
 export interface ActivitySectionProps {
   items: readonly ActivityItem[];
+  pluginWork?: readonly PluginWorkActivityItem[] | undefined;
+  pluginWorkSync?: readonly PluginWorkSyncStatus[] | undefined;
+  outcomeFoldedWork?: Readonly<Record<string, FoldedPluginWorkSummary>> | undefined;
+  foldedPluginWork?: OutcomeClient["foldedPluginWork"];
   botName: (botId: string) => string;
   /** The picture shown before a bot's name. Nothing for work that has no bot. */
   botAvatar?: (botId: string) => ReactNode;
@@ -44,8 +54,10 @@ export interface ActivitySectionProps {
   emptyLabel?: string;
   /** Optional action shown inside the quiet empty row. */
   emptyAction?: ReactNode;
-  /** Whether to show the Show all / Show less toggle (defaults to true). */
+  /** Whether to show the Show all / Recent only toggle (defaults to true). */
   showAllToggle?: boolean;
+  /** Whether to show the Next check column/line (defaults to true; disabled for completed history). */
+  showNextCheck?: boolean;
   /** Optional secondary heading action (e.g. "View all >"). */
   viewAllAction?: { label: string; onClick: () => void };
   /** When defined, renders an Expand/Collapse toggle in the heading and hides the body while collapsed. */
@@ -125,8 +137,110 @@ function Summary({ group }: { group: ActivityGroup }) {
   return parts.length ? <span className="outcome-activity-summary">{parts.join(" · ")}</span> : null;
 }
 
+function PluginGroupTitle({ group }: { group: PluginActivityGroup }) {
+  const { t } = useI18n();
+  return <>
+    <span>{pluginWorkName(group.plugin)} · {group.workspace ?? group.account}</span>
+    {group.stale && <span className="outcome-activity-summary">
+      {group.stale.syncedAt
+        ? t("Status unknown, last synced {count} minutes ago", { count: waitingMinutes(group.stale.syncedAt) })
+        : t("Status unknown, never synced")}
+    </span>}
+  </>;
+}
+
+function PluginActivityText({ item, showWorkspace }: { item: PluginWorkActivityItem; showWorkspace?: boolean }) {
+  const { t, locale } = useI18n();
+  const source = pluginWorkName(item.plugin);
+  return <>
+    <span className="outcome-activity-title">{item.title}</span>
+    {item.display !== "interrupted" && item.summary && <span className="outcome-activity-brief">{item.summary}</span>}
+    <span className="outcome-activity-brief">
+      {t("From {source}", { source })}{showWorkspace && ` · ${pluginWorkWorkspace(item)}`}
+    </span>
+    <span className="outcome-activity-brief">
+      {item.syncedAt
+        ? <time dateTime={item.syncedAt}>{t("Last synced: {time}", { time: new Date(item.syncedAt).toLocaleString(locale) })}</time>
+        : t("Never synced")}
+    </span>
+  </>;
+}
+
+function PluginActivityCard({ item, showWorkspace }: { item: PluginWorkActivityItem; showWorkspace?: boolean }) {
+  return <li className="outcome-activity-card-item" data-plugin-activity={item.id}>
+    <div className="outcome-activity-card" title={item.display === "interrupted" ? item.title : [item.title, item.summary].filter(Boolean).join("\n")}>
+      <span className="outcome-activity-head"><PluginStateBadge item={item} /><Age at={item.lastActivityAt} /></span>
+      <PluginActivityText item={item} showWorkspace={Boolean(showWorkspace)} />
+    </div>
+  </li>;
+}
+
+function PluginStateBadge({ item }: { item: PluginWorkActivityItem }) {
+  return <StateBadge state={item.display === "working" ? "in_progress" : item.display} />;
+}
+
+type FoldedWorkProps = {
+  item: ActivityItem;
+  summary: FoldedPluginWorkSummary;
+  load: NonNullable<OutcomeClient["foldedPluginWork"]>;
+  includeAll: boolean;
+};
+
+function FoldedWorkItems({ item, summary, load, includeAll }: FoldedWorkProps) {
+  const { t } = useI18n();
+  const [items, setItems] = useState<PluginWorkActivityItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const requestRunId = item.type === "request" ? item.id.slice("request:".length) : undefined;
+  const outcomeId = item.link.id;
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    void load(requestRunId === undefined ? { outcomeId } : { requestRunId }, { includeAll }).then(
+      ({ items }) => { if (current) setItems(visibleActivity(items)); },
+      () => { if (current) { setItems(null); setFailed(true); } },
+    );
+    return () => { current = false; };
+  }, [load, requestRunId, outcomeId, includeAll, summary, retry]);
+  if (failed) return <p className="outcome-activity-brief">
+    {t("Could not load activity. Try again.")}{" "}
+    <button type="button" className="underline" onClick={() => setRetry((previous) => previous + 1)}>{t("Retry")}</button>
+  </p>;
+  if (!items) return <p role="status" className="outcome-activity-brief">{t("Loading…")}</p>;
+  if (!items.length) return <p className="outcome-activity-brief">{t("No sessions to show.")}</p>;
+  return <ul className="outcome-activity-cards">
+    {items.map((entry) => <PluginActivityCard key={entry.id} item={entry} showWorkspace />)}
+  </ul>;
+}
+
+function FoldedWork(props: FoldedWorkProps) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
+  const { total, working, waitingOwner, failed, completed } = props.summary;
+  const counts = [
+    working > 0 && t("{working} working", { working }),
+    waitingOwner > 0 && t("{count} waiting for an answer", { count: waitingOwner }),
+    failed > 0 && t("{count} failed", { count: failed }),
+    completed > 0 && t("{count} completed", { count: completed }),
+  ].filter(Boolean).join(" · ");
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return <div className="px-2 py-1" data-folded-plugin-work={props.item.id}>
+    <button type="button" className="flex items-center gap-1 text-start text-xs" aria-expanded={expanded} aria-controls={contentId}
+      onClick={() => setExpanded((previous) => !previous)}>
+      <Chevron aria-hidden="true" className="size-3 shrink-0" />
+      {t("Includes {count} DSH-WEB sessions", { count: total })}{counts && `: ${counts}`}
+    </button>
+    <div id={contentId}>{expanded && <FoldedWorkItems {...props} />}</div>
+  </div>;
+}
+
 export function ActivitySection({
   items,
+  pluginWork = [],
+  pluginWorkSync,
+  outcomeFoldedWork,
+  foldedPluginWork,
   botName,
   botAvatar,
   cardMaxItems,
@@ -142,6 +256,7 @@ export function ActivitySection({
   emptyLabel = "No bot is working right now.",
   emptyAction,
   showAllToggle = true,
+  showNextCheck = true,
   viewAllAction,
   collapsed,
   onToggleCollapsed,
@@ -170,13 +285,31 @@ export function ActivitySection({
   );
   const visible = visibleActivity(items);
   const groups = groupActivityByBot(visible, botName);
-  const presentation = activityPresentation(visible.length, cardMaxItems);
+  const pluginGroups = groupActivityByPlugin(pluginWork, pluginWorkSync);
+  const count = visible.length + pluginGroups.reduce((total, group) => total + group.items.length, 0);
+  const presentation = activityPresentation(count, cardMaxItems);
+  const summaries = new Map<string, FoldedPluginWorkSummary>();
+  const shownOutcomes = new Set<string>();
+  for (const item of visible) {
+    if (item.type === "request" && item.foldedWork?.total) summaries.set(item.id, item.foldedWork);
+    if (item.link.type !== "outcome" || shownOutcomes.has(item.link.id)) continue;
+    const summary = outcomeFoldedWork?.[item.link.id];
+    if (summary?.total) {
+      summaries.set(item.id, summary);
+      shownOutcomes.add(item.link.id);
+    }
+  }
+  const folded = (item: ActivityItem) => {
+    const summary = summaries.get(item.id);
+    return summary && foldedPluginWork && <FoldedWork item={item} summary={summary} load={foldedPluginWork} includeAll={showAll} />;
+  };
   const removable = (item: ActivityItem) => Boolean(onRemove && (canRemove ? canRemove(item) : item.type === "request"));
   const hasRemovable = visible.some(removable);
+  const columnCount = 3 + (showNextCheck ? 1 : 0) + (hasRemovable ? 1 : 0);
   const removeTitle = (item: ActivityItem) =>
     t(item.state === "completed" ? "Remove this record" : "Stop and remove this record");
   const collapsible = collapsed !== undefined && onToggleCollapsed !== undefined;
-  const isCollapsed = Boolean(collapsible && collapsed);
+  const isCollapsed = Boolean(collapsed);
   const CollapseChevron = isCollapsed ? ChevronDown : ChevronUp;
 
   return (
@@ -184,13 +317,19 @@ export function ActivitySection({
       <div className="outcome-dash-heading">
         <h2>
           {t(title)}
-          {visible.length > 0 && <span>{visible.length}</span>}
+          {count > 0 && <span>{count}</span>}
         </h2>
         {(showAllToggle || viewAllAction || collapsible) && (
           <div className="outcome-dash-heading-actions">
             {showAllToggle && (
-              <button type="button" data-dash="" aria-pressed={showAll} onClick={onToggleAll}>
-                {t(showAll ? "Show less" : "Show all")}
+              <button
+                type="button"
+                data-dash=""
+                aria-pressed={showAll}
+                title={t(showAll ? "Hide paused and older activity" : "Include paused and older activity")}
+                onClick={onToggleAll}
+              >
+                {t(showAll ? "Recent only" : "Show all")}
               </button>
             )}
             {viewAllAction && (
@@ -209,7 +348,7 @@ export function ActivitySection({
         )}
       </div>
       {!isCollapsed && description && <p className="outcome-activity-description">{t(description)}</p>}
-      {!isCollapsed && groups.length === 0 && (
+      {!isCollapsed && groups.length === 0 && pluginGroups.length === 0 && (
         <div className="outcome-dash-empty" role="status">
           <Target aria-hidden="true" className="size-4" strokeWidth={1.6} />
           {t(emptyLabel)}
@@ -217,7 +356,7 @@ export function ActivitySection({
         </div>
       )}
 
-      {!isCollapsed && presentation === "cards" && groups.length > 0 && (
+      {!isCollapsed && presentation === "cards" && (groups.length > 0 || pluginGroups.length > 0) && (
         <div className="outcome-activity-groups">
           {groups.map((group) => (
             <div key={group.botId} className="outcome-activity-group">
@@ -230,6 +369,8 @@ export function ActivitySection({
                 {group.items.map((item) => {
                   const showRemove = removable(item);
                   const text = activityCardText(item);
+                  const nestedWork = folded(item);
+                  const cardClassName = nestedWork ? "outcome-activity-card h-auto!" : "outcome-activity-card";
                   const body = (
                     <>
                       <span className="outcome-activity-head">
@@ -239,23 +380,32 @@ export function ActivitySection({
                       </span>
                       <span className="outcome-activity-title">{text.title}</span>
                       {text.brief && <span className="outcome-activity-brief">{text.brief}</span>}
-                      <Extras item={item} next={nextLine(item)} />
+                      <Extras item={item} next={showNextCheck ? nextLine(item) : null} />
                     </>
                   );
                   return (
-                    <li key={item.id} className="outcome-activity-card-item" data-removable={showRemove || undefined}>
+                    <li key={item.id} className={`outcome-activity-card-item${nestedWork ? " flex flex-col" : ""}`} data-removable={showRemove || undefined}>
                       {canOpen(item) ? (
-                        <button type="button" data-dash="" className="outcome-activity-card" title={text.full} onClick={() => onOpen(item)}>
+                        <button type="button" data-dash="" className={cardClassName} title={text.full} onClick={() => onOpen(item)}>
                           {body}
                         </button>
                       ) : (
-                        <div className="outcome-activity-card" title={text.full}>{body}</div>
+                        <div className={cardClassName} title={text.full}>{body}</div>
                       )}
                       {showRemove && removeButton(item)}
+                      {nestedWork}
                     </li>
                   );
                 })}
               </ul>
+            </div>
+          ))}
+          {pluginGroups.map((group) => (
+            <div key={group.key} className="outcome-activity-group" data-plugin-activity-group="">
+              <h3><PluginGroupTitle group={group} /></h3>
+              {group.items.length > 0 && <ul className="outcome-activity-cards">
+                {group.items.map((item) => <PluginActivityCard key={item.id} item={item} />)}
+              </ul>}
             </div>
           ))}
         </div>
@@ -268,14 +418,14 @@ export function ActivitySection({
               <th scope="col">{t("Title")}</th>
               <th scope="col">{t("Status")}</th>
               <th scope="col">{t("Last activity")}</th>
-              <th scope="col">{t("Next check")}</th>
+              {showNextCheck && <th scope="col">{t("Next check")}</th>}
               {hasRemovable && <th scope="col" aria-label={t("Actions")} />}
             </tr>
           </thead>
           {groups.map((group) => (
             <tbody key={group.botId}>
               <tr className="outcome-activity-grouprow">
-                <th scope="rowgroup" colSpan={hasRemovable ? 5 : 4}>
+                <th scope="rowgroup" colSpan={columnCount}>
                   <span className="outcome-activity-bot">
                     {group.botId && botAvatar?.(group.botId)}
                     {group.name}
@@ -306,10 +456,11 @@ export function ActivitySection({
                         ) : (
                           facts
                         )}
+                        {folded(item)}
                       </td>
                       <td><StateBadge state={item.state} /></td>
                       <td><Age at={item.lastActivityAt} /></td>
-                      <td>{item.nextCheckAt ? shortTime(item.nextCheckAt) : "—"}</td>
+                      {showNextCheck && <td>{item.nextCheckAt ? shortTime(item.nextCheckAt) : "—"}</td>}
                       {hasRemovable && (
                         <td className="outcome-activity-table-act">{removable(item) && removeButton(item, true)}</td>
                       )}
@@ -317,6 +468,22 @@ export function ActivitySection({
                   </Fragment>
                 );
               })}
+            </tbody>
+          ))}
+          {pluginGroups.map((group) => (
+            <tbody key={group.key} data-plugin-activity-group="">
+              <tr className="outcome-activity-grouprow">
+                <th scope="rowgroup" colSpan={columnCount}><PluginGroupTitle group={group} /></th>
+              </tr>
+              {group.items.map((item) => (
+                <tr key={item.id} data-plugin-activity={item.id}>
+                  <td><PluginActivityText item={item} /></td>
+                  <td><PluginStateBadge item={item} /></td>
+                  <td><Age at={item.lastActivityAt} /></td>
+                  {showNextCheck && <td>—</td>}
+                  {hasRemovable && <td />}
+                </tr>
+              ))}
             </tbody>
           ))}
         </table>

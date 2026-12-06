@@ -235,5 +235,18 @@ It's your turn, Bot. If these messages address you or ask you to do something, y
 test("group pass prefix cleanup preserves meaningful contributions and normal Unicode text", () => {
   expect(normalizeGroupAgentMessage("(pass) — revised answer")).toEqual({ status: "message", content: "revised answer" });
   expect(normalizeGroupAgentMessage("(pass) I agree")).toEqual({ status: "message", content: "I agree" });
+  expect(normalizeGroupAgentMessage("（beta.8 刚报过。）要我顺手核一下吗？")).toEqual({
+    status: "message",
+    content: "要我顺手核一下吗？",
+  });
   expect(normalizeGroupAgentMessage("日本語 🙂")).toEqual({ status: "message", content: "日本語 🙂" });
+  for (const silent of [
+    "NO_REPLY",
+    "(no change.)",
+    "（这条刚报过，不重复。）",
+    "（没有需要你处理的事项，这条就不打扰你了。）",
+    "（无需回复）",
+  ]) {
+    expect(normalizeGroupAgentMessage(silent)).toEqual({ status: "pass", content: "" });
+  }
 });

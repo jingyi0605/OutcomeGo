@@ -30,8 +30,9 @@ test("memory changes survive a closed pane, stay bot-scoped, and clear only when
   expect(reads).toBe(0);
   refreshMemoryViews();
   refreshMemoryViews({ ...event("indicator-a"), topic: "snapshot.required" });
+  refreshMemoryViews({ ...event("indicator-a"), topic: "memory.curation.changed" });
   expect(hasUnseenMemoryChange("indicator-a")).toBe(false);
-  expect(reads).toBe(2);
+  expect(reads).toBe(3);
   stopNotices();
   stopReads();
   acknowledgeMemoryChanges("indicator-b");

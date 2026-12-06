@@ -2,7 +2,7 @@ import Foundation
 
 /// The server's model ("inference") settings and provider sign-ins, as in
 /// packages/contracts/src/inference.ts.
-public struct InferenceSelection: Codable, Sendable, Equatable {
+public struct InferenceSelection: Codable, Sendable, Hashable {
   public var providerId: String
   /// Empty until a model is chosen from a connected provider's catalog.
   public var modelId: String
@@ -11,6 +11,50 @@ public struct InferenceSelection: Codable, Sendable, Equatable {
     self.providerId = providerId
     self.modelId = modelId
     self.reasoning = reasoning
+  }
+}
+
+/// A per-bot or per-role model override; nil means follow the server global model.
+public struct BotModelSelection: Codable, Sendable, Hashable {
+  public var providerId: String
+  public var modelId: String
+  public var reasoning: String?
+  public init(providerId: String, modelId: String, reasoning: String? = nil) {
+    self.providerId = providerId
+    self.modelId = modelId
+    self.reasoning = reasoning
+  }
+  /// Body for `PATCH /api/v0/bots/:id` to set or clear (`nil`) a bot's dedicated model.
+  public static func patchBody(_ selection: BotModelSelection?) -> JSON {
+    guard let selection else { return .object(["model": .null]) }
+    var object: [String: JSON] = [
+      "providerId": .string(selection.providerId.trimmingCharacters(in: .whitespacesAndNewlines)),
+      "modelId": .string(selection.modelId.trimmingCharacters(in: .whitespacesAndNewlines)),
+    ]
+    if let reasoning = selection.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !reasoning.isEmpty
+    {
+      object["reasoning"] = .string(reasoning)
+    }
+    return .object(["model": .object(object)])
+  }
+}
+
+public struct InferenceFallbackRecord: Codable, Sendable, Hashable {
+  public var fromLevel: String
+  public var toLevel: String
+  public var requestedProviderId: String
+  public var requestedModelId: String
+  public var reason: String
+  public init(
+    fromLevel: String, toLevel: String, requestedProviderId: String, requestedModelId: String,
+    reason: String
+  ) {
+    self.fromLevel = fromLevel
+    self.toLevel = toLevel
+    self.requestedProviderId = requestedProviderId
+    self.requestedModelId = requestedModelId
+    self.reason = reason
   }
 }
 
@@ -456,6 +500,8 @@ public struct FeaturedProvider: Sendable, Hashable, Identifiable {
 }
 
 public enum ModelSetupCatalog {
+  /// All supported Pi reasoning levels in contract order.
+  public static let reasoningLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
   /// Subscription sign-ins, named for the plan rather than the tool that uses it.
   public static let planNames = ["openai-codex": "ChatGPT", "claude-code": "Claude"]
   /// Same providers, order and copy as desktop's FEATURED_PROVIDERS.

@@ -5415,6 +5415,33 @@
     "Use a separate edit model" : {
       "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "使用独立改图模型" } } }
     },
+    "Use global model" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "跟随全局模型" } } }
+    },
+    "Effective model" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "当前生效模型" } } }
+    },
+    "Choose a dedicated model suited to this bot's role, or clear to follow global settings." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "为该机器人选择专属模型，或清除以跟随全局设置。" } } }
+    },
+    "Configured model is unavailable; falling back cleanly." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "已配置的模型当前不可用，已自动回退。" } } }
+    },
+    "Configure generation model" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "前往配置生图模型" } } }
+    },
+    "Configure a generation model in Settings → Image generation first." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请先在「设置 → 图片生成」配置生图模型。" } } }
+    },
+    "This model manages reasoning automatically." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "此模型自动管理推理强度。" } } }
+    },
+    "Minimal" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "极低" } } }
+    },
+    "Max" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "最高" } } }
+    },
     "Image unavailable." : {
       "localizations" : {
         "zh-Hans" : {

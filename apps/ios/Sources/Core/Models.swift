@@ -93,6 +93,9 @@ public struct Bot: Codable, Identifiable, Sendable, Hashable {
   public var conversationId: String
   public var dmChannelId: String
   public var updatedAt: String?
+  public var model: BotModelSelection? = nil
+  public var effectiveModel: InferenceSelection? = nil
+  public var inferenceFallback: InferenceFallbackRecord? = nil
 }
 public struct Channel: Codable, Identifiable, Sendable, Hashable {
   public struct Member: Codable, Sendable, Hashable {
@@ -142,6 +145,10 @@ public struct Message: Codable, Identifiable, Sendable, Hashable {
   /// A reply cut off by a restart; the content is the notice to show.
   public var isInterruptedNotice: Bool {
     sender == "system" && metadata["event"]["type"].string == "turn-interrupted"
+  }
+  public var identityChangeNotice: String? {
+    guard sender == "system", metadata["event"]["type"].string == "identity-changed" else { return nil }
+    return content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Identity updated" : content
   }
   /// The realtime voice session that produced this message, or nil for ordinary messages.
   public var voiceSessionID: String? {

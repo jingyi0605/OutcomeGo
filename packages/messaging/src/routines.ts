@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { matchesAutomationEvent, parseAutomationEvent, type AutomationEvent } from "./automation-events";
-import { ApiError, type RoutineExecutionView, type RoutineView } from "@outcomego/contracts";
+import { ApiError, type InferenceModelSelection, type RoutineExecutionView, type RoutineView } from "@outcomego/contracts";
+import { parseInferenceModelSelection } from "./feature-settings";
 import { Prisma, type PrismaClient } from "@outcomego/db";
 import { CronExpressionParser } from "cron-parser";
 import { describeTrigger } from "@outcomego/contracts/reference-main-parsers";
@@ -73,6 +74,7 @@ export interface RoutineMutationInput {
   trigger?: unknown;
   presentation?: unknown;
   enabled?: boolean;
+  model?: InferenceModelSelection | null;
   expectedRevision?: number;
   source?: "agent" | "ui";
 }
@@ -855,6 +857,19 @@ const executionView = (execution: {
   createdAt: execution.createdAt.toISOString(),
 });
 
+const routineModelSelection = (routine: {
+  inferenceProvider?: string | null;
+  inferenceModel?: string | null;
+  inferenceReasoning?: string | null;
+}): InferenceModelSelection | null =>
+  routine.inferenceProvider && routine.inferenceModel
+    ? parseInferenceModelSelection({
+        providerId: routine.inferenceProvider,
+        modelId: routine.inferenceModel,
+        ...(routine.inferenceReasoning ? { reasoning: routine.inferenceReasoning } : {}),
+      })
+    : null;
+
 const uiView = (routine: {
   id: string;
   slug: string;
@@ -875,6 +890,9 @@ const uiView = (routine: {
   lastRunAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  inferenceProvider?: string | null;
+  inferenceModel?: string | null;
+  inferenceReasoning?: string | null;
   trigger: unknown;
   triggerPresentation: unknown;
   executions?: Array<Parameters<typeof executionView>[0]>;
@@ -904,6 +922,7 @@ const uiView = (routine: {
     createdAt: routine.createdAt.toISOString(),
     updatedAt: routine.updatedAt.toISOString(),
     latestExecution: routine.executions?.[0] ? executionView(routine.executions[0]) : null,
+    model: routineModelSelection(routine),
     trigger: routine.trigger,
     triggerPresentation: routine.triggerPresentation,
   };
@@ -1564,6 +1583,13 @@ export class RoutineService {
       for (const slug of fileSlugs) occupied.add(slug);
       const slug = uniqueSlug(name, "automation", occupied);
       const now = new Date();
+      const modelFields = input.model
+        ? {
+            inferenceProvider: input.model.providerId,
+            inferenceModel: input.model.modelId,
+            inferenceReasoning: input.model.reasoning ?? null,
+          }
+        : {};
       const routine = await tx.routine.create({
         data: {
           ...routineOwnerData(owner),
@@ -1574,6 +1600,7 @@ export class RoutineService {
           triggerPresentation: jsonInput(input.presentation ?? { version: 1, trigger }),
           provenance: input.source === "ui" ? "user" : "untrusted",
           ...schedule,
+          ...modelFields,
           enabled,
           nextRunAt:
             enabled && schedule.scheduleKind !== "event"
@@ -1670,6 +1697,16 @@ export class RoutineService {
       const enabledChanged = enabled !== current.enabled;
       const revision = current.revision + 1;
       const now = new Date();
+      const modelUpdate =
+        input.model === undefined
+          ? {}
+          : input.model === null
+            ? { inferenceProvider: null, inferenceModel: null, inferenceReasoning: null }
+            : {
+                inferenceProvider: input.model.providerId,
+                inferenceModel: input.model.modelId,
+                inferenceReasoning: input.model.reasoning ?? null,
+              };
       const routine = await tx.routine.update({
         where: { id: current.id },
         data: {
@@ -1683,6 +1720,7 @@ export class RoutineService {
                 ? jsonInput(scheduleChanged ? { version: 1, trigger } : current.triggerPresentation)
                 : Prisma.JsonNull,
           ...schedule,
+          ...modelUpdate,
           enabled,
           validationError: definitionProvided ? null : current.validationError,
           provenance: input.source === "ui" ? "user" : current.provenance,
@@ -1950,31 +1988,7 @@ export class RoutineService {
           return { didDispatch: false, roundId: null as string | null };
         }
         if (active > 0) {
-          const execution = await tx.routineExecution.create({
-            data: {
-              routineId: routine.id,
-              routineRevisionId: revision.id,
-              kind: "scheduled",
-              status: "skipped",
-              dedupeKey,
-              scheduledFor,
-              completedAt: now,
-              skipReason: "overlap",
-            },
-          });
-          await tx.routine.update({
-            where: { id: routine.id },
-            data: {
-              runLedger: appendRoutineRunLedger(routine.runLedger, {
-                id: execution.id,
-                trigger: "schedule",
-                startedAt: now.getTime(),
-                finishedAt: now.getTime(),
-                status: "error",
-                detail: "overlap",
-              }),
-            },
-          });
+          await recordRoutineSkip(tx, routine, revision.id, "scheduled", dedupeKey, scheduledFor, now, "overlap");
           return { didDispatch: false, roundId: null as string | null };
         }
         const channel =
@@ -2123,4 +2137,20 @@ export class RoutineService {
       await tx.event.create({ data: { topic: "routine.execution.failed", entityId: execution.id, payload: { executionId: execution.id, routineId: id, error } } });
     });
   }
+}
+
+async function recordRoutineSkip(
+  tx: Prisma.TransactionClient, routine: { id: string; runLedger: unknown }, routineRevisionId: string,
+  kind: "test" | "scheduled", dedupeKey: string, scheduledFor: Date, at: Date, skipReason: "overlap",
+) {
+  const execution = await tx.routineExecution.create({ data: {
+    routineId: routine.id, routineRevisionId, kind, status: "skipped", dedupeKey, scheduledFor, completedAt: at, skipReason,
+  } });
+  await tx.routine.update({ where: { id: routine.id }, data: {
+    runLedger: appendRoutineRunLedger(routine.runLedger, {
+      id: execution.id, trigger: kind === "test" ? "manual" : "schedule", startedAt: at.getTime(), finishedAt: at.getTime(),
+      status: "error", detail: skipReason,
+    }),
+  } });
+  return execution;
 }

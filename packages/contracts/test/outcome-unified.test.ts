@@ -96,6 +96,8 @@ describe("unified Outcome request inputs", () => {
     expect(() => create({ ...scheduled, scheduledAt: WHEN, prepareAt: WHEN })).toThrow();
     expect(() => create({ ...scheduled, scheduledAt: WHEN, description: " " })).toThrow();
     expect(() => create({ ...request, kind: "todo", title: "Todo", kindMeta: { authorizedByMessageId: ID } })).toThrow();
+    expect(create({ ...request, kind: "todo", title: "Prep todo", dueAt: WHEN, prepareAt: EARLIER }).prepareAt).toBe(EARLIER);
+    expect(() => create({ ...request, kind: "todo", title: "Bad prep", dueAt: WHEN, prepareAt: WHEN })).toThrow();
   });
 
   test("accepts text-only and asset-only intake and rejects empty or spoofed attachments", () => {

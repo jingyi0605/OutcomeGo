@@ -6,13 +6,25 @@ DSH-WEB 插件通过 OutcomeGo 的 Remote MCP 运行时连接 DSH-WEB 服务。M
 
 在插件账号设置中填写 DSH-WEB MCP HTTP 端点和服务端签发的 API Key。局域网私有 IP（如 `http://10.0.0.42:3010/mcp`）可使用 HTTP；公网 IP 和域名（含 `.local`）必须使用 HTTPS。使用 `localhost` 时，DSH-WEB 必须在发起 MCP 请求的 OutcomeGo 服务所处的同一网络环境里。HTTP 不加密，请仅在可信网络使用；凭证由 OutcomeGo 按账号保存，不属于插件包内容。
 
-连接成功后，OutcomeGo 会读取服务端实际公布的工具及输入 Schema。服务端未实现或未开放的工具不会由插件伪造。
+连接成功后，OutcomeGo 会读取服务端实际公布的工具及输入 Schema。升级到插件 `0.2.0` 后，已连接的账号可继续使用原有 MCP URL 和 API Key。
+
+## 与活动视图的关系
+
+OutcomeGo 自动跟踪受管理的未隐藏工作区中的会话，跳过空白会话和子代理会话。可在账号设置的「不跟踪的工作区」中填写逗号分隔的工作区 ID。DSH-WEB `v0.2.3-beta.8` 提供工作区隐藏和提问等待标记。旧版缺少隐藏标记时，请在这里显式排除隐藏的工作区。缺少等待标记时，仍可通过问题查询核对待答问题。
+
+能关联到当前请求或目标的 Bot 会话会折叠在该请求或目标下。Bot 汇报时更新「请求进展」。同一会话无需另建目标或待办。
+
+Webhook 密钥留空时，活动视图进入纯轮询模式，通过 MCP 显示运行状态和待答问题。轮询缺少完成、失败、中断和原生权限请求的事件细节。同步中断超过阈值后，活动视图标记「状态未知」，「需要我」暂时移除该连接的会话项，直到同步恢复。
 
 ## 事件订阅
 
-不使用 Webhook，也不需要公网地址。OutcomeGo 宿主支持插件事件轮询（Spec 005.4）：插件声明 `events`，宿主定期调用 DSH-WEB 的 `session_events` 并把事件交给订阅它的 Bot 的 routine；Bot 通过触发器 `{ "type": "plugin", "plugin": "dsh-web", "resourceIds": [...] }` 订阅。
+DSH-WEB 通过 Webhook 投递事件。OutcomeGo 使用通过验签且在跟踪范围内的事件更新活动视图，并唤醒匹配订阅的 Bot。Bot 可通过触发器 `{ "type": "plugin", "plugin": "dsh-web", "resourceIds": [...] }` 订阅。完整用法见文末技能文档。
 
-`plugin.json` 已声明 `events`（`session_events`，每 60 秒）。DSH-WEB 的版本如果还没有 `session_events`，OutcomeGo 会安静地每 15 分钟检查一次，不报错；后端升级后订阅自动生效，无需更新插件。在此之前，Bot 用 `session_list`、`message_status` 查询状态。订阅方法见 [Bot 使用技能](skills/dsh-web/SKILL.md)。
+1. 在 OutcomeGo 的「设置 → 服务」填入 DSH-WEB 能访问的「Webhook 接收服务地址」，再从 DSH-WEB 插件的账号设置复制完整接收地址。
+2. 在 DSH-WEB 的「消息通知（Webhook）」中创建并启用目的地，填入该地址。建议选定需要的工作区，并只勾选 `session.completed`、`session.failed`、`session.question_asked`、`session.permission_requested`。
+3. 复制 DSH-WEB 创建目的地时生成的密钥，粘贴到 OutcomeGo 对应账号的「Webhook 密钥」并保存。回到 DSH-WEB 发送测试，确认 OutcomeGo 显示的最近接收时间有更新。
+
+配置了 Webhook 密钥的账号会跳过旧的宿主事件轮询声明，避免重复唤醒。未配置密钥的账号保留该声明的兼容能力，DSH-WEB 缺少 `session_events` 时只会静默探测。活动视图的状态轮询独立运行。
 
 ## 当前边界
 
@@ -20,6 +32,6 @@ DSH-WEB 插件通过 OutcomeGo 的 Remote MCP 运行时连接 DSH-WEB 服务。M
 - `plugin.json` 中 `tools` 保持空数组，具体可用工具及 `session_create` / `session_continue` 的 `agentId`、优先级与队列回执支持，以连接的 DSH-WEB MCP 服务实际发现结果与 Schema 为准。
 - `session_history`（读会话历史）与 `session_search`（搜索会话）仅覆盖 DSH-WEB 受管理工作区内的未归档会话；`session_search` 受后端先在 Host 最多取 20 个再过滤的限制，可能出现返回数量少于 `limit` 但 `hasMore` 为 `true` 的情况。
 - OutcomeGo 通用 Remote MCP 调用时限由宿主运行时管理；插件不能单独把调用时限改为 30 秒。
-- 事件订阅依赖 DSH-WEB 提供 `session_events`；该工具由 OutcomeGo 宿主调用并对 Bot 隐藏，不计入 22 个工具。事件延迟约等于轮询间隔（60 秒），只收连接之后的事件。
+- Webhook 投递失败且用尽重试后，漏掉的事件不会补发。状态轮询会继续核对会话现状。
 
 详见 [Bot 使用技能](skills/dsh-web/SKILL.md)。

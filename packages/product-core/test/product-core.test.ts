@@ -5,6 +5,8 @@ import {
   collapseA2ATimeline,
   collapseVoiceTimeline,
   createSnapshotIndex,
+  channelIdentityChangedEventFor,
+  channelMessageSummary,
   deriveThreads,
   selectChannelRows,
 } from "../src";
@@ -82,6 +84,14 @@ const snapshot = (): ClientSnapshot => ({
     inference: "ready",
     transcription: "missing",
   },
+});
+
+test("identity timeline events parse and summarize as readable text", () => {
+  const event = { type: "identity-changed", revisionId: crypto.randomUUID(), previousRevisionId: null, source: "bot", length: 42 } as const;
+  const value = { ...message("1", { type: "event", event }), sender: "system", content: "Identity updated" } as const;
+  expect(channelIdentityChangedEventFor(value)).toEqual(event);
+  expect(channelMessageSummary(value)).toBe("Identity updated");
+  expect(channelIdentityChangedEventFor({ ...value, sender: "user" })).toBeNull();
 });
 
 describe("portable product projections", () => {

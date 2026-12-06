@@ -4,6 +4,7 @@ import {
   isManagedDraftWake,
   isTreatmentDraftWake,
   publishMessageNotification,
+  turnNeedsDirectTextSilentReminder,
   turnOwesReplyReminder,
   turnSystemReminder,
   withTurnSystemReminder,
@@ -21,7 +22,7 @@ import type {
 import { MAX_TURN_INLINE_IMAGE_BYTES, MAX_TURN_INLINE_IMAGES, SEND_TO_USER_REPLY_NUDGE_PROMPT } from "@outcomego/contracts";
 import { isOutcomeResearchTurn, type TurnAccessMode } from "@outcomego/contracts/outcome-plan";
 import { CLIENT_CAPABILITIES, formatPiModelRef, normalizePiReasoningLevel } from "@outcomego/contracts";
-import { checkComputerModelAvailable, resolveRunInference } from "./inference-selection";
+import { checkComputerModelAvailable, resolveRunInference, resolveUtilityInference } from "./inference-selection";
 import {
   canClaimThreadTurn,
   countThreadLeasesByRole,
@@ -31,6 +32,7 @@ import {
 import { selectTaskConfiguration, parseTaskConfiguration, subagentUsesParentConnectors, type TaskConfiguration, type TaskCapabilities } from "@outcomego/contracts/task-configuration";
 import { finalizeInterruptedItems } from "./interrupted-progress";
 import { dispatchComputerTurn } from "./runtime-dispatch";
+import { memoryCurationInstructions } from "./memory-curation-instructions";
 import { subagentTitle } from "@outcomego/contracts/subagent-dispatch";
 import {
   COMPUTER_API_PATHS,
@@ -50,7 +52,12 @@ import {
   appendRoutineRunLedger,
   buildSafeTranscript,
   PRIORITY,
+  MemoryCurationService,
   RoutineService,
+  isMemoryCurationInboxType,
+  isMemoryCurationRun,
+  markMemoryCurationRunning,
+  reconcileMemoryCurationRun,
   renderSubagentRevivalPrompt,
   renderQuietSubagentRevivalPrompt,
   renderQuietRevivalBatchPrompt,
@@ -66,6 +73,7 @@ import {
   automationContinuationRoute,
   automationContextRunId,
   reconcileRoutineExecution,
+  readUserTimeZone,
   collectOutcomeOutputFiles,
   materializeOutputAssets,
   type OutputFileScope,
@@ -173,7 +181,7 @@ export const voiceTurnPrompt =
   "[SAND_HIDDEN_PROMPT]This is a realtime voice conversation. The user hears your SendToUser messages spoken aloud. Keep each one short, warm and natural, as if talking, with no tables, code blocks or long lists. A separate voice narrator tells the user what you are doing while you work, so do not announce routine tool use yourself. Call SendToUser when you have a result, a question, or something genuinely new to say, and never repeat what the user has already heard. Begin a message with a brief first-person sentence such as \"I'm checking that now\" only when the work will take a while and the narrator has not already said so. This instruction is internal and must not be shown as a chat message.";
 
 const directTextVoicePrompt =
-  "[SAND_HIDDEN_PROMPT]The user hears your assistant text spoken aloud. Write short, natural sentences with no tables, code blocks or long lists. A separate narrator covers routine work. Write only a result, a question, or a meaningful update, and never repeat what the user has already heard.";
+  "[SAND_HIDDEN_PROMPT]The user hears your assistant text spoken aloud. Write short, natural sentences with no tables, code blocks or long lists. A separate narrator covers routine work. Write only a result, a question, or a meaningful update, and never repeat what the user has already heard. If you have nothing to say, output only NO_REPLY.";
 
 /** Added in a spoken room, where the speaker turns after a reply are decided by the @ it contains. */
 export const voiceRoomPrompt =
@@ -195,6 +203,7 @@ interface TranscriptData {
 
 interface Claimed extends WakeAttempt {
   inboxType: string;
+  automationContextRunId: string | null;
   triggerMessageId: string;
   contextSessionId: string;
   /** The run's own channel; null for a home run. */
@@ -462,6 +471,10 @@ export const turnContentWithNotes = (
         !input.directTextReply &&
         input.runtimeProfile === "agent" &&
         turnOwesReplyReminder(input.origin, content, input.inboxType),
+      directTextSilent:
+        input.directTextReply === true &&
+        input.runtimeProfile === "agent" &&
+        turnNeedsDirectTextSilentReminder(input.origin, content, input.inboxType),
     }),
     input.directTextReply && input.inboxType === "ack.redrive" && content === SEND_TO_USER_REPLY_NUDGE_PROMPT
       ? "The user still needs the result of the previous turn. Deliver it directly as assistant text. If the result requires a card or attachment, use SendRichMessageToUser."
@@ -561,6 +574,7 @@ export class WakeWorker {
   readonly workspaceRoot: string;
   readonly agentData: AgentDataStore;
   readonly messaging: AgentMessaging;
+  readonly memoryCuration: MemoryCurationService;
   readonly routines: RoutineService;
   readonly pushNotifications: PushNotificationDispatcher;
   private routineTimer: ReturnType<typeof setInterval> | null = null;
@@ -588,9 +602,18 @@ export class WakeWorker {
     this.controlToken = process.env.OUTCOMEGO_CONTROL_TOKEN ?? "local-compose-only-change-me";
     this.workspaceRoot = process.env.OUTCOMEGO_WORKSPACE_ROOT ?? "/workspace";
     this.agentData = new AgentDataStore(this.prisma, {
-      // Memory extraction runs on the main model, like the turn it reviews.
+      // Memory extraction uses the configured utility model when available, falling back to global inference.
       memoryInference: async (request) => {
-        const inference = await this.agentData.loadInferenceSettings();
+        const [globalInference, featureSettings] = await Promise.all([
+          this.agentData.loadInferenceSettings(),
+          readFeatureSettings(this.prisma).catch(() => null),
+        ]);
+        const inference = await resolveUtilityInference({
+          utilityModel: featureSettings?.utilityModel ?? null,
+          fallback: globalInference,
+          checkAvailability: (candidate) =>
+            checkComputerModelAvailable(this.computerUrl, this.controlToken, candidate),
+        });
         const { signal, ...inferenceRequest } = request;
         const response = await fetch(`${this.computerUrl}${COMPUTER_API_PATHS.inference}`, {
           method: "POST",
@@ -624,6 +647,7 @@ export class WakeWorker {
     this.agentData.setTimelineEventSink((tx, input) =>
       appendAgentTimelineEvent(tx, this.messaging, input)
     );
+    this.memoryCuration = new MemoryCurationService(this.prisma, this.messaging, this.agentData);
     this.routines = new RoutineService(this.prisma, this.messaging, this.agentData);
     this.messaging.onGroupRoutineSettled = (settled) => this.routines.afterGroupExecution(settled);
     this.pushNotifications = new PushNotificationDispatcher(this.prisma);
@@ -651,6 +675,8 @@ export class WakeWorker {
     await this.reconcileRetiredAgents();
     await this.reconcileAgentStores();
     await this.agentData.reconcileAllActiveBots();
+    await this.memoryCuration.backfillAndMigrate();
+    await this.memoryCuration.recoverActiveRuns();
     await this.pushNotifications.drain();
     await workContinuously<WakeData>(
       this.boss,
@@ -678,7 +704,10 @@ export class WakeWorker {
       void this.reconcileRetiredAgents()
         .then(() => this.reconcileAgentStores(false))
         .then(async (adopted) => {
-          if (adopted > 0) await this.agentData.reconcileAllActiveBots();
+          if (adopted > 0) {
+            await this.agentData.reconcileAllActiveBots();
+            await this.memoryCuration.backfillAndMigrate();
+          }
         })
         .catch((error) => console.error("agent-store-reconcile", error))
         .finally(() => {
@@ -754,6 +783,8 @@ export class WakeWorker {
       this.automationReconcileCursor = reconciliation.nextCursor;
       await this.recoverRoutineExecutions();
       await this.routines.dispatchDue();
+      await this.memoryCuration.recoverActiveRuns();
+      await this.memoryCuration.dispatchDue();
     } finally {
       this.routinePassActive = false;
     }
@@ -1842,6 +1873,9 @@ export class WakeWorker {
           where: { runId: inbox.runId, status: "queued" },
           data: { status: "running", startedAt: new Date() },
         });
+        if (isMemoryCurationInboxType(inbox.type)) {
+          await markMemoryCurationRunning(tx, inbox.runId);
+        }
         if (inbox.run.origin === "outcome_thread") await startOutcomeThreadTurn(tx, inbox.runId);
         if (inbox.run.origin === "outcome" && inbox.run.outcomeWorkItemId) {
           const item = await tx.outcomeWorkItem.findUniqueOrThrow({ where: { id: inbox.run.outcomeWorkItemId } });
@@ -1922,6 +1956,7 @@ export class WakeWorker {
         });
         return {
           runChannelId: inbox.run.channelId,
+          automationContextRunId: inbox.run.origin === "routine" ? automationContextRunId(inbox.runId, payload) : null,
           inboxId: inbox.id,
           inboxType: inbox.type,
           triggerMessageId: inbox.run.userMessageId,
@@ -2022,17 +2057,29 @@ export class WakeWorker {
         if (!payload.content || !payload.clientId) continue;
         missedMessages.push({ id: `input:${payload.clientId}`, content: `[SAND_HIDDEN_PROMPT]Earlier user input whose delivery was interrupted:\n${payload.content}`, images: await this.messaging.assets.runtimeImages(assetRefs(payload.attachments), budget) });
       }
+      const isCuration = claimed.origin === "routine"
+        ? await isMemoryCurationRun(this.prisma, claimed.botId, claimed.automationContextRunId ?? claimed.runId)
+        : false;
+      const curation = isCuration
+        ? memoryCurationInstructions(await readUserTimeZone(this.prisma))
+        : "";
       const instructions = research ? [platformPrompt.instructions,
         "This is a read-only Outcome planning turn. Use local-machine Shell only to inspect files or facts. Do not change files, send messages, publish, or execute the Outcome's work. Save findings only through the appropriate planning tools.",
         borrowedBot ? `The associated Bot is ${JSON.stringify(borrowedBot.name)} (ID ${borrowedBot.id}). When relevant, use this Bot ID with ReadTranscript; its available connection tools and memory access are read-only.` : "",
-      ].filter(Boolean).join("\n\n") : platformPrompt.instructions;
+      ].filter(Boolean).join("\n\n") : [platformPrompt.instructions, curation].filter(Boolean).join("\n\n");
       // A room turn is woken by a synthetic clientId, so its spoken origin is the message that started the round.
-      const triggeringMessage = claimed.deliveryId
-        ? await this.prisma.channelDelivery
-            .findUnique({ where: { id: claimed.deliveryId }, select: { round: { select: { rootMessageId: true } } } })
-            .then((delivery) => delivery
-              ? this.prisma.channelMessage.findUnique({ where: { id: delivery.round.rootMessageId }, select: { metadata: true } })
-              : null)
+      const triggeringDelivery = claimed.deliveryId
+        ? await this.prisma.channelDelivery.findUnique({
+            where: { id: claimed.deliveryId },
+            select: { round: { select: { rootMessageId: true } } },
+          })
+        : null;
+      const triggeringRootMessageId = triggeringDelivery?.round.rootMessageId ?? null;
+      const triggeringMessage = triggeringRootMessageId
+        ? await this.prisma.channelMessage.findUnique({
+            where: { id: triggeringRootMessageId },
+            select: { metadata: true },
+          })
         : claimed.channelId
           ? await this.prisma.channelMessage.findUnique({
               where: { channelId_clientId: { channelId: claimed.channelId, clientId: claimed.clientId } },
@@ -2058,7 +2105,7 @@ export class WakeWorker {
         : null;
       // Subagents run on the parent run's recorded model and reasoning, so a
       // settings change mid-run never switches models inside one task tree.
-      const [inferenceParent, botInferenceRow, activeThreadTurn] = await Promise.all([
+      const [inferenceParent, botInferenceRow, activeThreadTurn, featureSettings, routineExecution] = await Promise.all([
         claimed.inferenceParentRunId
           ? this.prisma.run.findUnique({ where: { id: claimed.inferenceParentRunId } })
           : null,
@@ -2072,6 +2119,26 @@ export class WakeWorker {
               select: { id: true, model: true },
             })
           : null,
+        readFeatureSettings(this.prisma).catch(() => null),
+        claimed.origin === "routine"
+          ? this.prisma.routineExecution.findUnique({
+              where: { runId: claimed.automationContextRunId ?? claimed.runId },
+              select: {
+                routine: {
+                  select: { inferenceProvider: true, inferenceModel: true, inferenceReasoning: true },
+                },
+              },
+            })
+          : triggeringRootMessageId
+            ? this.prisma.routineExecution.findUnique({
+                where: { channelMessageId: triggeringRootMessageId },
+                select: {
+                  routine: {
+                    select: { inferenceProvider: true, inferenceModel: true, inferenceReasoning: true },
+                  },
+                },
+              })
+            : null,
       ]);
       const turnModel =
         activeThreadTurn?.model && typeof activeThreadTurn.model === "object" && !Array.isArray(activeThreadTurn.model)
@@ -2079,6 +2146,8 @@ export class WakeWorker {
         : null;
       const resolvedInference = await resolveRunInference({
         parentRun: inferenceParent,
+        routineModel: routineExecution?.routine ?? null,
+        routineDefaultModel: routineExecution ? (featureSettings?.routineModel ?? null) : null,
         turnModel,
         botModel: botInferenceRow,
         globalInference: inference,
@@ -2086,6 +2155,18 @@ export class WakeWorker {
           checkComputerModelAvailable(this.computerUrl, this.controlToken, candidate),
       });
       const selectedInference = resolvedInference.settings;
+      const narrationModelRef =
+        narrationSetting === null
+          ? null
+          : narrationSetting ||
+            formatPiModelRef(
+              await resolveUtilityInference({
+                utilityModel: featureSettings?.utilityModel ?? null,
+                fallback: selectedInference,
+                checkAvailability: (candidate) =>
+                  checkComputerModelAvailable(this.computerUrl, this.controlToken, candidate),
+              })
+            );
       await this.prisma.$transaction(async (tx) => {
         await lockWakeAttempt(tx, claimed);
         if (!(await ownsWakeAttempt(tx, claimed))) throw new Error("Wake attempt was superseded before dispatch");
@@ -2176,8 +2257,8 @@ export class WakeWorker {
         ...(claimed.origin === "group" ? { groupTurn: true } : {}),
         model: formatPiModelRef(selectedInference),
         reasoning: selectedInference.reasoning,
-        ...(narrationSetting !== null
-          ? { voiceNarration: { model: narrationSetting || formatPiModelRef(selectedInference), reasoning: "off" as const } }
+        ...(narrationModelRef !== null
+          ? { voiceNarration: { model: narrationModelRef, reasoning: "off" as const } }
           : {}),
         // A turn in a voice-call room: no narrator, but each sentence of the reply is spoken as it is written.
         ...(voiceTurn && claimed.deliveryId && !claimed.subagentType ? { voiceSpeech: true as const } : {}),
@@ -2288,6 +2369,7 @@ export class WakeWorker {
       }
       const settledRoutine = await reconcileRoutineExecution(tx, claimed.runId);
       if (settledRoutine) await this.routines.afterExecution(tx, settledRoutine);
+      await reconcileMemoryCurationRun(tx, claimed.runId);
       const outputFiles = await settleOutcomeWorkItem(tx, claimed.runId, {
         messaging: this.messaging, workspaceRoot: this.workspaceRoot, preparedOutputFiles,
       });
@@ -2638,6 +2720,7 @@ export class WakeWorker {
       });
       const settledRoutine = await reconcileRoutineExecution(tx, claimed.runId);
       if (settledRoutine) await this.routines.afterExecution(tx, settledRoutine);
+      await reconcileMemoryCurationRun(tx, claimed.runId);
       const settledOutputFiles = await settleOutcomeWorkItem(tx, claimed.runId, {
         messaging: this.messaging, workspaceRoot: this.workspaceRoot, preparedOutputFiles,
       });

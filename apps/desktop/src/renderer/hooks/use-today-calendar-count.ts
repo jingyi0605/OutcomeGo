@@ -23,7 +23,7 @@ async function fetchTodayCalendarCount(): Promise<number> {
   const from = dayStart(today, zone.timeZone).toISOString();
   const to = dayStart(shiftDate(today, 1), zone.timeZone).toISOString();
   try {
-    const response = await api.schedule.list({ from, to, kinds: TODAY_CALENDAR_KINDS });
+    const response = await api.schedule.list({ from, to, kinds: TODAY_CALENDAR_KINDS, includeOverdue: true });
     return countTodayCalendarItems(response.items);
   } catch (cause) {
     if (
@@ -31,7 +31,7 @@ async function fetchTodayCalendarCount(): Promise<number> {
       cause.status === 400 &&
       cause.code === "invalid_request"
     ) {
-      const response = await api.schedule.list({ from, to, kinds: LEGACY_TODAY_CALENDAR_KINDS });
+      const response = await api.schedule.list({ from, to, kinds: LEGACY_TODAY_CALENDAR_KINDS, includeOverdue: true });
       return countTodayCalendarItems(response.items);
     }
     throw cause;

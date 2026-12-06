@@ -1,5 +1,6 @@
 import { ApiError } from "@outcomego/contracts";
 import { json } from "../http";
+import { readPluginWebhookBaseUrl, savePluginWebhookBaseUrl } from "../services/plugin/work-webhook-url";
 import { systemActivity } from "../system-activity";
 import { type RouteContext, run } from "./context";
 import { dispatchRoutes, effectRoute } from "./dispatch";
@@ -50,6 +51,11 @@ export async function settingsRoutes(context: RouteContext): Promise<Response | 
   }
   if (path === "/api/server-settings/automation-webhook-public-url/check" && request.method === "POST")
     return json(await app.automationWebhooks.testPublicUrl(await request.json().catch(() => null)));
+  if (path === "/api/server-settings/plugin-webhook-base-url") {
+    if (request.method === "GET") return json(await readPluginWebhookBaseUrl(app.prisma));
+    if (request.method === "PUT")
+      return json(await savePluginWebhookBaseUrl(app.prisma, await request.json().catch(() => null)));
+  }
   const webhook=path.match(/^\/api\/server-settings\/automation-webhooks\/([\da-f-]{36})(?:\/(connect))?$/i);
   if(webhook?.[1] && request.method === "DELETE")return json(await app.automationWebhooks.remove(webhook[1]));
   if(webhook?.[1] && webhook[2] && request.method === "POST")return json(await app.automationWebhooks.connect(webhook[1]));

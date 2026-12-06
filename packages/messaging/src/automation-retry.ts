@@ -1,5 +1,6 @@
 import { Prisma } from "@outcomego/db";
 import { finalizeInterruptedItems } from "./interrupted-progress";
+import { isMemoryCurationInboxType } from "./memory-curation";
 import { requestIsStopped } from "./request-state";
 import { requestWakeAllowed } from "./request-progress";
 
@@ -7,7 +8,13 @@ import { requestWakeAllowed } from "./request-progress";
 export const AUTOMATION_RETRY_DELAYS_MS = [30_000, 120_000, 300_000] as const;
 export const AUTOMATION_ATTEMPT_LIMIT = AUTOMATION_RETRY_DELAYS_MS.length + 1;
 const retryableWakes = new Set([
-  "routine.scheduled", "routine.manual", "routine.event", "automation.wake_parent", "request.check",
+  "routine.scheduled",
+  "routine.manual",
+  "routine.event",
+  "memory_curation.scheduled",
+  "memory_curation.manual",
+  "automation.wake_parent",
+  "request.check",
 ]);
 
 export const automationRetryDelay = (type: string, attempts: number): number | null =>
@@ -49,12 +56,22 @@ export async function requeueAutomationWake(
     + await tx.externalOutboundDelivery.count({ where: { runId: input.runId } });
   if (acted) return null;
   if (run.origin === "routine") {
-    const payload = inbox.payload as { automationContextRunId?: string } | null;
-    const execution = await tx.routineExecution.findUnique({
-      where: { runId: payload?.automationContextRunId ?? input.runId },
-      select: { routine: { select: { deletedAt: true, pausedAt: true, enabled: true } } },
-    });
-    if (!execution || execution.routine.deletedAt || execution.routine.pausedAt || !execution.routine.enabled) return null;
+    if (isMemoryCurationInboxType(inbox.type)) {
+      if (inbox.type === "memory_curation.scheduled") {
+        const curation = await tx.botMemoryCuration.findUnique({
+          where: { botId: input.botId },
+          select: { enabled: true },
+        });
+        if (!curation?.enabled) return null;
+      }
+    } else {
+      const payload = inbox.payload as { automationContextRunId?: string } | null;
+      const execution = await tx.routineExecution.findUnique({
+        where: { runId: payload?.automationContextRunId ?? input.runId },
+        select: { routine: { select: { deletedAt: true, pausedAt: true, enabled: true } } },
+      });
+      if (!execution || execution.routine.deletedAt || execution.routine.pausedAt || !execution.routine.enabled) return null;
+    }
   }
   await finalizeInterruptedItems(tx, input.runId, false);
   await tx.botRunLease.deleteMany({ where: { runId: input.runId } });

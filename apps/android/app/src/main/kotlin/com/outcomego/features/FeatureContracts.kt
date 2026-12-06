@@ -355,6 +355,44 @@ data class NotificationPreferences(
     val routineRuns: Boolean = true,
 )
 
+internal const val SERVER_SETTINGS_PATH = "/api/v0/server-settings"
+
+val PI_REASONING_LEVELS: List<String> = listOf("off", "minimal", "low", "medium", "high", "xhigh", "max")
+
+data class InferenceModelSelection(
+    val providerId: String,
+    val modelId: String,
+    val reasoning: String? = null,
+)
+
+data class InferenceFallbackInfo(
+    val fromLevel: String,
+    val toLevel: String,
+    val requestedProviderId: String,
+    val requestedModelId: String,
+    val reason: String,
+)
+
+data class InferenceModelOption(
+    val providerId: String,
+    val modelId: String,
+    val name: String,
+    val reasoning: Boolean = false,
+    val reasoningLevels: List<String> = emptyList(),
+    val defaultReasoningLevel: String = "off",
+    val recommended: Boolean = false,
+)
+
+data class ServerInferenceCatalog(
+    val inference: InferenceModelSelection,
+    val providers: List<ProviderConnection>,
+    val models: List<InferenceModelOption>,
+    val modelProviderId: String,
+) {
+    val recommendedModel: InferenceModelOption?
+        get() = models.firstOrNull { it.recommended } ?: models.firstOrNull()
+}
+
 data class ProviderConnection(
     val id: String,
     val name: String,
@@ -371,6 +409,8 @@ data class ProviderConnection(
     val custom: Boolean = false,
     /** The mark to show: a name in the provider icon set, chosen by the server. */
     val icon: String? = null,
+    val modelStatus: String? = null,
+    val modelMessage: String? = null,
 )
 
 enum class AuthMode { None, OAuth, ApiKey }
@@ -585,6 +625,7 @@ interface FeatureGateway {
     suspend fun signOut(): Result<Unit>
     suspend fun saveSettings(settings: AppSettings): Result<AppSettings>
     suspend fun listProviderConnections(): Result<List<ProviderConnection>>
+    suspend fun loadServerInferenceSettings(providerId: String? = null): Result<ServerInferenceCatalog>
     suspend fun saveProvider(provider: ProviderConnection, apiKey: String? = null): Result<ProviderConnection>
     suspend fun disconnectProvider(providerId: String): Result<Unit>
     suspend fun loadProviderPresets(): Result<List<ProviderPreset>>

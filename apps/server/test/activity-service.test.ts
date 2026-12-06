@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { OUTCOME_TERMINAL_STATUSES } from "@outcomego/contracts/outcomes";
+import { FINISHED_AGENT_STATUSES, FINISHED_HUMAN_STATUSES, type ScheduleQuery } from "@outcomego/contracts/task-overview";
 import { ACTIVE_REQUEST_WORKER_WHERE, activeRequestRunWhere } from "@outcomego/messaging";
+import { createScheduleRoutes } from "../src/routes/schedule";
 import { ActivityService } from "../src/services/activity-service";
 import { ScheduleService } from "../src/services/schedule-service";
 
@@ -12,6 +15,7 @@ describe("ActivityService and ScheduleService request filtering & owner stop", (
     };
     const prisma = {
       featureSettings: { findUnique: async () => null },
+      pluginConnection: { findMany: async () => [] },
       run: { findMany: async () => [] },
       routine: { findMany: async () => [] },
       outcomeWorkItem: { findMany: async () => [] },
@@ -56,6 +60,7 @@ describe("ActivityService and ScheduleService request filtering & owner stop", (
     };
     const prisma = {
       featureSettings: { findUnique: async () => null },
+      pluginConnection: { findMany: async () => [] },
       run: {
         findMany: async ({ where }: { where: unknown }) => {
           runQueries.push(where);
@@ -188,5 +193,108 @@ describe("ActivityService and ScheduleService request filtering & owner stop", (
     expect(stoppedRuns).toEqual([runId]);
     expect(workerCalls).toEqual([{ botId, requestRunId: runId, callId: `owner-stop:request:${runId}` }]);
     expect(cancelledRuns).toEqual([runId]);
+  });
+
+  test("ScheduleService includeOverdue includes historical unfinished overdue goals, to-dos, human tasks and bot tasks", async () => {
+    const outcomeQueries: unknown[] = [];
+    const workItemQueries: unknown[] = [];
+    const prisma = {
+      userTimeZoneSettings: { findUnique: async () => null },
+      outcome: {
+        findMany: async ({ where }: { where: unknown }) => {
+          outcomeQueries.push(where);
+          return [];
+        },
+      },
+      outcomeWorkItem: {
+        findMany: async ({ where }: { where: unknown }) => {
+          workItemQueries.push(where);
+          return [];
+        },
+      },
+      run: { findMany: async () => [] },
+    } as never;
+
+    const from = new Date("2026-12-05T16:00:00Z");
+    const to = new Date("2026-12-06T16:00:00Z");
+    const now = new Date("2026-12-06T10:00:00Z");
+    const range = { gte: from, lt: to };
+    const schedule = new ScheduleService(prisma);
+
+    await schedule.list("local", {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      kinds: ["goal_due", "todo", "human_task", "work_item"],
+      includeOverdue: true,
+    }, now, "Asia/Shanghai");
+
+    expect(outcomeQueries).toContainEqual(expect.objectContaining({
+      ownerId: "local",
+      kind: { in: ["standard", "tracked"] },
+      OR: [
+        { dueAt: range },
+        { dueAt: { lt: from }, status: { notIn: [...OUTCOME_TERMINAL_STATUSES] } },
+      ],
+    }));
+    expect(outcomeQueries).toContainEqual(expect.objectContaining({
+      ownerId: "local",
+      kind: "todo",
+      OR: [
+        { status: { in: ["open", "waiting", "accepted"] }, dueAt: range },
+        { status: { in: ["open", "waiting"] }, dueAt: { lt: from } },
+      ],
+    }));
+    expect(workItemQueries).toContainEqual(expect.objectContaining({
+      executorType: "human",
+      OR: [
+        { outcome: { ownerId: "local" }, dueAt: range },
+        {
+          outcome: { ownerId: "local", status: { notIn: [...OUTCOME_TERMINAL_STATUSES] } },
+          dueAt: { lt: from },
+          status: { notIn: [...FINISHED_HUMAN_STATUSES] },
+        },
+      ],
+    }));
+    expect(workItemQueries).toContainEqual(expect.objectContaining({
+      executorType: "agent",
+      OR: [
+        { outcome: { ownerId: "local" }, dueAt: range },
+        {
+          outcome: { ownerId: "local", status: { notIn: [...OUTCOME_TERMINAL_STATUSES] } },
+          dueAt: { lt: from },
+          status: { notIn: [...FINISHED_AGENT_STATUSES] },
+        },
+      ],
+    }));
+  });
+
+  test("schedule route parses includeOverdue and rejects invalid values", async () => {
+    const received: ScheduleQuery[] = [];
+    const route = createScheduleRoutes(
+      {
+        list: async (_ownerId: string, query: ScheduleQuery) => {
+          received.push(query);
+          return { items: [], truncated: false };
+        },
+      } as never,
+      { ownerForSession: async () => "local" }
+    );
+    const makeContext = (url: string) => ({
+      path: "/api/schedule",
+      url: new URL(url, "http://localhost"),
+      request: new Request(`http://localhost${url}`),
+      authMode: "local" as const,
+      authenticatedSessionId: null,
+    });
+
+    await route(makeContext("/api/schedule?from=2026-12-05T16:00:00Z&to=2026-12-06T16:00:00Z&includeOverdue=true") as never);
+    await route(makeContext("/api/schedule?from=2026-12-05T16:00:00Z&to=2026-12-06T16:00:00Z&includeOverdue=false") as never);
+    expect(received).toEqual([
+      { from: "2026-12-05T16:00:00Z", to: "2026-12-06T16:00:00Z", includeOverdue: true },
+      { from: "2026-12-05T16:00:00Z", to: "2026-12-06T16:00:00Z" },
+    ]);
+    await expect(
+      route(makeContext("/api/schedule?from=2026-12-05T16:00:00Z&to=2026-12-06T16:00:00Z&includeOverdue=yes") as never)
+    ).rejects.toMatchObject({ status: 400, code: "invalid_request" });
   });
 });

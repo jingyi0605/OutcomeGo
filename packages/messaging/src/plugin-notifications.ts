@@ -1,5 +1,5 @@
 import type { AgentNotificationPayload } from "@outcomego/contracts";
-import type { OutcomeNotificationPayload, RequestNotificationPayload, TodoNotificationPayload } from "@outcomego/contracts/notification-content";
+import type { OutcomeNotificationPayload, PluginWorkNotificationPayload, RequestNotificationPayload, TodoNotificationPayload } from "@outcomego/contracts/notification-content";
 import { Prisma } from "@outcomego/db";
 
 export const PLUGIN_NOTIFICATION_TOPIC = "plugin.notification";
@@ -25,6 +25,7 @@ type PluginNotificationFact = (
   | (RequestNotificationPayload & { category: "action" })
   | (PluginRequestBackfill & { category: "action" })
   | (TodoNotificationPayload & { category: "todo" })
+  | PluginWorkNotificationPayload
 ) & { factKey: string };
 
 export type PluginNotificationPayload = PluginNotificationFact & { occurredAt: string };

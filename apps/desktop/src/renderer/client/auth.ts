@@ -252,10 +252,61 @@ export interface OutcomeGoServerConnection {
   mode: "required" | "disabled";
 }
 
+export const LOCAL_NETWORK_DENIED_CODE = "local_network_denied" as const;
+
+export const isLocalNetworkDeniedError = (cause: unknown): boolean =>
+  Boolean(
+    cause &&
+      typeof cause === "object" &&
+      "code" in cause &&
+      (cause as { code?: unknown }).code === LOCAL_NETWORK_DENIED_CODE
+  );
+
+export const canOpenLocalNetworkSettings = (): boolean =>
+  typeof authBridge()?.openLocalNetworkSettings === "function";
+
+export const openLocalNetworkSettings = async (): Promise<boolean> => {
+  const opener = authBridge()?.openLocalNetworkSettings;
+  if (!opener) return false;
+  await opener();
+  return true;
+};
+
 export const testServerConnection = async (
   serverUrl: string
 ): Promise<OutcomeGoServerConnection> => {
   const baseUrl = normalizeBaseUrl(serverUrl);
+  const nativeTest = authBridge()?.testConnection;
+  if (nativeTest) {
+    const result = await nativeTest(baseUrl);
+    if (result.ok) {
+      return { baseUrl: result.baseUrl, mode: result.mode };
+    }
+    if (result.code === "local-network-denied") {
+      throw new OutcomeGoClientError(
+        translateCurrent(
+          "macOS may be blocking local network access. Turn on OutcomeGo in System Settings → Privacy & Security → Local Network, then try again."
+        ),
+        LOCAL_NETWORK_DENIED_CODE,
+        0
+      );
+    }
+    if (result.code === "offline") {
+      throw new Error(
+        translateCurrent(
+          "Could not reach this OutcomeGo server. Check the endpoint and your connection."
+        )
+      );
+    }
+    if (result.code === "timeout") {
+      throw new OutcomeGoClientError(
+        translateCurrent("The server took too long to respond. Please try again."),
+        "timeout",
+        0
+      );
+    }
+    throw new Error(result.message);
+  }
   try {
     return { baseUrl, mode: await authClient(baseUrl).validateServer() };
   } catch (cause) {

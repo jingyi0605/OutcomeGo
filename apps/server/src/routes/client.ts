@@ -1,5 +1,8 @@
 import {
   ApiError,
+  BotMemoryCreateInput,
+  BotMemoryCurationUpdateInput,
+  BotMemoryUpdateInput,
   LocationSubmission,
   UpdateLocationSharingInput,
   MarkChannelReadInput,
@@ -24,6 +27,23 @@ import { searchCategories } from "./input";
 
 export async function clientRoutes(context: RouteContext): Promise<Response | undefined> {
   const { app, request, url, path, authMode, authenticatedSessionId } = context;
+
+  const identityMatch = path.match(/^\/api\/bots\/([^/]+)\/identity\/revisions(?:\/([^/]+)(\/restore)?)?$/);
+  if (identityMatch?.[1]) {
+    if (authMode === "required" && !authenticatedSessionId) {
+      throw new ApiError(401, "unauthorized", "Sign in to OutcomeGo to continue");
+    }
+    const botId = decodeURIComponent(identityMatch[1]);
+    const revisionId = identityMatch[2] && decodeURIComponent(identityMatch[2]);
+    const headers = { "cache-control": "no-store" };
+    if (request.method === "GET" && !identityMatch[3]) {
+      const result = revisionId ? await run(app.bots.identityRevision(botId, revisionId)) : await run(app.bots.identityRevisions(botId));
+      return json(result, 200, headers);
+    }
+    if (request.method === "POST" && revisionId && identityMatch[3]) {
+      return json(await run(app.bots.restoreIdentityRevision(botId, revisionId)), 200, headers);
+    }
+  }
 
   if (path === "/api/location") {
     if (request.method === "GET")
@@ -129,6 +149,17 @@ export async function clientRoutes(context: RouteContext): Promise<Response | un
 }
 
 const routes = [
+  bodyRoute("POST", /^\/api\/bots\/([^/]+)\/memories$/, BotMemoryCreateInput, ({ app }, id, input) =>
+    app.createBotMemory(decodeURIComponent(id), input)),
+  bodyRoute("PATCH", /^\/api\/bots\/([^/]+)\/memories\/([^/]+)$/, BotMemoryUpdateInput, ({ app }, id, input, memoryId) =>
+    app.updateBotMemory(decodeURIComponent(id), decodeURIComponent(memoryId), input)),
+  effectRoute("GET", /^\/api\/bots\/([^/]+)\/memory-snapshots$/, ({ app }, id) => app.listBotMemorySnapshots(decodeURIComponent(id))),
+  effectRoute("GET", /^\/api\/bots\/([^/]+)\/memory-snapshots\/([^/]+)$/, ({ app }, id, snapshotId) => app.getBotMemorySnapshot(decodeURIComponent(id), decodeURIComponent(snapshotId))),
+  effectRoute("POST", /^\/api\/bots\/([^/]+)\/memory-snapshots\/([^/]+)\/restore$/, ({ app }, id, snapshotId) => app.restoreBotMemorySnapshot(decodeURIComponent(id), decodeURIComponent(snapshotId))),
+  effectRoute("GET", /^\/api\/bots\/([^/]+)\/memory-curation$/, ({ app }, id) => app.getBotMemoryCuration(decodeURIComponent(id))),
+  bodyRoute("PATCH", /^\/api\/bots\/([^/]+)\/memory-curation$/, BotMemoryCurationUpdateInput, ({ app }, id, input) =>
+    app.updateBotMemoryCuration(decodeURIComponent(id), input)),
+  effectRoute("POST", /^\/api\/bots\/([^/]+)\/memory-curation\/run$/, ({ app }, id) => app.runBotMemoryCuration(decodeURIComponent(id))),
   effectRoute("GET", /^\/api\/bots\/([^/]+)\/memories$/, ({ app }, id) =>
     app.listBotMemories(decodeURIComponent(id))
   ),

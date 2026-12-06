@@ -344,6 +344,9 @@ model Bot {
   initiatedRounds  ChannelRound[]      @relation("ChannelRoundInitiator")
   channelDeliveries ChannelDelivery[]
   writtenMemoryFacts MemoryFact[]      @relation("MemoryFactWriter")
+  identityRevisions BotIdentityRevision[]
+  memorySnapshots  BotMemorySnapshot[]
+  memoryCuration   BotMemoryCuration?
   savedSkills      SavedSkill[]
   routines         Routine[]
   fileStates       AgentFileState[]
@@ -353,6 +356,7 @@ model Bot {
   subagentIdentity Subagent?            @relation("ChildSubagent")
   pluginActivities PluginActivity[]
   pluginInvocations PluginInvocation[]
+  pluginWorkItems PluginWorkItem[]
   voiceSessions VoiceSession[]
   contextSessions ContextSession[]
   processSecrets ProcessSecret[]
@@ -370,6 +374,59 @@ model Bot {
   @@index([status, updatedAt], map: "outcomego_bot_status_updated_at_idx")
   @@map("outcomego_bot")
   outcomes         Outcome[]
+}
+
+model BotIdentityRevision {
+  id String @id @default(uuid()) @db.Uuid
+  botId String @db.Uuid
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  content String
+  source String
+  runId String? @db.Uuid
+  restoredFromId String? @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([botId, createdAt], map: "outcomego_bot_identity_revision_bot_id_created_at_idx")
+  @@map("outcomego_bot_identity_revision")
+}
+
+model BotMemorySnapshot {
+  id String @id @default(uuid()) @db.Uuid
+  botId String @db.Uuid
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  seq Int
+  kind String @default("rolling")
+  source String
+  runId String? @db.Uuid
+  restoredFromSeq Int?
+  factCount Int
+  facts Json
+  changes Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([botId, seq], map: "outcomego_bot_memory_snapshot_bot_id_seq_key")
+  @@index([botId, kind, createdAt], map: "outcomego_bot_memory_snapshot_bot_id_kind_created_at_idx")
+  @@map("outcomego_bot_memory_snapshot")
+}
+
+model BotMemoryCuration {
+  botId String @id @db.Uuid
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  enabled Boolean @default(true)
+  time String @default("03:00")
+  nextRunAt DateTime?
+  activeRunId String? @unique @db.Uuid
+  lastRunId String? @db.Uuid
+  lastRunAt DateTime?
+  lastStatus String?
+  lastSkipReason String?
+  lastError Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, nextRunAt], map: "outcomego_bot_memory_curation_enabled_next_run_at_idx")
+  @@map("outcomego_bot_memory_curation")
 }
 
 model TodoItem {
@@ -572,6 +629,9 @@ model Routine {
   lastRunAt DateTime?
   pausedAt DateTime?
   deletedAt DateTime?
+  inferenceProvider String?
+  inferenceModel String?
+  inferenceReasoning String?
   pendingNotices Json                @default("[]")
   raisedNotices Json                @default("[]")
   runLedger Json                @default("[]")
@@ -962,6 +1022,8 @@ model Run {
   routineExecution RoutineExecution?
   automationResult AutomationResult?
   pluginInvocations PluginInvocation[]
+  pluginWorkItems PluginWorkItem[] @relation("PluginWorkRun")
+  requestedPluginWorkItems PluginWorkItem[] @relation("PluginWorkRequestRun")
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
   voiceTurn      VoiceTurn?   @relation("VoiceTurnRun")
@@ -1260,12 +1322,17 @@ model PluginConnection {
   /// Last cursor returned by the connector's declared event poll tool.
   eventCursor Json?
   eventsPolledAt DateTime?
+  workPolledAt DateTime? @db.Timestamptz(6)
+  workSyncedAt DateTime? @db.Timestamptz(6)
+  webhookReceivedAt DateTime? @db.Timestamptz(6)
+  workAllowedScopeIds Json?
   connectedAt DateTime?
   lastCheckedAt DateTime?
   createdAt DateTime               @default(now())
   updatedAt DateTime               @updatedAt
   activities    PluginActivity[]
   invocations   PluginInvocation[]
+  workItems     PluginWorkItem[]
   bitwardenReadApprovals BitwardenReadApproval[]
   notificationSubscription PluginNotificationSubscription?
   externalMessagingBinding ExternalMessagingBinding?
@@ -1278,6 +1345,51 @@ model PluginConnection {
   @@map("outcomego_plugin_connection")
 }
 
+model PluginWorkItem {
+  id String @id @default(uuid()) @db.Uuid
+  connectionId String @db.Uuid
+  connection PluginConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId String
+  scopeId String
+  scopeName String?
+  title String
+  summary String?
+  actorLabel String?
+  state String
+  attention String?
+  attentionRef String?
+  revision Int @default(1)
+  stateSince DateTime @default(now()) @db.Timestamptz(6)
+  edgeOccurredAt DateTime? @db.Timestamptz(6)
+  listStatus String?
+  listUpdatedAt DateTime? @db.Timestamptz(6)
+  baselineUpdatedAt DateTime? @db.Timestamptz(6)
+  idleStreak Int @default(0)
+  observedAt DateTime? @db.Timestamptz(6)
+  goneAt DateTime? @db.Timestamptz(6)
+  origin String @default("external")
+  botId String? @db.Uuid
+  bot Bot? @relation(fields: [botId], references: [id], onDelete: SetNull)
+  runId String? @db.Uuid
+  run Run? @relation("PluginWorkRun", fields: [runId], references: [id], onDelete: SetNull)
+  requestRunId String? @db.Uuid
+  requestRun Run? @relation("PluginWorkRequestRun", fields: [requestRunId], references: [id], onDelete: SetNull)
+  outcomeId String? @db.Uuid
+  outcome Outcome? @relation(fields: [outcomeId], references: [id], onDelete: SetNull)
+  attributedAt DateTime? @db.Timestamptz(6)
+  ackedRevision Int?
+  notifiedRevision Int?
+  notifiedFactKey String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([connectionId, externalId], map: "outcomego_plugin_work_item_identity_key")
+  @@index([connectionId, goneAt, state], map: "outcomego_plugin_work_item_connection_gone_state_idx")
+  @@index([botId], map: "outcomego_plugin_work_item_bot_idx")
+  @@index([requestRunId], map: "outcomego_plugin_work_item_request_idx")
+  @@index([outcomeId], map: "outcomego_plugin_work_item_outcome_idx")
+  @@map("outcomego_plugin_work_item")
+}
 
 
 
@@ -1788,6 +1900,7 @@ model AutomationWebhook {
 model AutomationWebhookSettings {
   id String   @id @default("global")
   publicUrl String?
+  pluginWebhookBaseUrl String?
   updatedAt DateTime @updatedAt
   @@map("outcomego_automation_webhook_settings")
 }
@@ -1918,6 +2031,8 @@ model FeatureSettings {
   reviewerBotId String? @db.Uuid
   plannerModel Json?
   reviewerModel Json?
+  utilityModel Json?
+  routineModel Json?
   environmentNote String?
   /// Owner-tunable business numbers (specs/004.10 design §2.6): only the keys the owner changed, stored flat.
   taskPolicy Json?
@@ -2106,6 +2221,7 @@ model Outcome {
   decisions         OutcomeDecision[]
   libraryEntries    LibraryEntry[]
   libraryLinks      LibraryOutcomeLink[]
+  pluginWorkItems   PluginWorkItem[]
   createdBy String @default("owner:local")
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt

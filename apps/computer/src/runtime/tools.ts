@@ -767,10 +767,17 @@ export class RuntimeTools {
       const visibleDescription = active.directTextReply && tool.name === "Screenshot"
         ? description.replaceAll(SEND_TO_USER_TOOL.name, RICH_REPLY_TOOL)
         : description;
+      const promptSnippet =
+        name === "Read"
+          ? "Read file contents"
+          : name === "Shell"
+            ? "Execute bash commands"
+            : undefined;
       return defineTool({
         name,
         label: name,
         description: visibleDescription,
+        ...(promptSnippet ? { promptSnippet } : {}),
         parameters: Type.Unsafe<Record<string, unknown>>(
           tool.name === "Task" && active.pluginRuntimePackages?.some((pkg) => pkg.agents.length)
             ? {
@@ -898,6 +905,11 @@ export class RuntimeTools {
         type: "text", content, end_turn: endTurn,
       }, active.pluginAbortController?.signal);
       if (result.details?.sent === true) return;
+      if (result.details?.silent === true) {
+        active.replyPreview?.finish(callId, true);
+        active.speech?.discard(callId);
+        return;
+      }
       if (result.details?.deliveryUncertain === true) {
         active.directTextDeliveryUncertain = true;
         active.directTextDeliveryNotice = "<system_reminder>The external service could not confirm the previous reply's delivery. The recipient may already have it. Do not send that reply again.</system_reminder>";
@@ -2023,6 +2035,7 @@ export class RuntimeTools {
         tool,
         ...(tool === SEND_TO_USER_TOOL.name && active.directTextReply && callId.startsWith("text:") ? {
           sent: (body as { sent?: boolean } | null)?.sent === true,
+          silent: (body as { silent?: boolean } | null)?.silent === true,
           deliveryUncertain: (body as { external?: { status?: string }; in_progress?: boolean } | null)?.external?.status === "uncertain" ||
             (body as { in_progress?: boolean } | null)?.in_progress === true,
         } : {}),

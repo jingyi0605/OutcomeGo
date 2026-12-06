@@ -35,8 +35,11 @@ test("delivered, cancelled, failed, ordinary events and empty outputs do not get
     { sentMessageCount: 1 }, { endTurnRequested: true }, { lastStopReason: "aborted" },
     { lastStopReason: "error" }, { pluginAbortController: aborted },
     { draftStatusAcknowledged: false }, { requestSource: "turn" as const },
+    { directTextReply: true },
   ]) {
     await checkDraftFollowupDelivery(activeTurn(state), sessionWithText("Question?", async () => { throw new Error("Unexpected prompt"); }));
   }
-  await checkDraftFollowupDelivery(activeTurn(), sessionWithText("", async () => { throw new Error("Unexpected empty-output prompt"); }));
+  for (const silent of ["", "NO_REPLY", "（无需回复）", "(no change.)"]) {
+    await checkDraftFollowupDelivery(activeTurn(), sessionWithText(silent, async () => { throw new Error("Unexpected silent prompt"); }));
+  }
 });

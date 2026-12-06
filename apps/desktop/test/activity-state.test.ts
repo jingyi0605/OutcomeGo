@@ -8,6 +8,7 @@ import {
   activityPresentation,
   activityAge,
   completedActivityItems,
+  estimateInProgressRows,
   groupActivityByBot,
   mergeInProgressItems,
   styleForActivity,
@@ -151,7 +152,37 @@ describe("how a state is shown", () => {
   });
 
   test("every label has a Chinese translation", () => {
-    expect(missingKeys([...Object.values(ACTIVITY_STATE_STYLE).map((style) => style.label), "Recently completed", "Expand", "Collapse"])).toEqual([]);
+    expect(
+      missingKeys([
+        ...Object.values(ACTIVITY_STATE_STYLE).map((style) => style.label),
+        "Recently completed",
+        "Recent only",
+        "No recently completed items.",
+        "No completed history yet.",
+        "Expand",
+        "Collapse",
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe("estimating in-progress rows for dynamic split ratio", () => {
+  test("counts card rows per group (2 per row) and item rows in table mode", () => {
+    expect(estimateInProgressRows([], 10)).toBe(0);
+    // 1 bot with 1-4 items fits within 2 rows (5:5)
+    expect(estimateInProgressRows([item({ botId: "bot-a" })], 10)).toBe(1);
+    expect(estimateInProgressRows([item({ botId: "bot-a" }), item({ botId: "bot-a" })], 10)).toBe(1);
+    expect(estimateInProgressRows(Array.from({ length: 4 }, () => item({ botId: "bot-a" })), 10)).toBe(2);
+    // 1 bot with 5 items overflows to 3 rows (>2 -> 3:2)
+    expect(estimateInProgressRows(Array.from({ length: 5 }, () => item({ botId: "bot-a" })), 10)).toBe(3);
+    // 2 bots with 2 items each = 2 rows; 3 bots with 1 item each = 3 rows
+    expect(estimateInProgressRows([item({ botId: "bot-a" }), item({ botId: "bot-a" }), item({ botId: "bot-b" }), item({ botId: "bot-b" })], 10)).toBe(2);
+    expect(estimateInProgressRows([item({ botId: "bot-a" }), item({ botId: "bot-b" }), item({ botId: "bot-c" })], 10)).toBe(3);
+    // Extra groups count toward card rows (including empty stale groups as 1 row)
+    expect(estimateInProgressRows([item({ botId: "bot-a" })], 10, [3])).toBe(3);
+    expect(estimateInProgressRows([item({ botId: "bot-a" })], 10, [0, 0])).toBe(3);
+    // Table mode counts 1 row per item
+    expect(estimateInProgressRows(Array.from({ length: 3 }, () => item({ botId: "bot-a" })), 2)).toBe(3);
   });
 });
 

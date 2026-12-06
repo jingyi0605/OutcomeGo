@@ -1,8 +1,26 @@
 import {expect,test} from "bun:test";
 import {describeTrigger,normalizeMainToolArguments} from "../src/reference-main-parsers";
 import {parseHostAwaitShellRequest} from "../src/service-protocol";
-import {ShellToolInput, UPDATE_ROUTINE_TOOL} from "../src";
+import {ShellToolInput, UPDATE_PROFILE_TOOL, UPDATE_ROUTINE_TOOL, UpdateProfileInvocationInput, UpdateProfileToolInput} from "../src";
 import {Schema} from "effect";
+
+test("UpdateProfile advertises bounded identity fields and preserves malformed text for a field-level refusal", async () => {
+  const { createToolValidator } = await import("@outcomego/plugin-sdk/json-schema");
+  const validate = createToolValidator(UPDATE_PROFILE_TOOL.inputSchema);
+  const strict = Schema.decodeUnknownSync(UpdateProfileToolInput);
+  const invocation = Schema.decodeUnknownSync(UpdateProfileInvocationInput);
+  for (const field of ["identity", "identity_append"]) {
+    for (const [value, valid] of [["a", true], ["a".repeat(20_000), true], ["", false], ["a".repeat(20_001), false]] as const) {
+      const args = { name: "New name", [field]: value };
+      expect(validate(args).valid).toBe(valid);
+      if (valid) expect(strict(args)).toEqual(args);
+      else expect(() => strict(args)).toThrow();
+      expect(invocation(normalizeMainToolArguments("UpdateProfile", args))).toEqual(args);
+    }
+  }
+  const mixed = { name: "New name", identity: "  ", identity_append: "New instruction" };
+  expect(invocation(normalizeMainToolArguments("UpdateProfile", mixed))).toEqual(mixed);
+});
 
 test("shell waits accept captured numeric spellings and preserve the delivery envelope",()=>{
   expect(normalizeMainToolArguments("Shell",{command:"true",block_until_ms:" 12.9 "})).toMatchObject({block_until_ms:12});

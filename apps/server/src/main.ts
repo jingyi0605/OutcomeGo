@@ -37,6 +37,7 @@ import { ScreenVncProxy, type VncConnection } from "./screen-vnc";
 import { BrowserNetworkService, networkStore, type NetworkConnection } from "./services/browser-network-service";
 import { isVoiceStreamPath, voiceRoutes } from "./routes/voice";
 import type { VoiceConnectionData } from "./services/voice-session";
+import { PluginWebhookReceiver } from "./services/plugin/work-webhook";
 
 const port = Number(process.env.OUTCOMEGO_PORT ?? 8787);
 
@@ -60,6 +61,13 @@ if (process.argv[2] === "owner-credentials") {
 }
 
 const app = new AppService(authMode);
+const pluginWebhook = new PluginWebhookReceiver(
+  app.prisma,
+  (event) => app.routines.dispatchEventToAll(event),
+  (connectionId, options) => app.pluginWorkSyncer.requestRefresh(connectionId, options),
+  undefined,
+  (connectionId) => app.pluginWorkNotifier.evaluate(connectionId)
+);
 const serverUpdates = new ServerUpdates(
   app.agentData.assetRoot,
   release.releaseVersion,
@@ -68,6 +76,13 @@ const serverUpdates = new ServerUpdates(
 );
 
 await Effect.runPromise(app.boot());
+
+const prunePluginWebhookReceipts = () => {
+  void pluginWebhook.pruneReceipts().catch(() => console.warn("Plugin webhook receipt cleanup failed"));
+};
+prunePluginWebhookReceipts();
+const pluginWebhookPruneTimer = setInterval(prunePluginWebhookReceipts, 60 * 60_000);
+pluginWebhookPruneTimer.unref?.();
 
 const vnc = new ScreenVncProxy({
   endpoint: (botId) => app.screens.vncEndpoint(botId),
@@ -143,6 +158,8 @@ const server = Bun.serve<VncConnection | NetworkConnection | VoiceConnectionData
         if (!authorizedInternal(request)) return json({ error: "Unauthorized" }, 401);
         return json(await app.computerNetworkPolicySnapshot());
       }
+      const pluginHook = path.match(/^\/api\/plugin-webhooks\/([^/]+)$/);
+      if (pluginHook && request.method === "POST") return await pluginWebhook.receive(pluginHook[1]!, request);
       request=boundedRequest(request,280*1024*1024);
       if (path === "/api/internal/system/update-agent") {
         if (!authorizedInternal(request)) return json({ error: { code: "unauthorized" } }, 401);
@@ -391,6 +408,7 @@ const server = Bun.serve<VncConnection | NetworkConnection | VoiceConnectionData
 });
 
 const shutdown = async () => {
+  clearInterval(pluginWebhookPruneTimer);
   vnc.stop();
   browserNetwork.close();
   app.machines.relay.close();

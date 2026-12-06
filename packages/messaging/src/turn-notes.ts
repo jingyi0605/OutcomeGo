@@ -1,6 +1,11 @@
+import { SILENT_REPLY_SENTINEL } from "@outcomego/contracts";
+
 /** Per-turn notes ride in one <system_reminder> part ahead of the timestamped query, as in the reference. */
 export const USER_REPLY_REMINDER =
   "Reply to this message by actually invoking the SendToUser tool. Make a real tool/function call, not text you write. Plain assistant text is NEVER delivered; only a real SendToUser tool invocation reaches the user, so if you don't invoke the tool they just see silence.";
+
+export const DIRECT_TEXT_SILENT_WAKE_REMINDER =
+  `Your assistant text is delivered directly to the user in this chat. If nothing needs to be sent to the user, output only ${SILENT_REPLY_SENTINEL} with no parenthetical notes or status remarks.`;
 
 export const UNFINISHED_TASKS_REMINDER =
   "The user interrupted your work to send you a message. Follow the new message first. Complete any unfinished tasks from previous turns unless the user asked you to stop, halt, cancel, quit working, or otherwise end the work; in that case, do not continue or resume those tasks.";
@@ -17,12 +22,13 @@ export const unwrapSystemReminder = (block: string): string => {
 
 export const turnSystemReminder = (
   notes: ReadonlyArray<string | null | undefined>,
-  options: { unfinishedTasks?: boolean; reply?: boolean } = {}
+  options: { unfinishedTasks?: boolean; reply?: boolean; directTextSilent?: boolean } = {}
 ): string | null => {
   const body = [
     ...notes.flatMap((note) => (note ? [unwrapSystemReminder(note.trim())] : [])),
     ...(options.unfinishedTasks ? [UNFINISHED_TASKS_REMINDER] : []),
     ...(options.reply ? [USER_REPLY_REMINDER] : []),
+    ...(options.directTextSilent ? [DIRECT_TEXT_SILENT_WAKE_REMINDER] : []),
   ]
     .filter((block) => block.length > 0)
     .join("\n\n");
@@ -37,6 +43,15 @@ export const turnOwesReplyReminder = (origin: string, content: string, inboxType
   const query = /^<timestamp>[^<\n]*<\/timestamp>\n<user_query>\n([\s\S]*)\n<\/user_query>$/.exec(content)?.[1] ?? content;
   return !query.startsWith("[SAND_HIDDEN_PROMPT]");
 };
+
+/** Hidden wakes in direct-text mode may finish silently even when queued wake wording names SendToUser. */
+export const turnNeedsDirectTextSilentReminder = (
+  origin: string,
+  content: string,
+  inboxType?: string
+): boolean =>
+  ["agent", "background_revival", "event"].includes(origin) ||
+  (origin === "user" && !turnOwesReplyReminder(origin, content, inboxType));
 
 export const withTurnSystemReminder = (reminder: string | null, content: string): string =>
   reminder ? `${reminder}\n${content}` : content;

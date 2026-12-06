@@ -3,7 +3,7 @@ import { OUTCOME_TERMINAL_STATUSES, parseOffsetTimestamp, type OutcomeStatusFor 
 import { resolveTaskPolicy } from "@outcomego/contracts/task-policy";
 import {
   deriveOutcomeTodoDisplayState, deriveRequestDisplayState, deriveRoutineDisplayState,
-  deriveWorkItemDisplayState, hasUnfinishedDependency, isOverdue, isWorkItemOverdue, isWorkItemScheduleEditable, localDateOf,
+  deriveWorkItemDisplayState, FINISHED_AGENT_STATUSES, FINISHED_HUMAN_STATUSES, hasUnfinishedDependency, isOverdue, isWorkItemOverdue, isWorkItemScheduleEditable, localDateOf,
   SCHEDULE_ITEM_LIMIT, SCHEDULE_RANGE_DAYS,
   type ScheduleQuery, type ScheduleResponse, type TimeItem, type TimeItemKind,
 } from "@outcomego/contracts/task-overview";
@@ -48,21 +48,44 @@ export class ScheduleService {
   async collect(ownerId: string, query: Window, now: Date, timeZone: string, limit: number | null = SCHEDULE_ITEM_LIMIT): Promise<ScheduleResponse> {
     const hasKind = (kind: TimeItemKind) => !query.kinds || query.kinds.includes(kind);
     const range = { gte: query.from, lt: query.to };
+    const overdueCutoff = query.includeOverdue ? (query.from < now ? query.from : now) : null;
     const take: { take?: number } = limit === null ? {} : { take: limit + 1 };
     const bot = query.botId ? { botId: query.botId } : {};
     const outcome = query.outcomeId ? { outcomeId: query.outcomeId } : {};
     const deadline = deadlineFormatter(timeZone);
 
     const goals = hasKind("goal_due") ? this.db.outcome.findMany({
-      where: { ...bot, ownerId, kind: { in: ["standard", "tracked"] }, id: query.outcomeId, dueAt: range },
+      where: {
+        ...bot, ownerId, kind: { in: ["standard", "tracked"] }, id: query.outcomeId,
+        ...(overdueCutoff
+          ? { OR: [{ dueAt: range }, { dueAt: { lt: overdueCutoff }, status: { notIn: [...OUTCOME_TERMINAL_STATUSES] } }] }
+          : { dueAt: range }),
+      },
       select: { id: true, botId: true, title: true, dueAt: true, status: true, acceptedAt: true, cancelledAt: true, updatedAt: true },
       orderBy: [{ dueAt: "asc" }, { id: "asc" }], ...take,
     }) : [];
 
     const work = async (kind: "work_item" | "human_task", field: "scheduledAt" | "dueAt" | "completedAt") => {
+      const finishedStatuses = kind === "human_task" ? FINISHED_HUMAN_STATUSES : FINISHED_AGENT_STATUSES;
       const rows = await this.db.outcomeWorkItem.findMany({
-        where: { ...bot, ...outcome, outcome: { ownerId }, executorType: kind === "human_task" ? "human" : "agent", [field]: range,
-          ...(field === "completedAt" ? { status: "completed" as const } : {}) },
+        where: {
+          ...bot, ...outcome, executorType: kind === "human_task" ? "human" : "agent",
+          ...(field === "dueAt" && overdueCutoff
+            ? {
+                OR: [
+                  { outcome: { ownerId }, dueAt: range },
+                  {
+                    outcome: { ownerId, status: { notIn: [...OUTCOME_TERMINAL_STATUSES] } },
+                    dueAt: { lt: overdueCutoff },
+                    status: { notIn: [...finishedStatuses] },
+                  },
+                ],
+              }
+            : {
+                outcome: { ownerId }, [field]: range,
+                ...(field === "completedAt" ? { status: "completed" as const } : {}),
+              }),
+        },
         select: { id: true, outcomeId: true, botId: true, executorType: true, title: true, status: true, statusReason: true,
           dependsOn: true, scheduledAt: true, dueAt: true, completedAt: true, startedAt: true, estimateMinutes: true, updatedAt: true,
           outcome: { select: { acceptedAt: true, cancelledAt: true } },
@@ -96,8 +119,18 @@ export class ScheduleService {
     const todos = async (field: "scheduledAt" | "dueAt" | "followUpAt") => {
       const followUp = field === "followUpAt";
       const rows = await this.db.outcome.findMany({
-        where: { ...bot, id: query.outcomeId, ownerId, kind: "todo",
-          ...(query.mine ? { executor: "owner" } : {}), status: { in: followUp ? ["waiting"] : ["open", "waiting", "accepted"] }, [field]: range },
+        where: {
+          ...bot, id: query.outcomeId, ownerId, kind: "todo",
+          ...(query.mine ? { executor: "owner" } : {}),
+          ...(field === "dueAt" && overdueCutoff
+            ? {
+                OR: [
+                  { status: { in: ["open", "waiting", "accepted"] }, dueAt: range },
+                  { status: { in: ["open", "waiting"] }, dueAt: { lt: overdueCutoff } },
+                ],
+              }
+            : { status: { in: followUp ? ["waiting"] : ["open", "waiting", "accepted"] }, [field]: range }),
+        },
         select: { id: true, title: true, executor: true, status: true, dueAt: true, scheduledAt: true, snoozeUntil: true,
           followUpAt: true, botId: true, updatedAt: true },
         orderBy: [{ [field]: "asc" }, { id: "asc" }], ...take,

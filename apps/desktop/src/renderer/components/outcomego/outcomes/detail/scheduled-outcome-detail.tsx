@@ -11,7 +11,7 @@ import { outcomeStatusLabels } from "../outcome-list";
 import { OutcomeButton, OutcomeRefresh } from "../outcome-ui";
 import { UnifiedPlanPanel } from "../planning/unified-plan-panel";
 import { MessageFileAttachments } from "../../file-attachment";
-import { OutcomeEvolutionPanel, OutcomeRelationsPanel } from "./outcome-kind-panels";
+import { OutcomeEvolutionPanel, OutcomeParentPill, OutcomeRelationsPanel } from "./outcome-kind-panels";
 import { OutcomeMaterialsPanel } from "../library/outcome-materials-panel";
 import { MessageResponse } from "../../../ai-elements/message";
 
@@ -127,14 +127,17 @@ export function ScheduledOutcomeDetail({ outcome, client, bots, thread, onChange
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="break-words text-base font-medium">{outcome.title}</h2>
-          <p className="outcome-row-meta">{bots.find((bot) => bot.id === outcome.botId)?.name ?? t("Bot")} · {t(outcomeStatusLabels[status])}</p>
-          <p className="text-sm">{t("Scheduled time")} · <time dateTime={scheduledAt}>{new Date(scheduledAt).toLocaleString()}</time></p>
+          <div className="outcome-detail-meta mt-1">
+            <span className="outcome-row-meta">{bots.find((bot) => bot.id === outcome.botId)?.name ?? t("Bot")} · {t(outcomeStatusLabels[status])}</span>
+            <OutcomeParentPill outcome={outcome} onSelectOutcome={onSelectOutcome} />
+          </div>
+          <p className="mt-1 text-sm">{t("Scheduled time")} · <time dateTime={scheduledAt}>{new Date(scheduledAt).toLocaleString()}</time></p>
         </div>
         <OutcomeRefresh busy={busy} onRefresh={() => { thread.reload(); void load(); }} />
       </header>
       <div className="break-words text-sm"><MessageResponse textOnly>{outcome.description}</MessageResponse></div>
       {outcome.attachments.length > 0 && <MessageFileAttachments attachments={outcome.attachments} />}
-      <OutcomeRelationsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />
+      <OutcomeRelationsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} hideParent />
       <OutcomeMaterialsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />
       {(actionError || readError) && <p role="alert" className="text-sm text-destructive">{actionError ?? t("Could not load scheduled goals.")}</p>}
       {canEdit && <div className="flex flex-wrap gap-2">

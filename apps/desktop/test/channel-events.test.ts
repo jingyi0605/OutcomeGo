@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ChannelMessageView } from "@outcomego/contracts";
 import {
   channelMessageSummary,
+  channelIdentityChangedEventFor,
   channelNameChangedEventFor,
   routineChangedEventFor,
   turnInterruptedEventFor,
@@ -20,6 +21,14 @@ const message = (metadata: unknown): ChannelMessageView => ({
 });
 
 describe("channel timeline events", () => {
+  test("identity changes preserve their revision references and fallback label", () => {
+    const event = { type: "identity-changed", revisionId: "b68e1c5b-6537-4640-9a40-5d8abc09a2aa", previousRevisionId: "b68e1c5b-6537-4640-9a40-5d8abc09a2ab", source: "bot", length: 8 };
+    const value = { ...message({ type: "event", event }), content: "Identity updated" };
+    expect(channelIdentityChangedEventFor(value)).toEqual(event);
+    expect(channelMessageSummary(value)).toBe("Identity updated");
+    expect(channelIdentityChangedEventFor({ ...value, sender: "agent" })).toBeNull();
+    expect(channelIdentityChangedEventFor(message({ type: "event", event: { ...event, revisionId: "bad" } }))).toBeNull();
+  });
   test("projects a structured name change into the exact visible label", () => {
     const value = message({
       type: "event",

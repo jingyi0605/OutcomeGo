@@ -1,21 +1,114 @@
-import { createOutcomeGoAuthClient, normalizeBaseUrl } from "@outcomego/client-core";
+import {
+  createOutcomeGoAuthClient,
+  normalizeBaseUrl,
+  OutcomeGoClientError,
+  type OutcomeGoAuthMode,
+  type OutcomeGoFetch,
+} from "@outcomego/client-core";
+import {
+  isLocalNetworkBlockedError,
+  isLocalNetworkUrl,
+  requestLocalNetworkAccess,
+} from "./local-network-permission";
 
-const authClient = (serverUrl: unknown) => {
+export const LOCAL_NETWORK_DENIED_MESSAGE =
+  "macOS may be blocking local network access. Turn on OutcomeGo in System Settings → Privacy & Security → Local Network, then try again.";
+
+export type DesktopServerConnectionResult =
+  | { ok: true; baseUrl: string; mode: OutcomeGoAuthMode }
+  | {
+      ok: false;
+      baseUrl: string;
+      code: "local-network-denied" | "offline" | "timeout" | "error";
+      message: string;
+    };
+
+export interface DesktopTestServerConnectionOptions {
+  platform?: NodeJS.Platform;
+  fetch?: OutcomeGoFetch;
+  probeLocalNetwork?: () => Promise<boolean>;
+}
+
+const normalizeDesktopServerUrl = (serverUrl: unknown): string => {
   if (typeof serverUrl !== "string" || serverUrl.length > 8_192) {
     throw new Error("OutcomeGo server URL is invalid");
   }
-  return createOutcomeGoAuthClient({
-    baseUrl: normalizeBaseUrl(serverUrl),
+  return normalizeBaseUrl(serverUrl);
+};
+
+const authClient = (
+  serverUrl: unknown,
+  fetchImpl: OutcomeGoFetch = fetch,
+  onFetchError?: (error: unknown) => void
+) =>
+  createOutcomeGoAuthClient({
+    baseUrl: normalizeDesktopServerUrl(serverUrl),
     // Node fetch has no renderer Origin or cookie jar. Never forward login
     // credentials or a bearer token through an HTTP redirect.
-    fetch: (input, init) =>
-      fetch(input, {
-        ...init,
-        credentials: "omit",
-        redirect: "error",
-        signal: init?.signal ?? AbortSignal.timeout(15_000),
-      }),
+    fetch: async (input, init) => {
+      try {
+        return await fetchImpl(input, {
+          ...init,
+          credentials: "omit",
+          redirect: "error",
+          signal: init?.signal ?? AbortSignal.timeout(15_000),
+        });
+      } catch (error) {
+        onFetchError?.(error);
+        throw error;
+      }
+    },
   });
+
+export const desktopTestServerConnection = async (
+  serverUrl: unknown,
+  options: DesktopTestServerConnectionOptions = {}
+): Promise<DesktopServerConnectionResult> => {
+  const baseUrl = normalizeDesktopServerUrl(serverUrl);
+  const platform = options.platform ?? process.platform;
+  const isMacLocal = platform === "darwin" && isLocalNetworkUrl(baseUrl);
+  if (isMacLocal) {
+    await (options.probeLocalNetwork
+      ? options.probeLocalNetwork()
+      : requestLocalNetworkAccess({ platform }));
+  }
+
+  let lastFetchError: unknown = null;
+  const client = authClient(baseUrl, options.fetch ?? fetch, (error) => {
+    lastFetchError = error;
+  });
+
+  try {
+    const mode = await client.validateServer();
+    return { ok: true, baseUrl, mode };
+  } catch (cause) {
+    if (
+      isMacLocal &&
+      (isLocalNetworkBlockedError(lastFetchError) || isLocalNetworkBlockedError(cause))
+    ) {
+      return {
+        ok: false,
+        baseUrl,
+        code: "local-network-denied",
+        message: LOCAL_NETWORK_DENIED_MESSAGE,
+      };
+    }
+    if (cause instanceof OutcomeGoClientError && cause.code === "timeout") {
+      return { ok: false, baseUrl, code: "timeout", message: cause.message };
+    }
+    if (cause instanceof OutcomeGoClientError && cause.code === "offline" && cause.status === 0) {
+      return { ok: false, baseUrl, code: "offline", message: cause.message };
+    }
+    return {
+      ok: false,
+      baseUrl,
+      code: "error",
+      message:
+        cause instanceof Error && cause.message
+          ? cause.message
+          : "Could not reach this OutcomeGo server.",
+    };
+  }
 };
 
 export const desktopSignIn = (serverUrl: unknown, username: unknown, password: unknown) => {

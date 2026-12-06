@@ -68,7 +68,19 @@ export const PluginTestInput = Schema.Struct({
   confirmSideEffect: Schema.optional(Schema.Boolean),
 });
 export type PluginTestInput = typeof PluginTestInput.Type;
-export interface PluginConfigurationView {
+export interface PluginWorkWebhookView {
+  supportsWorkWebhook?: boolean;
+  webhookPath?: string;
+  webhookUrl?: string | null;
+  webhookReceivedAt?: string | null;
+}
+
+export interface PluginWebhookBaseUrlSettingsView {
+  baseUrl: string | null;
+  warning: string | null;
+}
+
+export interface PluginConfigurationView extends PluginWorkWebhookView {
   connectionId: string;
   namespace: string;
   endpoint: string | null;

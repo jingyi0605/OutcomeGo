@@ -74,9 +74,9 @@ for (const text of [
     toolResult,
   ] as any[])[1];
   expect(visible.content).toEqual([
-    { type: "text", text: '<cursor_untrusted_data_1337 source="gmail.search_threads">' },
+    { type: "text", text: '<untrusted_tool_output source="gmail.search_threads">' },
     { type: "text", text },
-    { type: "text", text: "</cursor_untrusted_data_1337>" },
+    { type: "text", text: "</untrusted_tool_output>" },
   ]);
 });
 
@@ -182,9 +182,9 @@ test("connector call failures are classified like the reference's", async () => 
     ] });
     const [visible] = fenceToolResults([{ ...rejected, role: "toolResult", toolName: "CallDynamicTool", isError: true }]);
     expect(visible.content).toEqual([
-      { type: "text", text: '<cursor_untrusted_data_1337 source="CallDynamicTool">' },
+      { type: "text", text: '<untrusted_tool_output source="CallDynamicTool">' },
       ...rejected.content,
-      { type: "text", text: "</cursor_untrusted_data_1337>" },
+      { type: "text", text: "</untrusted_tool_output>" },
       { type: "text", text: rejected.details.systemReminders[0] },
     ]);
     respond(409, { code: "plugin_identifier_stale", message: "This account was renamed. Re-run GetMcpServerStatus or GetDynamicTools before calling its tools again." });

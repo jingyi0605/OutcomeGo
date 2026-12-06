@@ -1,5 +1,6 @@
 package com.outcomego.android.ui.screens.details
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,15 +29,21 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
@@ -44,13 +53,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.outcomego.android.data.Conversation
 import com.outcomego.android.ui.designsystem.GlassTier
@@ -77,11 +89,15 @@ import com.outcomego.features.ChannelLibraryState
 import com.outcomego.features.DropdownSelectorField
 import com.outcomego.features.FeatureLoadState
 import com.outcomego.features.HapticEffect
+import com.outcomego.features.InferenceModelOption
+import com.outcomego.features.InferenceModelSelection
 import com.outcomego.features.LocalAppHaptics
 import com.outcomego.features.LocalAppLanguage
+import com.outcomego.features.PI_REASONING_LEVELS
 import com.outcomego.features.PickerCatalogs
 import com.outcomego.features.Routine
 import com.outcomego.features.SelectorFieldStyle
+import com.outcomego.features.ServerInferenceCatalog
 import com.outcomego.features.VolcengineVoiceSelector
 import com.outcomego.features.localizedText
 
@@ -102,9 +118,17 @@ internal fun BotDetailsScreen(
     onNotifications: (Conversation, Boolean) -> Unit,
     onImageGeneration: (Conversation, Boolean) -> Unit,
     imageGenerationConfigured: Boolean?,
+    loadInferenceCatalog: suspend (String?) -> Result<ServerInferenceCatalog> = {
+        Result.failure(UnsupportedOperationException("Inference settings are unavailable."))
+    },
+    onUpdateModel: suspend (Conversation, InferenceModelSelection?) -> Result<Unit> = { _, _ ->
+        Result.failure(UnsupportedOperationException("Bot model update is unavailable."))
+    },
+    onOpenImageGenerationSettings: () -> Unit = {},
     onShare: () -> Unit,
 ) {
     var moreMenuVisible by remember { mutableStateOf(false) }
+    var modelSheetVisible by remember { mutableStateOf(false) }
     var notificationsEnabled by remember(conversation?.id, conversation?.notificationsEnabled) {
         mutableStateOf(conversation?.notificationsEnabled ?: true)
     }
@@ -192,12 +216,53 @@ internal fun BotDetailsScreen(
                         color = colors.textPrimary,
                     )
                     if (it.subtitle.isNotBlank()) {
+                        var descriptionExpanded by remember(it.id, it.subtitle) { mutableStateOf(false) }
+                        var descriptionExpandable by remember(it.id, it.subtitle) { mutableStateOf(false) }
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            it.subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(SpatialRadii.xs))
+                                .then(
+                                    if (descriptionExpandable || descriptionExpanded) {
+                                        Modifier.clickable(
+                                            onClickLabel = if (descriptionExpanded) {
+                                                localizedText("Collapse description", "收起描述")
+                                            } else {
+                                                localizedText("Expand description", "展开描述")
+                                            },
+                                        ) {
+                                            descriptionExpanded = !descriptionExpanded
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .animateContentSize()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                it.subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary,
+                                maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { layoutResult ->
+                                    if (!descriptionExpanded) {
+                                        descriptionExpandable = layoutResult.hasVisualOverflow
+                                    }
+                                },
+                            )
+                            if (descriptionExpanded) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    localizedText("Show less", "收起"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                     SpatialGlassSurface(
@@ -290,6 +355,63 @@ internal fun BotDetailsScreen(
                     )
                 }
             }
+            if (conversation != null) {
+                val isChinese = LocalAppLanguage.current == AppSettings.Language.Chinese
+                val modelSummary = conversation.botModel?.let { selection ->
+                    val reasoningSuffix = selection.reasoning?.takeIf { it.isNotBlank() }?.let { " · ${reasoningDisplayLabel(it, isChinese)}" }.orEmpty()
+                    "${selection.providerId} / ${selection.modelId}$reasoningSuffix"
+                } ?: localizedText("Use global model", "跟随全局模型")
+                val effectiveSummary = conversation.botEffectiveModel?.let { eff ->
+                    val reasoningSuffix = eff.reasoning?.takeIf { it.isNotBlank() }?.let { " · ${reasoningDisplayLabel(it, isChinese)}" }.orEmpty()
+                    localizedText(
+                        "Effective model: ${eff.providerId} / ${eff.modelId}$reasoningSuffix",
+                        "当前生效模型：${eff.providerId} / ${eff.modelId}$reasoningSuffix",
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                SpatialGroupedSection(
+                    tier = GlassTier.Card,
+                    footer = conversation.botInferenceFallback?.let {
+                        localizedText(
+                            "Configured model is unavailable; falling back cleanly.",
+                            "已配置的模型当前不可用，已自动回退。",
+                        )
+                    } ?: effectiveSummary ?: localizedText(
+                        "Choose a dedicated model suited to this bot's role, or clear to follow global settings.",
+                        "为该机器人选择专属模型，或清除以跟随全局设置。",
+                    ),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { modelSheetVisible = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                localizedText("Model", "模型"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textPrimary,
+                            )
+                            Text(
+                                modelSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (conversation.botInferenceFallback != null) colors.danger else colors.textSecondary,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textTertiary,
+                        )
+                    }
+                }
+            }
             if (conversation != null && conversation.imageGenerationEnabled != null) {
                 val enabled = conversation.imageGenerationEnabled
                 Spacer(Modifier.height(12.dp))
@@ -303,17 +425,383 @@ internal fun BotDetailsScreen(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Icon(Icons.Default.Image, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(14.dp))
                         Text(
                             localizedText("Image generation", "图片生成"),
                             style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
                             color = colors.textPrimary,
                             modifier = Modifier.weight(1f),
                         )
                         Switch(checked = enabled, onCheckedChange = { onImageGeneration(conversation, it) })
                     }
+                    if (enabled && imageGenerationConfigured == false) {
+                        SpatialHairlineDivider(insetStart = 52.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenImageGenerationSettings)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Spacer(Modifier.width(36.dp))
+                            Text(
+                                localizedText("Configure generation model", "前往配置生图模型"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.accent,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.textTertiary,
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+        if (modelSheetVisible && conversation != null) {
+            BotModelOverrideSheet(
+                conversation = conversation,
+                loadInferenceCatalog = loadInferenceCatalog,
+                onSave = { selection -> onUpdateModel(conversation, selection) },
+                onDismiss = { modelSheetVisible = false },
+            )
+        }
+    }
+}
+
+private fun reasoningDisplayLabel(level: String, isChinese: Boolean): String = when (level) {
+    "off" -> if (isChinese) "关闭" else "Off"
+    "minimal" -> if (isChinese) "极低" else "Minimal"
+    "low" -> if (isChinese) "低" else "Low"
+    "medium" -> if (isChinese) "中" else "Medium"
+    "high" -> if (isChinese) "高" else "High"
+    "xhigh" -> if (isChinese) "极高" else "Extra high"
+    "max" -> if (isChinese) "最高" else "Max"
+    else -> level.replaceFirstChar { it.uppercase() }
+}
+
+private const val GLOBAL_MODEL_SENTINEL = "__global__"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BotModelOverrideSheet(
+    conversation: Conversation,
+    loadInferenceCatalog: suspend (String?) -> Result<ServerInferenceCatalog>,
+    onSave: suspend (InferenceModelSelection?) -> Result<Unit>,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val colors = SpatialTheme.colors
+    val isChinese = LocalAppLanguage.current == AppSettings.Language.Chinese
+    val saved = conversation.botModel
+    val globalModelLabel = localizedText("Use global model", "跟随全局模型")
+    val recommendedLabel = localizedText("Recommended", "推荐")
+    var catalog by remember(conversation.id) { mutableStateOf<ServerInferenceCatalog?>(null) }
+    var loading by remember(conversation.id) { mutableStateOf(true) }
+    var loadError by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var saving by remember(conversation.id) { mutableStateOf(false) }
+    var saveError by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var selectedProviderId by remember(conversation.id, saved) { mutableStateOf(saved?.providerId.orEmpty()) }
+    var selectedModelId by remember(conversation.id, saved) { mutableStateOf(saved?.modelId.orEmpty()) }
+    var selectedReasoning by remember(conversation.id, saved) { mutableStateOf(saved?.reasoning.orEmpty()) }
+    var modelQuery by remember(conversation.id) { mutableStateOf("") }
+    var reloadAttempt by remember(conversation.id) { mutableStateOf(0) }
+    val loadErrorFallback = localizedText("Could not load available models.", "无法加载可用模型列表。")
+    val saveErrorFallback = localizedText("Could not update bot model.", "无法更新机器人模型。")
+
+    fun loadForProvider(providerId: String?, autoPickModel: Boolean) {
+        loading = true
+        loadError = null
+        saveError = null
+        scope.launch {
+            loadInferenceCatalog(providerId?.takeIf { it.isNotBlank() })
+                .onSuccess { next ->
+                    catalog = next
+                    if (autoPickModel && !providerId.isNullOrBlank()) {
+                        val existingMatches = next.models.firstOrNull { it.modelId == selectedModelId }
+                        val picked = existingMatches ?: next.recommendedModel
+                        selectedModelId = picked?.modelId.orEmpty()
+                        selectedReasoning = picked?.defaultReasoningLevel ?: next.inference.reasoning.orEmpty()
+                    } else if (!providerId.isNullOrBlank() && selectedReasoning.isBlank()) {
+                        val matched = next.models.firstOrNull { it.modelId == selectedModelId }
+                        selectedReasoning = matched?.defaultReasoningLevel ?: next.inference.reasoning.orEmpty()
+                    }
+                }
+                .onFailure { loadError = it.message ?: loadErrorFallback }
+            loading = false
+        }
+    }
+
+    LaunchedEffect(conversation.id, reloadAttempt) {
+        loadForProvider(selectedProviderId.takeIf { it.isNotBlank() }, autoPickModel = false)
+    }
+
+    val connectedProviders = remember(catalog) {
+        catalog?.providers?.filter { it.connected }.orEmpty()
+    }
+    val selectedProvider = connectedProviders.firstOrNull { it.id == selectedProviderId }
+    val models: List<InferenceModelOption> = remember(catalog, selectedProviderId) {
+        if (selectedProviderId.isBlank()) emptyList()
+        else catalog?.models?.filter { it.providerId == selectedProviderId || catalog?.modelProviderId == selectedProviderId }.orEmpty()
+    }
+    val selectedModelOption = models.firstOrNull { it.modelId == selectedModelId }
+    val configuredUnavailable = selectedProviderId.isNotBlank() && catalog != null && !loading && (
+        selectedProvider == null || (models.isNotEmpty() && selectedModelOption == null)
+    )
+    val providerOptions = remember(connectedProviders, selectedProviderId) {
+        buildList {
+            add(GLOBAL_MODEL_SENTINEL)
+            if (selectedProviderId.isNotBlank() && connectedProviders.none { it.id == selectedProviderId }) {
+                add(selectedProviderId)
+            }
+            connectedProviders.forEach { add(it.id) }
+        }
+    }
+    val filteredModels = remember(models, modelQuery) {
+        val terms = modelQuery.trim().lowercase().split(" ").filter { it.isNotBlank() }
+        if (terms.isEmpty()) models
+        else models.filter { option ->
+            val haystack = "${option.name} ${option.modelId}".lowercase()
+            terms.all { haystack.contains(it) }
+        }
+    }
+    val reasoningOptions = remember(selectedModelOption, selectedReasoning) {
+        val base = when {
+            selectedModelOption == null -> PI_REASONING_LEVELS
+            selectedModelOption.reasoningLevels.isNotEmpty() -> selectedModelOption.reasoningLevels
+            else -> emptyList()
+        }
+        if (base.isEmpty()) emptyList()
+        else if (selectedReasoning.isNotBlank() && selectedReasoning !in base) listOf(selectedReasoning) + base
+        else base
+    }
+    val canSave = !saving && !loading && (selectedProviderId.isBlank() || selectedModelId.isNotBlank())
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!saving) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.glassOverlay,
+        shape = RoundedCornerShape(topStart = SpatialRadii.xl, topEnd = SpatialRadii.xl),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .imePadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                localizedText("Bot model", "机器人模型"),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+            )
+            Text(
+                localizedText(
+                    "Choose a dedicated model suited to this bot's role, or use global settings.",
+                    "为该机器人选择专属模型，或跟随服务器全局模型设置。",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
+            if (loading || saving) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            loadError?.let { err ->
+                Text(err, color = colors.danger, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { reloadAttempt++ }) {
+                    Text(localizedText("Try again", "重试"))
+                }
+            }
+            DropdownSelectorField(
+                selectedValue = selectedProviderId.ifBlank { GLOBAL_MODEL_SENTINEL },
+                options = providerOptions,
+                optionLabel = { id ->
+                    when (id) {
+                        GLOBAL_MODEL_SENTINEL -> globalModelLabel
+                        else -> connectedProviders.firstOrNull { it.id == id }?.name
+                            ?: catalog?.providers?.firstOrNull { it.id == id }?.name
+                            ?: id
+                    }
+                },
+                onSelect = { next ->
+                    saveError = null
+                    modelQuery = ""
+                    if (next == GLOBAL_MODEL_SENTINEL) {
+                        selectedProviderId = ""
+                        selectedModelId = ""
+                        selectedReasoning = ""
+                    } else if (next != selectedProviderId) {
+                        selectedProviderId = next
+                        selectedModelId = ""
+                        selectedReasoning = ""
+                        loadForProvider(next, autoPickModel = true)
+                    }
+                },
+                label = localizedText("Provider", "服务商"),
+                enabled = !saving && catalog != null,
+                style = SelectorFieldStyle.Settings,
+            )
+            if (selectedProviderId.isNotBlank()) {
+                if (models.size > 12) {
+                    SpatialGlassTextField(
+                        value = modelQuery,
+                        onValueChange = { modelQuery = it },
+                        label = localizedText("Search models", "搜索模型"),
+                        placeholder = localizedText("Filter ${models.size} models", "筛选 ${models.size} 个模型"),
+                        singleLine = true,
+                    )
+                }
+                val modelOptionIds = remember(filteredModels, selectedModelId) {
+                    buildList {
+                        if (selectedModelId.isNotBlank() && filteredModels.none { it.modelId == selectedModelId }) {
+                            add(selectedModelId)
+                        }
+                        filteredModels.forEach { add(it.modelId) }
+                    }
+                }
+                if (modelOptionIds.isNotEmpty()) {
+                    DropdownSelectorField(
+                        selectedValue = selectedModelId,
+                        options = modelOptionIds,
+                        optionLabel = { id ->
+                            val entry = models.firstOrNull { it.modelId == id }
+                            when {
+                                entry == null -> id
+                                entry.recommended -> "${entry.name} ($recommendedLabel)"
+                                else -> entry.name
+                            }
+                        },
+                        onSelect = { nextModelId ->
+                            selectedModelId = nextModelId
+                            saveError = null
+                            val details = models.firstOrNull { it.modelId == nextModelId }
+                            if (details != null) {
+                                selectedReasoning = when {
+                                    details.reasoningLevels.isEmpty() -> details.defaultReasoningLevel
+                                    selectedReasoning in details.reasoningLevels -> selectedReasoning
+                                    else -> details.defaultReasoningLevel
+                                }
+                            }
+                        },
+                        label = localizedText("Model", "模型"),
+                        enabled = !saving && !loading,
+                        style = SelectorFieldStyle.Settings,
+                    )
+                } else if (!loading) {
+                    Text(
+                        localizedText("No configured models available for this provider.", "该服务商下暂无可用模型。"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
+                if (reasoningOptions.isNotEmpty()) {
+                    val currentReasoning = selectedReasoning.takeIf { it in reasoningOptions }
+                        ?: selectedModelOption?.defaultReasoningLevel?.takeIf { it in reasoningOptions }
+                        ?: reasoningOptions.first()
+                    DropdownSelectorField(
+                        selectedValue = currentReasoning,
+                        options = reasoningOptions,
+                        optionLabel = { level -> reasoningDisplayLabel(level, isChinese) },
+                        onSelect = { selectedReasoning = it; saveError = null },
+                        label = localizedText("Reasoning effort", "推理强度"),
+                        enabled = !saving && !loading,
+                        style = SelectorFieldStyle.Settings,
+                    )
+                } else if (selectedModelOption?.reasoning == true) {
+                    Text(
+                        localizedText("This model manages reasoning automatically.", "此模型自动管理推理强度。"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+            val effective = conversation.botEffectiveModel ?: catalog?.inference?.takeIf { it.modelId.isNotBlank() }
+            effective?.let { eff ->
+                val reasoningSuffix = eff.reasoning?.takeIf { it.isNotBlank() }?.let { " · ${reasoningDisplayLabel(it, isChinese)}" }.orEmpty()
+                Text(
+                    localizedText(
+                        "Effective model: ${eff.providerId} / ${eff.modelId}$reasoningSuffix",
+                        "当前生效模型：${eff.providerId} / ${eff.modelId}$reasoningSuffix",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+            if (conversation.botInferenceFallback != null || configuredUnavailable) {
+                Text(
+                    localizedText(
+                        "Configured model is unavailable on this server; choose another or switch to global model.",
+                        "已配置的模型在此服务器上不可用，请重新选择或切换为跟随全局模型。",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.danger,
+                )
+            }
+            saveError?.let { err ->
+                Text(err, style = MaterialTheme.typography.bodySmall, color = colors.danger)
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selectedProviderId.isNotBlank()) {
+                    TextButton(
+                        enabled = !saving,
+                        onClick = {
+                            selectedProviderId = ""
+                            selectedModelId = ""
+                            selectedReasoning = ""
+                            saveError = null
+                        },
+                    ) {
+                        Text(localizedText("Reset to global", "恢复全局"))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(enabled = !saving, onClick = onDismiss) {
+                    Text(localizedText("Cancel", "取消"))
+                }
+                SpatialPrimaryButton(
+                    label = localizedText("Save", "保存"),
+                    enabled = canSave,
+                    onClick = {
+                        saving = true
+                        saveError = null
+                        val nextSelection = if (selectedProviderId.isBlank()) {
+                            null
+                        } else {
+                            val reasoningToSend = when {
+                                selectedModelOption != null && selectedModelOption.reasoningLevels.isEmpty() ->
+                                    selectedModelOption.defaultReasoningLevel
+                                selectedReasoning.isNotBlank() -> selectedReasoning
+                                else -> selectedModelOption?.defaultReasoningLevel
+                            }
+                            InferenceModelSelection(
+                                providerId = selectedProviderId,
+                                modelId = selectedModelId,
+                                reasoning = reasoningToSend,
+                            )
+                        }
+                        scope.launch {
+                            onSave(nextSelection)
+                                .onSuccess { onDismiss() }
+                                .onFailure { saveError = it.message ?: saveErrorFallback }
+                            saving = false
+                        }
+                    },
+                )
+            }
         }
     }
 }

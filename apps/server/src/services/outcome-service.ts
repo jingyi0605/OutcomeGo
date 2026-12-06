@@ -44,7 +44,15 @@ import {
 import type { OutcomePlanMode } from "@outcomego/contracts/outcome-plan";
 import type { OutcomeThreadTurnView } from "@outcomego/contracts/outcome-thread";
 import { OUTCOME_LIMITS } from "@outcomego/contracts/outcome-view";
-import { compareOutcomeTodoAttention, deriveOutcomeTodoAttention, type OutcomeTodoAttentionItem } from "@outcomego/contracts/task-overview";
+import { resolveTaskPolicy } from "@outcomego/contracts/task-policy";
+import {
+  compareOutcomeTodoAttention,
+  compareOutcomeTodoUpcoming,
+  deriveOutcomeTodoAttention,
+  deriveOutcomeTodoUpcoming,
+  type OutcomeTodoAttentionItem,
+  type OutcomeTodoUpcomingItem,
+} from "@outcomego/contracts/task-overview";
 import type { Outcome, Prisma, PrismaClient } from "@outcomego/db";
 import { Effect } from "effect";
 import type { RunService } from "./run-service";
@@ -55,7 +63,7 @@ import { assertEditableOutcome, assertOutcomeAccess, assertOutcomeConversion, as
   todoPolicy, validateOutcomeBot, validateOutcomeFields, type OutcomeActorContext, type OutcomeLifecycleOptions } from "./outcome-lifecycle";
 import { autoAcceptRuleView, lockTodoRules, requireAutoAcceptBinding } from "./outcome-todo";
 
-import { appendOutcomeEvent, enqueueUrgentTodoPush, publishGoalScheduleChanged, recomputeOutcomeStatus, transitionWorkItem, enqueueOutcomeTurn, readOutcomeTranscript, isReviewBatchEvidence, outcomeReviewBatchKey, outcomeReviewDecisionFilter, syncOutcomeNoteMemory, indexLibraryOutcome, liveTodoSuggestionWhere, todoAttentionWhere, readFeatureSettings, readTodoDigest, readUserTimeZone, PRIORITY, type AgentMessaging, type ActorRef } from "@outcomego/messaging";
+import { appendOutcomeEvent, enqueueUrgentTodoPush, publishGoalScheduleChanged, recomputeOutcomeStatus, transitionWorkItem, enqueueOutcomeTurn, readOutcomeTranscript, isReviewBatchEvidence, outcomeReviewBatchKey, outcomeReviewDecisionFilter, syncOutcomeNoteMemory, indexLibraryOutcome, liveTodoSuggestionWhere, todoAttentionWhere, todoUpcomingWhere, readFeatureSettings, readTodoDigest, readUserTimeZone, PRIORITY, type AgentMessaging, type ActorRef } from "@outcomego/messaging";
 import { topologicalPlanOrder } from "./outcome-plan-service";
 export type { ActorRef } from "@outcomego/messaging";
 export type { OutcomeActorContext, OutcomeLifecycleOptions } from "./outcome-lifecycle";
@@ -98,7 +106,13 @@ const asBoundaries = (value: Prisma.JsonValue) => {
   return { included: asStringArray(record.included ?? []), excluded: asStringArray(record.excluded ?? []) };
 };
 
+const summaryRelationInclude = {
+  parentOutcome: { select: { id: true, title: true, kind: true, ownerId: true } },
+  _count: { select: { childOutcomes: { where: { status: { not: "archived" } } } } },
+} satisfies Prisma.OutcomeInclude;
+
 const detailInclude = {
+  parentOutcome: { select: { id: true, title: true, kind: true, ownerId: true } },
   currentRevision: { include: { criteria: { orderBy: { ordinal: "asc" } } } },
   revisions: { orderBy: { revision: "asc" }, select: { id: true, revision: true, status: true, changeSummary: true, baseRevisionId: true, sourceDecisionId: true, createdBy: true, createdAt: true } },
   workItems: { orderBy: { ordinal: "asc" }, include: { contractRevision: { select: { revision: true, plan: true } }, runs: { select: { id: true, status: true, startedAt: true, completedAt: true }, orderBy: { createdAt: "asc" } } } },
@@ -989,6 +1003,7 @@ export class OutcomeService {
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         take: query.limit + 1,
         include: {
+          ...summaryRelationInclude,
           currentRevision: { select: { revision: true } },
           threads: {
             where: { role: "reviewer" },
@@ -1006,7 +1021,10 @@ export class OutcomeService {
       const last = page.at(-1);
       return {
         items: page.map((row) => ({
-          ...outcomeSummary(row, row.currentRevision?.revision ?? null),
+          ...outcomeSummary(row, row.currentRevision?.revision ?? null, {
+            parentOutcome: row.parentOutcome,
+            childCount: row._count.childOutcomes,
+          }),
           ...(row.threads.some((thread) => thread.turns.length > 0) ? { prereviewStatus: "pending" as const } : {}),
         })),
         nextCursor: rows.length > query.limit && last ? encodeOutcomeCursor(last.updatedAt.toISOString(), last.id) : null,
@@ -1030,15 +1048,48 @@ export class OutcomeService {
   async attention(ownerId: string, now = new Date()): Promise<OutcomeTodoAttentionItem[]> {
     if (!(await readFeatureSettings(this.prisma)).outcomesEnabled) return [];
     const timeZone = await readUserTimeZone(this.prisma);
-    const rows = await this.prisma.outcome.findMany({ where: await todoAttentionWhere(this.prisma, ownerId, now, timeZone) });
+    const rows = await this.prisma.outcome.findMany({
+      where: await todoAttentionWhere(this.prisma, ownerId, now, timeZone),
+      include: summaryRelationInclude,
+    });
     return rows.flatMap((row) => {
       if (row.status !== "suggested" && row.status !== "open" && row.status !== "waiting") return [];
       const expiry = metadataRecord(row.kindMeta).expiresAt;
       const attention = deriveOutcomeTodoAttention({ ...row, status: row.status, expiresAt: typeof expiry === "string" ? new Date(expiry) : null }, now, timeZone);
       if (!attention) return [];
       const since = attention === "overdue" ? row.dueAt : attention === "follow_up" ? row.followUpAt : row.createdAt;
-      return [{ key: `todo:${row.id}`, attention, urgency: row.urgency, since: (since ?? row.createdAt).toISOString(), outcome: outcomeSummary(row, null) }];
+      return [{
+        key: `todo:${row.id}`,
+        attention,
+        urgency: row.urgency,
+        since: (since ?? row.createdAt).toISOString(),
+        outcome: outcomeSummary(row, null, { parentOutcome: row.parentOutcome, childCount: row._count.childOutcomes }),
+      }];
     }).sort(compareOutcomeTodoAttention).slice(0, 200);
+  }
+
+  async upcomingTodos(ownerId: string, now = new Date()): Promise<OutcomeTodoUpcomingItem[]> {
+    const settings = await readFeatureSettings(this.prisma);
+    if (!settings.outcomesEnabled) return [];
+    const policy = resolveTaskPolicy(settings.taskPolicy);
+    const upcomingDays = Number(policy["todo.upcomingDays"]);
+    const timeZone = await readUserTimeZone(this.prisma);
+    const rows = await this.prisma.outcome.findMany({
+      where: await todoUpcomingWhere(this.prisma, ownerId, now, timeZone, upcomingDays),
+      include: summaryRelationInclude,
+    });
+    return rows.flatMap((row) => {
+      if (row.status !== "open" && row.status !== "waiting") return [];
+      const upcoming = deriveOutcomeTodoUpcoming({ ...row, status: row.status }, now, timeZone, upcomingDays);
+      if (!upcoming) return [];
+      return [{
+        key: `todo:${row.id}`,
+        reason: upcoming.reason,
+        targetAt: upcoming.targetAt.toISOString(),
+        urgency: row.urgency,
+        outcome: outcomeSummary(row, null, { parentOutcome: row.parentOutcome, childCount: row._count.childOutcomes }),
+      }];
+    }).sort(compareOutcomeTodoUpcoming).slice(0, 200);
   }
 
   digest = (ownerId: string, now = new Date()) => readTodoDigest(this.prisma, ownerId, now);
@@ -1299,8 +1350,15 @@ export class OutcomeService {
     const prereviewStatus = prereview ? undefined
       : batchTurn ? (["queued", "running"].includes(batchTurn.status) ? "pending" : "unreviewed")
       : holisticTurns.length ? "stale" : undefined;
+    const children = row.childOutcomes?.filter((child) => child.ownerId === row.ownerId).map((child) =>
+      outcomeSummary(child, child.currentRevision?.revision ?? null, {
+        parentOutcome: { id: row.id, title: row.title, kind: row.kind, ownerId: row.ownerId },
+      })) ?? [];
     return {
-      ...outcomeSummary(row, revision?.revision ?? null),
+      ...outcomeSummary(row, revision?.revision ?? null, {
+        parentOutcome: row.parentOutcome,
+        childCount: children.length,
+      }),
       description: row.description,
       resumeStatus: row.resumeStatus,
       sourceRef: row.sourceRef as OutcomeSourceRef | null,
@@ -1315,7 +1373,7 @@ export class OutcomeService {
       closeSummary: row.closeSummary,
       inspectionEnabled: row.inspectionEnabled,
       currentRevisionView,
-      children: row.childOutcomes?.filter((child) => child.ownerId === row.ownerId).map((child) => outcomeSummary(child, child.currentRevision?.revision ?? null)) ?? [],
+      children,
       revisions: row.revisions.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
       workItems: row.workItems.map((item) => ({
         id: item.id,

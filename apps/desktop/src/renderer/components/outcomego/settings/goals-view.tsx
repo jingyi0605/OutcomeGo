@@ -152,7 +152,7 @@ function PolicyRow({ entry, stored, features }: { entry: PolicyEntry; stored: nu
                 onChange={(event) => void save(event.target.value)}
               >
                 {entry.options!.map((option) => (
-                  <option key={option} value={option}>{policyOptionLabel(entry.key, option)}</option>
+                  <option key={option} value={option}>{t(policyOptionLabel(entry.key, option))}</option>
                 ))}
               </select>
             ) : (
@@ -210,8 +210,8 @@ function PolicyRow({ entry, stored, features }: { entry: PolicyEntry; stored: nu
   );
 }
 
-const initialText = (entry: TaskPolicyField, t: (key: string) => string): string =>
-  entry.initial === null ? t("No limit") : entry.type === "boolean" ? t(entry.initial ? "On" : "Off") : String(entry.initial);
+const initialText = (entry: PolicyEntry, t: (key: string) => string): string =>
+  entry.initial === null ? t("No limit") : entry.type === "boolean" ? t(entry.initial ? "On" : "Off") : entry.type === "enum" ? t(policyOptionLabel(entry.key, String(entry.initial))) : String(entry.initial);
 
 /** The allowed values in words, from the metadata only. */
 const limitsText = (entry: TaskPolicyField, t: (key: string, values?: Record<string, string | number>) => string): string => {

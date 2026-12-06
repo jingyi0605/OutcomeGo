@@ -25,6 +25,7 @@ import {
 } from "../bot-compaction";
 import { textFromContent } from "./content";
 import { isOpenCodeUrl, type OpenCodeRequestOptions } from "../opencode-zen";
+import { preparePiToolWireContext, shouldMapPiToolWire } from "./pi-tool-wire";
 import { inferenceReasoningOptions } from "./reasoning";
 import type { RuntimeTools } from "./tools";
 import type { ActiveTurn } from "./types";
@@ -72,6 +73,9 @@ function compactionThreshold(active: ActiveTurn, maxTokens: number): number | un
     : active.compactionEarlyThreshold;
 }
 
+const effectiveSessionSystemPrompt = (active: ActiveTurn): string =>
+  active.session?.systemPrompt || taskProgressBaseInstructions(active.instructions);
+
 export function compactionObservation(active: ActiveTurn): Omit<BotObservation, "infer"> {
   const usage = active.session?.getContextUsage();
   const maxTokens = usage?.contextWindow ?? active.session?.model?.contextWindow ?? 0;
@@ -88,7 +92,7 @@ export function compactionObservation(active: ActiveTurn): Omit<BotObservation, 
     piBoundary: active.compactionReadPiBoundary?.(),
     // Hash and summarize the same system prefix as normal inference. Host
     // progress is persisted in conversation messages and may advance mid-summary.
-    systemPrompt: taskProgressBaseInstructions(active.instructions),
+    systemPrompt: effectiveSessionSystemPrompt(active),
     userInfoMessage: active.userInfoMessage,
     usedTokens: active.compactionUsageInvalidated?.() ? null : estimateBotMeasuredContextTokens(piMessages),
     maxTokens,
@@ -137,7 +141,6 @@ export function compactionExtension(
     name: "outcomego-bot-compaction",
     hidden: true,
     factory: (pi) => {
-      pi.on("before_agent_start", async () => ({ systemPrompt: taskProgressBaseInstructions(active.instructions) }));
       // A turn a person opened must acknowledge them before its first work call; the refusal costs one retry.
       pi.on("tool_call", async (event) => {
         await active.directTextDelivery;
@@ -246,7 +249,7 @@ export function compactionExtension(
         active.compactionRequestMessages = structuredClone(readPiMessages());
         messages = compactRepeatedDiscovery(messages);
         const fingerprint = promptFingerprint(
-          taskProgressBaseInstructions(active.instructions),
+          effectiveSessionSystemPrompt(active),
           textFromContent(active.userInfoMessage?.content),
           modelVisibleSummaryTools(
             (active.session?.getAllTools() ?? []).filter((tool) =>
@@ -453,6 +456,28 @@ export async function inferCompaction(
     model.provider === "opencode" || isOpenCodeUrl(model.baseUrl)
       ? ({ opencodeCwd: active.cwd } satisfies OpenCodeRequestOptions)
       : {};
+  const sessionId = active.session?.sessionId;
+  const rawSummaryContext = request.external
+    ? null
+    : {
+        systemPrompt: botSummarySystemPrompt(request.systemPrompt),
+        messages: convertToLlm(
+          fenceToolResults(await repairImageHistory([
+            ...(request.userInfoMessage ? [request.userInfoMessage] : []),
+            ...withPendingSummaryResults(request.messagesToSummarize),
+            {
+              role: "user",
+              content: [{ type: "text", text: botSummaryPrompt(request.shorter) }],
+              timestamp: Date.now(),
+            },
+          ] as never)) as never
+        ),
+        tools: (request.tools ?? modelVisibleSummaryTools(customTools(active))) as never,
+      };
+  const summaryContext =
+    rawSummaryContext && shouldMapPiToolWire(model)
+      ? preparePiToolWireContext(rawSummaryContext as never).context
+      : rawSummaryContext;
   const result = request.external ? await modelRuntime.completeSimple(
     model,
     {
@@ -462,29 +487,17 @@ export async function inferCompaction(
     },
     {
       signal,
+      ...(sessionId ? { sessionId } : {}),
       ...inferenceReasoningOptions(model, active.reasoning),
       ...opencodeOptions,
       maxTokens: Math.min(request.external.maxTokens, model.maxTokens || request.external.maxTokens),
     }
   ) : await modelRuntime.completeSimple(
     model,
-    {
-      systemPrompt: botSummarySystemPrompt(request.systemPrompt),
-      messages: convertToLlm(
-        fenceToolResults(await repairImageHistory([
-          ...(request.userInfoMessage ? [request.userInfoMessage] : []),
-          ...withPendingSummaryResults(request.messagesToSummarize),
-          {
-            role: "user",
-            content: [{ type: "text", text: botSummaryPrompt(request.shorter) }],
-            timestamp: Date.now(),
-          },
-        ] as never)) as never
-      ),
-      tools: (request.tools ?? modelVisibleSummaryTools(customTools(active))) as never,
-    },
+    summaryContext as never,
     {
       signal,
+      ...(sessionId ? { sessionId } : {}),
       ...inferenceReasoningOptions(model, active.reasoning),
       ...opencodeOptions,
     }

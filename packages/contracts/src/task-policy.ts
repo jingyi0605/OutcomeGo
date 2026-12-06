@@ -10,7 +10,7 @@
  */
 
 export type TaskPolicyFieldType = "integer" | "boolean" | "time" | "enum";
-export type TaskPolicyGroup = "schedule" | "activity" | "todo" | "inspection";
+export type TaskPolicyGroup = "schedule" | "activity" | "todo" | "inspection" | "pluginWork";
 
 export interface TaskPolicyField {
   /** Dotted key, stored flat: `schedule.graceMinutes`. */
@@ -38,6 +38,7 @@ const POLICY_FIELDS = [
   { key: "activity.recentCompletedHours", group: "activity", type: "integer", unit: "hours", min: 1, max: 24 * 365, initial: 24 },
   { key: "activity.checkOverdueMinutes", group: "activity", type: "integer", unit: "minutes", min: 1, max: 10_080, initial: 10 },
   { key: "activity.cardMaxItems", group: "activity", type: "integer", unit: "items", min: 1, max: 200, initial: 8 },
+  { key: "todo.upcomingDays", group: "todo", type: "integer", unit: "days", min: 1, max: DAY_LIMIT, initial: 7 },
   { key: "todo.suggestionTtlDays", group: "todo", type: "integer", unit: "days", min: 0, max: DAY_LIMIT, initial: 14 },
   { key: "todo.restoreRetentionDays", group: "todo", type: "integer", unit: "days", min: 1, max: DAY_LIMIT, initial: 30 },
   { key: "todo.maxPendingSuggestionsPerBot", group: "todo", type: "integer", unit: "items", min: 1, max: COUNT_LIMIT, initial: null, unlimitedWhenUnset: true },
@@ -50,6 +51,14 @@ const POLICY_FIELDS = [
   { key: "todo.digest.maxTitles", group: "todo", type: "integer", unit: "items", min: 1, max: 50, initial: 5 },
   { key: "inspection.enabled", group: "inspection", type: "boolean", initial: true },
   { key: "inspection.leadHours", group: "inspection", type: "integer", unit: "hours", min: 1, max: 24 * 30, initial: 24 },
+  { key: "pluginWork.staleAfterMinutes", group: "pluginWork", type: "integer", unit: "minutes", min: 1, max: 1440, initial: 5 },
+  { key: "pluginWork.attentionSyncSeconds", group: "pluginWork", type: "integer", unit: "seconds", min: 5, max: 3600, initial: 20 },
+  { key: "pluginWork.readRefreshSeconds", group: "pluginWork", type: "integer", unit: "seconds", min: 5, max: 3600, initial: 30 },
+  { key: "pluginWork.completedReviewHours", group: "pluginWork", type: "integer", unit: "hours", min: 1, max: 720, initial: 24 },
+  { key: "pluginWork.interruptedZone", group: "pluginWork", type: "enum", options: ["ignore", "review", "exception"], initial: "review" },
+  { key: "pluginWork.botHandoffMinutes", group: "pluginWork", type: "integer", unit: "minutes", min: 0, max: 1440, initial: 10 },
+  { key: "pluginWork.notifyEnabled", group: "pluginWork", type: "boolean", initial: false },
+  { key: "pluginWork.notifyConfirmSeconds", group: "pluginWork", type: "integer", unit: "seconds", min: 0, max: 3600, initial: 90 },
 ] as const satisfies readonly TaskPolicyField[];
 
 export type TaskPolicyKey = (typeof POLICY_FIELDS)[number]["key"];

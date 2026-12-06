@@ -57,6 +57,14 @@ export function apnsPayload(
     aps: { alert: { title: payload.title, body: payload.body }, badge, sound: "default", "content-available": 1, "mutable-content": 1, "thread-id": payload.channelId },
     data: { ...payload, notificationScope: device.notificationScope, badgeCount: badge },
   };
+  if (payload.kind === "plugin_work") return {
+    aps: { alert: { title: payload.title, body: payload.body }, badge, sound: "default", "content-available": 1, "mutable-content": 1, "thread-id": payload.channelId },
+    data: {
+      schemaVersion: payload.schemaVersion, kind: payload.kind, category: payload.category,
+      factKey: payload.factKey, botId: payload.botId, channelId: payload.channelId,
+      notificationSequence: payload.notificationSequence, notificationScope: device.notificationScope, badgeCount: badge,
+    },
+  };
   if (payload.kind === "outcome") return {
     aps: { alert: { title: payload.title, body: payload.body }, badge, sound: "default", "content-available": 1, "mutable-content": 1, "thread-id": payload.outcomeId },
     data: { ...payload, notificationScope: device.notificationScope, badgeCount: badge },

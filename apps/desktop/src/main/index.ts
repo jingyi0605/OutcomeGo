@@ -35,7 +35,11 @@ import type { AppUpdater } from "electron-updater";
 import { withBotDockToggle, applicationMenuTemplate, type ApplicationMenuLocale } from "./application-menu";
 import { DesktopScreenBot } from "./screenbot";
 import { ScreenBotShortcutController, requestInputMonitoring } from "./screenbot-shortcut";
-import { desktopSignIn, desktopSignOut } from "./auth-client";
+import { desktopSignIn, desktopSignOut, desktopTestServerConnection } from "./auth-client";
+import {
+  LOCAL_NETWORK_SETTINGS_URL,
+  requestLocalNetworkAccess,
+} from "./local-network-permission";
 import { createOutcomeGoClient } from "@outcomego/client-core";
 import { DesktopPluginOAuth } from "./plugin-oauth";
 import { ProviderSignInCallback } from "./provider-sign-in";
@@ -840,6 +844,18 @@ ipcMain.handle("outcomego:machine:status", (event) => {
   };
 });
 
+ipcMain.handle("outcomego:auth:test-connection", (event, serverUrl) => {
+  requireAuthSender(event);
+  return desktopTestServerConnection(serverUrl);
+});
+ipcMain.handle("outcomego:local-network:open-settings", async (event) => {
+  requireAuthSender(event);
+  if (process.platform === "darwin") {
+    await shell.openExternal(LOCAL_NETWORK_SETTINGS_URL);
+  } else {
+    throw new Error("Open your system's network settings to manage local network access.");
+  }
+});
 ipcMain.handle("outcomego:auth:sign-in", (event, serverUrl, username, password) => {
   requireAuthSender(event);
   return desktopSignIn(serverUrl, username, password);
@@ -1828,6 +1844,9 @@ if (!hasSingleInstanceLock) {
     .whenReady()
     .then(async () => {
       if (app.isPackaged) app.setAsDefaultProtocolClient("outcomego");
+      if (process.platform === "darwin" && process.env.OUTCOMEGO_DISABLE_LOCAL_NETWORK_PROBE !== "1") {
+        void requestLocalNetworkAccess();
+      }
       rebuildApplicationMenu();
       localMachine.machineId = await loadMachineIdentity(
         join(app.getPath("userData"), "machine-id")

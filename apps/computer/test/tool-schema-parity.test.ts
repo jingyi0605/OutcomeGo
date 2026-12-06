@@ -17,6 +17,18 @@ import { SETTINGS_ANCHORS } from "../../desktop/src/renderer/lib/app-deep-links"
 
 // The baseline is extracted from the captured external tool catalog, not our handlers.
 describe("captured tool contract wiring", () => {
+  test("advertises the identity adaptation through the model-facing UpdateProfile", () => {
+    const runtime = new RuntimeTools({} as never, "http://unused.invalid", "test", "/tmp", "/tmp");
+    const active = { runtimeProfile: "agent", pluginNamespaces: [] } as unknown as ActiveTurn;
+    const tool = (runtime as any).dynamicCatalog(active).flatMap((namespace: any) => namespace.tools)
+      .find((candidate: any) => candidate.name === "UpdateProfile");
+    expect(tool.description).toBe(referenceTool("UpdateProfile").description);
+    expect(tool.description).toContain("long-term role");
+    expect(tool.inputSchema.properties.identity).toMatchObject({ minLength: 1, maxLength: 20_000 });
+    expect(tool.inputSchema.properties.identity_append).toMatchObject({ minLength: 1, maxLength: 20_000 });
+    expect(tool.decodeArguments({ name: "Updated", identity: "" })).toEqual({ name: "Updated", identity: "" });
+    expect(reference.UpdateProfile.inputSchema.properties).not.toHaveProperty("identity");
+  });
   test("advertises one-item TODO merges while retaining replacement and empty-list bounds", () => {
     const schema = Type.Unsafe<Record<string, unknown>>(referenceTool("TodoWrite").inputSchema);
     const one = [{ id: "first", content: "First", status: "completed" }] as const;

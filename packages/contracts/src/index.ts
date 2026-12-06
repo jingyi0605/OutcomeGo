@@ -15,6 +15,7 @@ export * from "./asset-ref";
 import { OutcomePlanMode, OutcomeThreadPurposeSchema, TurnAccessMode } from "./outcome-plan";
 import { TurnImageGeneration } from "./image-generation";
 import { BOT_AVATAR_COLOR_NAMES } from "./bot-avatar";
+import { BOT_IDENTITY_MAX_LENGTH } from "./identity-revisions";
 export { validateProcessSecretName } from "./process-secrets";
 import {
   MAX_INLINE_IMAGE_URL_LENGTH,
@@ -47,6 +48,8 @@ export * from "./plugin-settings";
 export * from "./plugin-notifications";
 export * from "./routine-types";
 export * from "./memory-management";
+export * from "./memory-curation";
+export * from "./identity-revisions";
 export * from "./automation-tools";
 export * from "./state-tools";
 export * from "./computer-network-policy";
@@ -216,7 +219,7 @@ export const UpdateBotInput = Schema.Struct({
   ),
   title: Schema.optional(Schema.String.pipe(Schema.maxLength(120))),
   description: Schema.optional(Schema.String.pipe(Schema.maxLength(2_000))),
-  identityRecognition: Schema.optional(Schema.String.pipe(Schema.maxLength(20_000))),
+  identityRecognition: Schema.optional(Schema.String.pipe(Schema.maxLength(BOT_IDENTITY_MAX_LENGTH))),
   voice: Schema.optional(Schema.String.pipe(Schema.maxLength(200))),
   icon: Schema.optional(Schema.String.pipe(Schema.maxLength(16))),
   color: Schema.optional(Schema.String.pipe(Schema.pattern(/^#[0-9a-fA-F]{6}$/))),
@@ -293,7 +296,7 @@ export interface BadgeSyncNotificationPayload {
   mutedChannelId?: string;
 }
 
-export type PushNotificationPayload = AgentNotificationPayload | BadgeSyncNotificationPayload | import("./notification-content").OutcomeNotificationPayload | import("./notification-content").RequestNotificationPayload | import("./notification-content").TodoNotificationPayload;
+export type PushNotificationPayload = AgentNotificationPayload | BadgeSyncNotificationPayload | import("./notification-content").OutcomeNotificationPayload | import("./notification-content").RequestNotificationPayload | import("./notification-content").TodoNotificationPayload | import("./notification-content").PluginWorkNotificationPayload;
 
 /** Transient multimodal payload used only between trusted OutcomeGo services. */
 export const RuntimeInlineImage = Schema.Struct({
@@ -907,6 +910,7 @@ import type {
   PluginField as PluginSetupFieldView,
   PluginSetup as PluginSetupView,
 } from "@outcomego/plugin-sdk";
+import type { PluginWorkWebhookView } from "./plugin-management";
 export * from "./plugin-management";
 
 export interface PluginDeviceLinkView {
@@ -940,7 +944,7 @@ export interface PluginCatalogItemView {
   setup: PluginSetupView | null;
 }
 
-export interface PluginConnectionView {
+export interface PluginConnectionView extends PluginWorkWebhookView {
   deviceLink?: PluginDeviceLinkView | null;
   id: string;
   revision: string;
@@ -1006,7 +1010,7 @@ export interface PluginSettingsView {
   activity: PluginActivityView[];
 }
 
-export interface PluginConnectionStatusView {
+export interface PluginConnectionStatusView extends PluginWorkWebhookView {
   deviceLink?: PluginDeviceLinkView | null;
   oauthCallbackMode?: PluginConnectionView["oauthCallbackMode"];
   setupPhase?: PluginConnectionView["setupPhase"];
@@ -1314,6 +1318,7 @@ export const UpdateStateInput = Schema.Struct({
     "write",
     "forget",
     "replace",
+    "retire",
     "create",
     "get",
     "update",
@@ -1337,6 +1342,9 @@ export const UpdateStateInput = Schema.Struct({
     )
   ),
   description: Schema.optional(Schema.String),
+  identity: Schema.optional(Schema.String),
+  identity_append: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
   prompt: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
   schedule: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
   trigger: Schema.optional(Schema.Unknown),
@@ -1362,6 +1370,7 @@ export const UpdateMemoryToolInput = Schema.Struct({
   fact: Schema.String.pipe(Schema.minLength(1)),
   type: MemoryType,
   id: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
+  reason: Schema.optional(Schema.String.pipe(Schema.minLength(1), Schema.maxLength(200))),
 });
 export type UpdateMemoryToolInput = typeof UpdateMemoryToolInput.Type;
 
@@ -1391,7 +1400,7 @@ export const UpdateSkillToolInput = Schema.Struct({
 });
 export type UpdateSkillToolInput = typeof UpdateSkillToolInput.Type;
 
-export const UpdateProfileToolInput = Schema.Struct({
+const profileToolFields = {
   name: optionalText,
   description: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
@@ -1399,8 +1408,21 @@ export const UpdateProfileToolInput = Schema.Struct({
   avatar_color: UpdateStateInput.fields.avatar_color,
   notify_on_updates: Schema.optional(Schema.Boolean),
   drafting_disabled: Schema.optional(Schema.Boolean),
+};
+
+const boundedIdentityText = Schema.optional(Schema.String.pipe(Schema.minLength(1), Schema.maxLength(BOT_IDENTITY_MAX_LENGTH)));
+export const UpdateProfileToolInput = Schema.Struct({
+  ...profileToolFields,
+  identity: boundedIdentityText,
+  identity_append: boundedIdentityText,
 });
 export type UpdateProfileToolInput = typeof UpdateProfileToolInput.Type;
+
+export const UpdateProfileInvocationInput = Schema.Struct({
+  ...profileToolFields,
+  identity: UpdateStateInput.fields.identity,
+  identity_append: UpdateStateInput.fields.identity_append,
+});
 
 export const UpdateComputerNetworkPolicyInput = Schema.Union(
   Schema.Struct({ approvalId: Schema.String.pipe(Schema.pattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)) }),
@@ -2179,6 +2201,8 @@ export interface FeatureSettingsView {
   reviewerBotId?: string | null;
   plannerModel?: InferenceModelSelection | null;
   reviewerModel?: InferenceModelSelection | null;
+  utilityModel?: InferenceModelSelection | null;
+  routineModel?: InferenceModelSelection | null;
   environmentNote?: string | null;
   /** Owner-tuned business numbers (specs/004.10): only the keys that were changed. A missing key uses its initial value. */
   taskPolicy?: Record<string, number | boolean | string>;
@@ -2198,6 +2222,8 @@ export const UpdateFeatureSettingsInput = Schema.Struct({
   reviewerBotId: OptionalFeatureUuid,
   plannerModel: Schema.optional(Schema.NullOr(InferenceModelSelectionSchema)),
   reviewerModel: Schema.optional(Schema.NullOr(InferenceModelSelectionSchema)),
+  utilityModel: Schema.optional(Schema.NullOr(InferenceModelSelectionSchema)),
+  routineModel: Schema.optional(Schema.NullOr(InferenceModelSelectionSchema)),
   environmentNote: Schema.optional(Schema.NullOr(Schema.String.pipe(Schema.maxLength(8_000)))),
   // Keys and ranges are checked against TASK_POLICY_FIELDS (task-policy.ts); null restores the initial value.
   taskPolicy: Schema.optional(
@@ -2209,6 +2235,7 @@ export const UpdateFeatureSettingsInput = Schema.Struct({
 });
 export type UpdateFeatureSettingsInput = typeof UpdateFeatureSettingsInput.Type;
 export * from "./reply-preview";
+export * from "./silent-reply";
 
 export * from "./outcome-inbox";
 export * from "./knowledge";

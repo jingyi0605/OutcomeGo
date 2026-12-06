@@ -25,6 +25,7 @@ const viewByAnchor: Record<SettingsAnchor, SettingsView> = {
   microphone: "general",
   computers: "computer",
   "browser-network": "server",
+  "plugin-webhook-base-url": "server",
   "inference-provider": "model",
   "inference-model": "model",
   "inference-reasoning": "model",

@@ -3,8 +3,11 @@ import type { SystemVersionView } from "@outcomego/contracts";
 import { Bot, Check, Copy, Server, Sparkles } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
+  canOpenLocalNetworkSettings,
   clearAuthCredentialsForServerChange,
   getServerSignOut,
+  isLocalNetworkDeniedError,
+  openLocalNetworkSettings,
   refreshAuthSession,
   serverSignOutNote,
   signIn,
@@ -74,6 +77,7 @@ export default function SignInFlow({ auth }: { auth: ReturnType<typeof useAuthSe
   const [username, setUsername] = useState(signedOut?.username ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [localNetworkBlocked, setLocalNetworkBlocked] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [localServer, setLocalServer] = useState<LocalServer | null>(null);
@@ -90,6 +94,7 @@ export default function SignInFlow({ auth }: { auth: ReturnType<typeof useAuthSe
       () => {
         setDirection(back ? "back" : "forward");
         setError(null);
+        setLocalNetworkBlocked(false);
         setStage(next);
       },
       back ? "back" : "forward"
@@ -163,6 +168,7 @@ export default function SignInFlow({ auth }: { auth: ReturnType<typeof useAuthSe
     if (!address.trim() || connecting) return;
     const problem = serverAddressProblem(address);
     if (problem) {
+      setLocalNetworkBlocked(false);
       setError(problem);
       return;
     }
@@ -171,6 +177,7 @@ export default function SignInFlow({ auth }: { auth: ReturnType<typeof useAuthSe
     const current = () => attempt.current === id;
     setConnecting(true);
     setError(null);
+    setLocalNetworkBlocked(false);
     setFound(null);
     setStillTrying(false);
     // A slow answer usually means the wrong network; say so instead of a silent spinner.
@@ -201,6 +208,7 @@ export default function SignInFlow({ auth }: { auth: ReturnType<typeof useAuthSe
     } catch (cause) {
       if (!current()) return;
       if (stage !== "endpoint") goTo("endpoint");
+      setLocalNetworkBlocked(isLocalNetworkDeniedError(cause));
       setError(authErrorMessage(cause, t("Could not connect to this OutcomeGo server")));
     } finally {
       window.clearTimeout(slow);
@@ -304,6 +312,18 @@ export default function SignInFlow({ auth }: { auth: ReturnType<typeof useAuthSe
         {error ? (
           <p className="setup-note" data-tone="error" role="alert">
             {error}
+            {localNetworkBlocked && canOpenLocalNetworkSettings() ? (
+              <>
+                {" "}
+                <button
+                  className="setup-link-inline"
+                  onClick={() => void openLocalNetworkSettings()}
+                  type="button"
+                >
+                  {t("Open Local Network Settings")}
+                </button>
+              </>
+            ) : null}
           </p>
         ) : null}
       </SetupLayout>
@@ -346,6 +366,7 @@ export default function SignInFlow({ auth }: { auth: ReturnType<typeof useAuthSe
             setUsername("");
             setPassword("");
             setError(null);
+            setLocalNetworkBlocked(false);
           }}
           placeholder="192.168.1.20:8787"
           // Read-only, not disabled, while connecting, so focus stays put for keyboard users.
@@ -362,7 +383,21 @@ export default function SignInFlow({ auth }: { auth: ReturnType<typeof useAuthSe
           role={error ? "alert" : undefined}
         >
           {error ? (
-            error
+            <>
+              {error}
+              {localNetworkBlocked && canOpenLocalNetworkSettings() ? (
+                <>
+                  {" "}
+                  <button
+                    className="setup-link-inline"
+                    onClick={() => void openLocalNetworkSettings()}
+                    type="button"
+                  >
+                    {t("Open Local Network Settings")}
+                  </button>
+                </>
+              ) : null}
+            </>
           ) : found ? (
             <>
               <SetupDrawnCheck />

@@ -17,6 +17,8 @@ const OFF: FeatureState = {
   reviewerBotId: null,
   plannerModel: null,
   reviewerModel: null,
+  utilityModel: null,
+  routineModel: null,
   environmentNote: null,
   taskPolicy: {},
   updatedAt: null,
@@ -36,6 +38,8 @@ const publish = (next: FeatureSettingsView) => {
     reviewerBotId: next.reviewerBotId ?? null,
     plannerModel: next.plannerModel ?? null,
     reviewerModel: next.reviewerModel ?? null,
+    utilityModel: next.utilityModel ?? null,
+    routineModel: next.routineModel ?? null,
     environmentNote: next.environmentNote ?? null,
     // Only the keys the owner changed; an older server sends none, which reads as "all initial values".
     taskPolicy: next.taskPolicy ?? {},

@@ -195,4 +195,34 @@ describe("desktop authenticated session", () => {
       globalThis.fetch = outcomeGoFetch;
     }
   });
+
+  test("surfaces macOS local-network denials from the native connection probe and opens settings", async () => {
+    const authBridge = (globalThis.window as { outcomego: { auth: Record<string, unknown> } }).outcomego.auth;
+    let openedSettings = 0;
+    authBridge.testConnection = async (serverUrl: string) => ({
+      ok: false,
+      baseUrl: serverUrl,
+      code: "local-network-denied",
+      message: "macOS may be blocking local network access.",
+    });
+    authBridge.openLocalNetworkSettings = async () => {
+      openedSettings += 1;
+    };
+    try {
+      let caught: unknown = null;
+      try {
+        await auth.testServerConnection("http://192.168.1.20:8787");
+      } catch (error) {
+        caught = error;
+      }
+      expect(auth.isLocalNetworkDeniedError(caught)).toBe(true);
+      expect(caught instanceof Error ? caught.message : "").toContain("Local Network");
+      expect(auth.canOpenLocalNetworkSettings()).toBe(true);
+      expect(await auth.openLocalNetworkSettings()).toBe(true);
+      expect(openedSettings).toBe(1);
+    } finally {
+      delete authBridge.testConnection;
+      delete authBridge.openLocalNetworkSettings;
+    }
+  });
 });

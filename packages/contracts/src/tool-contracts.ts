@@ -3,6 +3,7 @@ import native from "./native-tools.json";
 import { APP_SETTINGS_ANCHORS } from "./app-deep-links";
 import { presentationInputJsonSchema } from "./presentation";
 import { ROBOT_AVATAR_SHAPES } from "./robot-avatar";
+import { BOT_IDENTITY_MAX_LENGTH } from "./identity-revisions";
 import { DESKTOP_MESSAGES_TOOLS, MESSAGES_MACHINE_ID_DESCRIPTION } from "./desktop-capability-names";
 import { defaultTaskConfiguration, taskTypeNames, type TaskConfiguration } from "./task-configuration";
 
@@ -201,6 +202,12 @@ adaptArgument("AddMcpServer", "command", [["on OutcomeGo's computer", "on your c
 // any other shape would silently fall back to the default robot.
 contracts.UpdateProfile!.inputSchema.properties.avatar_shape.enum = [...ROBOT_AVATAR_SHAPES];
 adaptArgument("UpdateProfile", "avatar_shape", [["Your default mark,", "Your default robot,"]]);
+contracts.UpdateProfile!.description += " Your identity is the long-term role and standing instructions you follow. Change it only in a direct conversation when the owner asks or explicitly agrees. The owner can see and undo each change. Use identity to replace it after reviewing the current instructions, or identity_append to add a paragraph.";
+const identityField = { type: "string", minLength: 1, maxLength: BOT_IDENTITY_MAX_LENGTH };
+Object.assign(contracts.UpdateProfile!.inputSchema.properties, {
+  identity: { ...identityField, description: "Replace your identity. Omit identity_append when using this field." },
+  identity_append: { ...identityField, description: "Append a paragraph to your identity. Omit identity when using this field." },
+});
 
 // Local commands and reads run directly; there is no local-tool approval.
 adaptDescription("Shell", [["require the user's local-tool approval.", "execute directly."]]);
@@ -619,7 +626,9 @@ const FIRST_PARTY_HINTS: Readonly<Record<string, string>> = {
   Task: "Spawn subagents natively.",
   TodoWrite: "Use this tool to manage complex multi-step tasks.",
   UpdateAvatar: "Set or clear your profile picture.",
-  UpdateProfile: "Change your name, description, title, default mark, or sidebar, notification, and drafting settings.",
+  UpdateProfile: "Change your profile or settings, including your identity in a direct conversation with the owner.",
+  ListMemory: "List your active memory facts page by page.",
+  RetireMemory: "Retire one of your active memory facts with a reason and preserve it in history.",
   UpdateSkill: "Save, rewrite, or delete your reusable skills.",
   UploadFile: "Send a box file to Google Drive.",
 };

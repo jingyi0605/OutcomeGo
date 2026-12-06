@@ -1,4 +1,5 @@
 import type { ChannelMessageView } from "@outcomego/contracts";
+import { IDENTITY_UPDATED_FALLBACK, parseIdentityChangedEvent, type IdentityChangedEvent } from "@outcomego/contracts/identity-revisions";
 import { attachmentsPreviewText, messagePreviewText } from "@outcomego/contracts/message-preview";
 import { messageDisplayProjection, messageMetadata } from "./messages";
 
@@ -7,6 +8,8 @@ export interface ChannelNameChangedEvent {
   from: string;
   to: string;
 }
+
+export type ChannelIdentityChangedEvent = IdentityChangedEvent;
 
 export type RoutineChangedAction = "created" | "updated" | "enabled" | "disabled" | "deleted";
 
@@ -30,6 +33,12 @@ const eventMetadata = (message: ChannelMessageView): Record<string, unknown> | n
   return event && typeof event === "object" && !Array.isArray(event)
     ? (event as Record<string, unknown>)
     : null;
+};
+
+export const channelIdentityChangedEventFor = (message: ChannelMessageView): ChannelIdentityChangedEvent | null => {
+  if (message.sender !== "system") return null;
+  const event = eventMetadata(message);
+  return event?.type === "identity-changed" ? parseIdentityChangedEvent(event) : null;
 };
 
 export const channelNameChangedEventFor = (
@@ -69,6 +78,7 @@ export const routineChangedActionLabel = (action: RoutineChangedAction): string 
 
 /** One line of plain text describing a message, for chat lists. */
 export const channelMessageSummary = (message: ChannelMessageView): string => {
+  if (channelIdentityChangedEventFor(message)) return IDENTITY_UPDATED_FALLBACK;
   const nameChange = channelNameChangedEventFor(message);
   if (nameChange) return `Renamed to ${nameChange.to}`;
   const routineChange = routineChangedEventFor(message);

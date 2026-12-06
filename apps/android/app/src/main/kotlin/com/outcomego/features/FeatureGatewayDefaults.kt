@@ -24,6 +24,7 @@ object UnsupportedFeatureGateway : FeatureGateway {
     override suspend fun signOut() = Result.success(Unit)
     override suspend fun saveSettings(settings: AppSettings) = unavailable<AppSettings>()
     override suspend fun listProviderConnections() = unavailable<List<ProviderConnection>>()
+    override suspend fun loadServerInferenceSettings(providerId: String?) = unavailable<ServerInferenceCatalog>()
     override suspend fun saveProvider(provider: ProviderConnection, apiKey: String?) = unavailable<ProviderConnection>()
     override suspend fun disconnectProvider(providerId: String) = unavailable<Unit>()
     override suspend fun loadProviderPresets() = unavailable<List<ProviderPreset>>()

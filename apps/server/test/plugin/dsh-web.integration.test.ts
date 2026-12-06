@@ -423,6 +423,11 @@ test("host MCP client discovers all 22 DSH-WEB tools and validates arguments aga
   expect(discovered.map((tool) => tool.name).sort()).toEqual(EXPECTED_TOOL_NAMES);
 
   const byName = new Map(discovered.map((tool) => [tool.name, tool]));
+  const sessionListValidator = createToolValidator(byName.get("session_list")!.inputSchema);
+  expect(sessionListValidator({ limit: 100, offset: 100 }).valid).toBe(true);
+  expect(sessionListValidator({ limit: 101, offset: 0 }).valid).toBe(false);
+  expect(sessionListValidator({ limit: 100, offset: -1 }).valid).toBe(false);
+
   const sessionCreateValidator = createToolValidator(byName.get("session_create")!.inputSchema);
   expect(sessionCreateValidator({ workspaceId: "ws-1", agentId: "bot-1", priority: 80 }).valid).toBe(true);
   expect(sessionCreateValidator({ workspaceId: "ws-1", priority: 101 }).valid).toBe(false);
@@ -477,14 +482,26 @@ test.skipIf(!databaseUrl)("DSH-WEB connects, discovers all 22 tools, forwards pa
     expect(config.endpoint).toBe(mock.endpoint);
     expect(config.values.mcpUrl).toBe(mock.endpoint);
     expect(config.configuredSecrets).toContain("token");
+    expect(config.configuredSecrets).not.toContain("webhookSecret");
     expect(JSON.stringify(config)).not.toContain(token);
 
     const connected = await client.connectPlugin(connection.id);
     expect(connected).toMatchObject({ status: "ready", toolCount: 22 });
 
+    const webhookSecret = crypto.randomUUID();
+    await client.savePluginConfiguration(connection.id, {
+      values: { webhookSecret, excludedWorkspaceIds: "ws-2, ws-3" },
+    });
+    const updatedConfig = await client.pluginConfiguration(connection.id);
+    expect(updatedConfig.endpoint).toBe(mock.endpoint);
+    expect(updatedConfig.values.excludedWorkspaceIds).toBe("ws-2, ws-3");
+    expect(updatedConfig.configuredSecrets).toEqual(expect.arrayContaining(["token", "webhookSecret"]));
+    expect(JSON.stringify(updatedConfig)).not.toContain(webhookSecret);
+
     const updatedConnection = (await client.pluginSettings()).installs
       .find((entry) => entry.pluginKey === plugin.key)!
       .connections.find((entry) => entry.id === connection.id)!;
+    expect(updatedConnection.status).toBe("ready");
     expect(updatedConnection.tools).toHaveLength(22);
     expect(updatedConnection.tools.map((tool) => tool.name).sort()).toEqual(EXPECTED_TOOL_NAMES);
 

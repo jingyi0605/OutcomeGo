@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BotMemoryList } from "@outcomego/contracts";
-import { createMemoryView, type MemoryViewState } from "../src/renderer/lib/memory-view";
+import { createMemoryView, isValidMemoryContent, type MemoryViewState } from "../src/renderer/lib/memory-view";
 import { refreshMemoryViews, subscribeMemoryRefresh } from "../src/renderer/lib/memory-events";
 
 const list = (content = ""): BotMemoryList => ({
@@ -15,6 +15,51 @@ const deferred = <T>() => {
   return { promise, resolve };
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("memory editor rejects blank and overlong content", () => {
+  expect(isValidMemoryContent("   ")).toBe(false);
+  expect(isValidMemoryContent("a".repeat(500))).toBe(true);
+  expect(isValidMemoryContent("a".repeat(501))).toBe(false);
+});
+
+test("create reports duplicate saves and update returns the replacement ID", async () => {
+  const updated = { ...list("replacement"), memories: [{ id: "replacement", content: "replacement", createdAt: 1, kind: "log" as const }], saved: true, savedId: "replacement" };
+  const duplicate = { ...list("existing"), saved: false, savedId: "fact" };
+  const states: MemoryViewState[] = [];
+  const view = createMemoryView({
+    load: async () => updated,
+    remove: async () => list(),
+    create: async () => duplicate,
+    update: async () => updated,
+    change: (state) => states.push(state),
+  });
+  expect(await view.create({ content: "existing", kind: "profile" })).toEqual(duplicate);
+  await tick();
+  expect(await view.update("fact", { content: "replacement", kind: "log" })).toEqual(updated);
+  expect(states.at(-1)?.data?.memories[0]?.id).toBe("replacement");
+  view.stop();
+});
+
+test("conflicting updates refresh the list without retrying or losing the error", async () => {
+  const states: MemoryViewState[] = [];
+  let writes = 0;
+  const view = createMemoryView({
+    load: async () => list("newer content"),
+    remove: async () => list(),
+    create: async () => list(),
+    update: async () => {
+      writes++;
+      throw Object.assign(new Error("conflict"), { status: 409 });
+    },
+    change: (state) => states.push(state),
+  });
+  expect(await view.update("fact", { content: "draft" })).toBeNull();
+  await tick();
+  expect(writes).toBe(1);
+  expect(states.at(-1)?.data?.memories[0]?.content).toBe("newer content");
+  expect(states.at(-1)?.error).toContain("changed");
+  view.stop();
+});
 
 test("a delayed pre-delete list cannot restore deleted facts; queued changes cause a fresh read", async () => {
   const old = deferred<BotMemoryList>();

@@ -13,6 +13,52 @@ import { errorResponse } from "../src/http";
 const databaseUrl = process.env.OUTCOMEGO_TEST_DATABASE_URL;
 const dbTest = databaseUrl ? test : test.skip;
 
+dbTest("owners can create, deduplicate, edit, and restore their own memories", () =>
+  fixture(async ({ app, botId, client }) => {
+    await expect(client.createBotMemory(botId, { content: "   ", kind: "log" })).rejects.toMatchObject({ code: "empty_memory_fact" });
+    const created = await client.createBotMemory(botId, { content: "  A   memory  ", kind: "profile" });
+    expect(created).toMatchObject({ saved: true, memories: [{ content: "A memory", origin: "owner" }] });
+    const history = await client.botMemorySnapshots(botId);
+    expect(await client.createBotMemory(botId, { content: "A memory", kind: "log" })).toMatchObject({ saved: false, total: 1 });
+    expect(await client.botMemorySnapshots(botId)).toEqual(history);
+    expect(created.savedId).toMatch(/^[a-f0-9]{16}$/);
+    const changed = await client.updateBotMemory(botId, created.savedId!, { content: "B".repeat(501), kind: "log" });
+    expect(changed).toMatchObject({ saved: true, memories: [{ origin: "owner", kind: "log", content: "B".repeat(500) }] });
+    await expect(client.updateBotMemory(botId, created.savedId!, { content: "Stale" })).rejects.toMatchObject({ code: "memory_fact_changed", status: 409 });
+    expect(await app.prisma.memoryFact.findFirst({ where: { namespace: `agent:${botId}`, logicalId: created.savedId } })).toMatchObject({ supersededAt: expect.any(Date) });
+    expect((await client.botMemorySnapshots(botId))[0]).toMatchObject({ source: "owner", counts: { replace: 1 } });
+    expect((await client.restoreBotMemorySnapshot(botId, history[0]!.id)).memories).toMatchObject([{ content: "A memory", origin: "owner" }]);
+    await client.deleteBotMemory(botId, changed.savedId!);
+    const snapshots = await client.botMemorySnapshots(botId);
+    for (const snapshot of snapshots) {
+      expect(JSON.stringify(await client.botMemorySnapshot(botId, snapshot.id))).not.toContain("B".repeat(500));
+    }
+  })
+);
+
+dbTest("snapshot routes restore a retained curation pin and reject expired or foreign snapshots", () =>
+  fixture(async ({ app, store, botId, peerId, client }) => {
+    const first = await store.writeMemory(botId, { scope: "agent", tier: "profile", fact: "Prior memory", at: new Date(1234) });
+    await store.writeMemory(botId, { scope: "agent", tier: "log", fact: "Later memory" }, { source: "curation", turnId: crypto.randomUUID() });
+    const history = await client.botMemorySnapshots(botId);
+    expect(history).toHaveLength(3);
+    const pin = history.find((snapshot) => snapshot.kind === "pre_curation")!;
+    expect(pin).toMatchObject({ source: "curation", factCount: 1, expiresAt: expect.any(Number) });
+    expect(pin).not.toHaveProperty("facts");
+    expect(await client.botMemorySnapshot(botId, pin.id)).toMatchObject({ facts: [{ logicalId: first.logicalId, fact: first.content }], currentFacts: expect.arrayContaining([{ logicalId: first.logicalId, fact: first.content, tier: "profile", origin: "tool", createdAt: 1234 }]) });
+    expect((await client.botMemorySnapshot(botId, pin.id)).currentFacts).toHaveLength(2);
+    await expect(client.botMemorySnapshot(peerId, pin.id)).rejects.toMatchObject({ code: "memory_snapshot_not_found" });
+    await store.replaceMemory(botId, { scope: "agent", tier: "profile", id: first.id!, fact: "Changed memory" });
+    expect((await client.restoreBotMemorySnapshot(botId, pin.id)).memories).toMatchObject([{ content: first.content, createdAt: 1234 }]);
+    expect(await app.prisma.memoryFact.findFirst({ where: { namespace: `agent:${botId}`, supersededAt: null } })).toMatchObject({ origin: "tool", createdAt: new Date(1234) });
+    expect((await client.botMemorySnapshots(botId))[0]).toMatchObject({ source: "restore", restoredFromSeq: pin.seq, counts: { add: 1, retire: 2 } });
+    await app.prisma.botMemorySnapshot.update({ where: { id: pin.id }, data: { createdAt: new Date(0) } });
+    expect((await client.botMemorySnapshots(botId)).some((snapshot) => snapshot.id === pin.id)).toBe(false);
+    await expect(client.botMemorySnapshot(botId, pin.id)).rejects.toMatchObject({ status: 404 });
+    await expect(client.restoreBotMemorySnapshot(botId, pin.id)).rejects.toMatchObject({ status: 404 });
+  })
+);
+
 async function fixture(
   run: (f: {
     app: AppService;
@@ -34,6 +80,7 @@ async function fixture(
   let app: AppService;
   try {
     app = new AppService("disabled");
+    app.boss.send = async () => "test-job";
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
@@ -79,6 +126,14 @@ async function fixture(
           conversation: { create: {} },
         },
       });
+      await app.prisma.channel.create({
+        data: {
+          kind: "bot_dm",
+          name: "Memory controls fixture",
+          directKey: `bot:${id}`,
+          members: { create: { botId: id, ordinal: 0 } },
+        },
+      });
       await store.initializeBot(id);
     }
     await run({ app, store, botId, peerId, root, client });
@@ -88,6 +143,7 @@ async function fixture(
     await app.plugins.close();
     await app.prisma.memoryFact.deleteMany({ where: { writtenByBotId: { in: [botId, peerId] } } });
     await app.prisma.event.deleteMany({ where: { entityId: { in: [botId, peerId] } } });
+    await app.prisma.channel.deleteMany({ where: { directKey: { in: [botId, peerId].map((id) => `bot:${id}`) } } });
     await app.prisma.bot.deleteMany({ where: { id: { in: [botId, peerId] } } });
     await app.prisma.$disconnect();
     await rm(root, { recursive: true, force: true });
@@ -205,6 +261,11 @@ dbTest(
       const snapshot = await client.botMemories(botId);
       expect(snapshot.total).toBe(1003);
       expect(snapshot.memories.length).toBe(1000);
+      await store.writeMemory(botId, { scope: "agent", tier: "log", fact: "[note] A note" });
+      const latest = (await client.botMemorySnapshots(botId))[0]!;
+      const detail = await client.botMemorySnapshot(botId, latest.id);
+      expect(detail.currentFacts).toHaveLength(1004);
+      expect(detail.currentFacts).toContainEqual(expect.objectContaining({ fact: "[note] A note", tier: "note" }));
       expect((await client.clearBotMemories(botId)).total).toBe(0);
       expect((await client.botMemories(botId)).total).toBe(0);
     }),
@@ -329,5 +390,39 @@ dbTest(
         controller.abort();
         await listen;
       }
+    })
+);
+
+dbTest(
+  "memory curation HTTP routes configure daily schedule and trigger manual curation without routines",
+  async () =>
+    fixture(async ({ app, store, botId, peerId, client }) => {
+      const initial = await client.botMemoryCuration(botId);
+      expect(initial).toMatchObject({ botId, enabled: true, time: "03:00", lastStatus: null, activeRunId: null });
+      expect(await app.prisma.routine.count({ where: { botId } })).toBe(0);
+
+      const updated = await client.updateBotMemoryCuration(botId, { time: "05:30" });
+      expect(updated).toMatchObject({ botId, enabled: true, time: "05:30" });
+      expect(updated.nextRunAt).toBeGreaterThan(Date.now() - 1_000);
+
+      const disabled = await client.updateBotMemoryCuration(botId, { enabled: false });
+      expect(disabled).toMatchObject({ botId, enabled: false, time: "05:30", nextRunAt: null });
+
+      await expect(client.updateBotMemoryCuration(botId, { time: "25:00" })).rejects.toMatchObject({ status: 400 });
+
+      const skipped = await client.runBotMemoryCuration(botId);
+      expect(skipped).toMatchObject({ status: "skipped", runId: null, skipReason: "no_memory_changes" });
+      expect(skipped.curation).toMatchObject({ lastStatus: "skipped", lastSkipReason: "no_memory_changes" });
+
+      await store.ownerAddMemory(botId, { content: "Remember quarterly review on Friday.", kind: "log" });
+      const queued = await client.runBotMemoryCuration(botId);
+      expect(queued.status).toBe("queued");
+      expect(queued.runId).toBeTruthy();
+      expect(queued.curation).toMatchObject({ activeRunId: queued.runId, lastStatus: "queued" });
+      await expect(client.runBotMemoryCuration(botId)).rejects.toMatchObject({ status: 409 });
+      expect(await app.prisma.routine.count({ where: { botId } })).toBe(0);
+
+      await app.prisma.bot.update({ where: { id: peerId }, data: { status: "archived" } });
+      await expect(client.botMemoryCuration(peerId)).rejects.toMatchObject({ status: 404 });
     })
 );

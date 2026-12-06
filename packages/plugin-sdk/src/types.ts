@@ -68,6 +68,78 @@ export interface PluginEventPolling {
   /** Packaged connectors can wait for an event, returning early when one arrives. */
   longPoll?: boolean;
 }
+export type PluginWorkTrackingState =
+  | "working"
+  | "waiting_owner"
+  | "failed"
+  | "interrupted"
+  | "completed"
+  | "ended"
+  | "idle";
+export type PluginWorkTrackingAttention = "question" | "permission" | "error";
+export interface PluginWorkTrackingCondition {
+  path: string;
+  equals: ConfigValue;
+}
+export interface PluginWorkTrackingWebhookEvent {
+  state: PluginWorkTrackingState;
+  attention?: PluginWorkTrackingAttention;
+  refPath?: string;
+  summaryPath?: string;
+  stateWhenRef?: Record<string, PluginWorkTrackingState>;
+}
+export interface PluginWorkTracking {
+  scope: {
+    tool: string;
+    itemsPath: string;
+    idPath: string;
+    namePath: string;
+    hiddenWhen?: PluginWorkTrackingCondition;
+    excludeConfigKey?: string;
+  };
+  list: {
+    tool: string;
+    itemsPath: string;
+    idPath: string;
+    workspacePath: string;
+    titlePath: string;
+    updatedAtPath: string;
+    actorPath?: string;
+    running: PluginWorkTrackingCondition;
+    idle: PluginWorkTrackingCondition;
+    waitingWhen?: PluginWorkTrackingCondition;
+    skipWhen?: PluginWorkTrackingCondition[];
+    intervalSeconds?: number;
+  };
+  questions?: {
+    tool: string;
+    idArg: string;
+    itemsPath: string;
+    refPath: string;
+    openWhen: PluginWorkTrackingCondition;
+  };
+  createdBy?: {
+    tool: string;
+    idPath: string;
+  };
+  webhook?: {
+    secretConfigKey: string;
+    signature: {
+      scheme: "hmac-sha256-timestamp-dot-body";
+      signatureHeader: string;
+      timestampHeader: string;
+    };
+    eventIdPath: string;
+    typePath: string;
+    occurredAtPath: string;
+    sessionIdPath: string;
+    sessionTitlePath: string;
+    workspaceIdPath: string;
+    workspaceNamePath: string;
+    actorPath?: string;
+    events: Record<string, PluginWorkTrackingWebhookEvent>;
+  };
+}
 /** Packaged connectors only. A reviewed draft card (DraftExternalMessage) for this
  * platform is verified and, after the user presses Send, sent through this host-only
  * tool: `{ action: "verify" | "send", draft }`. Bots cannot call it themselves. */
@@ -149,6 +221,7 @@ export interface PluginConnectorDefinition {
   tools: PluginToolDefinition[];
   setup?: PluginSetup;
   events?: PluginEventPolling;
+  workTracking?: PluginWorkTracking;
   drafts?: PluginDraftSending;
   runtimeAssets?: PluginRuntimeAsset[];
   deviceLink?: PluginDeviceLink;

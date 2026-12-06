@@ -37,8 +37,8 @@ export interface InferenceModelSelection {
 }
 
 export interface InferenceFallbackRecord {
-  fromLevel: "role" | "bot";
-  toLevel: "bot" | "global";
+  fromLevel: "routine" | "routine_default" | "role" | "bot";
+  toLevel: "routine_default" | "role" | "bot" | "global";
   requestedProviderId: string;
   requestedModelId: string;
   reason: string;

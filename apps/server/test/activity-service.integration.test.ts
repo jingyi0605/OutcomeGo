@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { PLUGIN_WORK_CHANGED_TOPIC } from "@outcomego/contracts/event-protocol";
 import { ACTIVITY_LIST_LIMIT, ACTIVITY_TITLE_LIMIT } from "@outcomego/contracts/task-overview";
+import type { Prisma } from "@outcomego/db";
 import { ensureRequestForTask, notifyRequestsNeedingOwner, settleRequestProgress, updateFeatureSettings } from "@outcomego/messaging";
 import { outcomeThreadFixture } from "../../../packages/messaging/test/fixtures/outcome-thread";
 import { ActivityService } from "../src/services/activity-service";
+import { PluginWorkSyncer } from "../src/services/plugin/work-sync";
 import { ScheduleService } from "../src/services/schedule-service";
 
 // Specs/004.10 task 4.1 (requirements A1, A2): the owner's list of unfinished requests across every bot, and the detail
@@ -88,6 +91,175 @@ async function request(h: Fixture, options: RequestOptions = {}) {
   return run;
 }
 const ids = (response: { items: Array<{ id: string }> }) => response.items.map((item) => item.id).sort();
+
+const workNow = new Date("2026-12-06T12:00:00Z");
+const beforeWorkNow = (minutes: number) => new Date(workNow.getTime() - minutes * 60_000);
+
+async function pluginWorkFixture(h: Fixture) {
+  const pluginKey = `work-${crypto.randomUUID()}`;
+  const connectorKey = "session";
+  const tracking = {
+    scope: { tool: "scope", itemsPath: "items", idPath: "id" },
+    list: { tool: "list", itemsPath: "items", idPath: "id", workspacePath: "space", titlePath: "title",
+      updatedAtPath: "time", running: { path: "mode", equals: "running" }, idle: { path: "mode", equals: "idle" },
+      waitingWhen: { path: "waiting", equals: true } },
+    questions: { tool: "questions", idArg: "id", itemsPath: "items", refPath: "ref", openWhen: { path: "open", equals: true } },
+    webhook: { secretConfigKey: "signing" },
+  };
+  const installation = await h.db.pluginInstallation.create({ data: {
+    pluginKey, name: "Work", publisher: "Test", version: "1.0.0",
+    manifest: { key: pluginKey, name: "Work", skills: [], connections: [{ key: connectorKey, workTracking: tracking }] },
+  } });
+  cleanups.push(async () => { await h.db.pluginInstallation.delete({ where: { id: installation.id } }); });
+  const connection = await h.db.pluginConnection.create({ data: {
+    installationId: installation.id, connectorKey, name: "Work", alias: "workspace-account", transport: "http", authType: "none",
+    status: "ready", workSyncedAt: workNow, credentials: { values: { signing: "fixture-only" } },
+  } });
+  cleanups.push(async () => { await h.db.event.deleteMany({ where: { entityId: connection.id, topic: PLUGIN_WORK_CHANGED_TOPIC } }); });
+  return {
+    connection, pluginKey,
+    create: (title: string, fields: Partial<Prisma.PluginWorkItemUncheckedCreateInput> = {}) => h.db.pluginWorkItem.create({ data: {
+      connectionId: connection.id, externalId: title, title, scopeId: "space", scopeName: "Workspace", state: "working",
+      stateSince: workNow, ...fields,
+    } }),
+    setSyncedAt: (workSyncedAt: Date | null) => h.db.pluginConnection.update({ where: { id: connection.id }, data: { workSyncedAt } }),
+  };
+}
+
+describe.skipIf(!url)("plugin work in the owner's activity and queue", () => {
+  test("folds into the request first, then into the outcome, and lists orphans and external work", async () => {
+    const { h, service } = await setup();
+    const { create, pluginKey } = await pluginWorkFixture(h);
+    const active = await request(h);
+    const stopped = await request(h, { stopped: true });
+    const bot = { origin: "bot", botId: h.bot.id };
+    const external = await create("external", { summary: "External <text>", listUpdatedAt: workNow });
+    const folded = await create("request-first", { ...bot, requestRunId: active.id, outcomeId: h.outcome.id });
+    const outcome = await create("to-outcome", { ...bot, requestRunId: stopped.id, outcomeId: h.outcome.id, state: "completed" });
+    const orphan = await create("orphan", { ...bot, requestRunId: stopped.id });
+    const foreign = await h.db.outcome.create({ data: { ownerId: "other-owner", kind: "standard", title: "Private" } });
+    await create("foreign", { ...bot, outcomeId: foreign.id });
+
+    const response = await service.list({}, workNow);
+    expect(response.pluginWorkSync).toEqual([{ plugin: pluginKey, account: "workspace-account", syncedAt: workNow.toISOString(), stale: false, webhook: true }]);
+    expect(response.pluginWork).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: `plugin_work:${external.id}`, origin: "external", display: "working", summary: "External <text>", workspaceName: "Workspace" }),
+      expect.objectContaining({ id: `plugin_work:${orphan.id}`, origin: "bot", botId: h.bot.id }),
+    ]));
+    expect(response.pluginWork).toHaveLength(2);
+    expect(response.items.find((item) => item.id === `request:${active.id}`)?.foldedWork).toEqual({ total: 1, working: 1, waitingOwner: 0, failed: 0, completed: 0 });
+    expect(response.outcomeFoldedWork).toEqual({ [h.outcome.id]: { total: 1, working: 0, waitingOwner: 0, failed: 0, completed: 1 } });
+    expect((await service.foldedPluginWork({ requestRunId: active.id }, {}, workNow)).items.map((item) => item.id)).toEqual([`plugin_work:${folded.id}`]);
+    expect((await service.foldedPluginWork({ outcomeId: h.outcome.id }, {}, workNow)).items.map((item) => item.id)).toEqual([`plugin_work:${outcome.id}`]);
+    expect(await service.foldedPluginWork({ outcomeId: foreign.id }, {}, workNow)).toEqual({ items: [] });
+    expect((await service.list({ botId: h.bot.id }, workNow)).pluginWork?.map((item) => item.id)).toEqual([`plugin_work:${orphan.id}`]);
+  });
+
+  test("applies the recent window and reports stale work and read refresh on both views", async () => {
+    const { h } = await setup();
+    const { create, setSyncedAt, connection } = await pluginWorkFixture(h);
+    const refreshCalls: unknown[][] = [];
+    const service = new ActivityService(h.db, undefined, undefined, undefined, { refreshIfStale: (...args) => { refreshCalls.push(args); } });
+    await create("recent-ended", { state: "ended", stateSince: beforeWorkNow(20) });
+    await create("recent-interrupted", { state: "interrupted", stateSince: beforeWorkNow(15) });
+    await create("old-completed", { state: "completed", stateSince: beforeWorkNow(61) });
+    await create("idle", { state: "idle" });
+    await create("gone", { state: "working", goneAt: workNow });
+    const list = (options = {}) => service.list(options, workNow);
+    expect((await list({ recentHours: 1 })).pluginWork?.map((item) => item.title)).toEqual(["recent-interrupted", "recent-ended"]);
+    expect((await list({ recentHours: 1, includeAll: true })).pluginWork?.map((item) => item.display)).toEqual(["idle", "interrupted", "ended", "completed"]);
+    expect((await service.needsMe(workNow)).pluginWork?.map((item) => item.title)).toContain("recent-interrupted");
+    refreshCalls.length = 0;
+    await setSyncedAt(beforeWorkNow(6));
+    expect((await list()).pluginWork?.every((item) => item.display === "unknown" && !item.needsOwner)).toBe(true);
+    const stale = await service.needsMe(workNow);
+    expect(stale.pluginWork).toEqual([]);
+    expect(stale.pluginWorkSync?.[0]).toMatchObject({ stale: true, syncedAt: beforeWorkNow(6).toISOString() });
+    expect(refreshCalls).toEqual(Array.from({ length: 2 }, () => [connection.id, beforeWorkNow(6), 30]));
+    await setSyncedAt(workNow);
+    expect((await service.needsMe(workNow)).pluginWork?.map((item) => item.title)).toContain("recent-interrupted");
+  });
+
+  test("orders each zone and applies owner acknowledgement, bot permission, handoff and request merge rules", async () => {
+    const { h, service } = await setup();
+    const { create, pluginKey } = await pluginWorkFixture(h);
+    const blockedRequest = await request(h, { state: "blocked", blockSource: "user" });
+    const bot = { origin: "bot", botId: h.bot.id };
+    const question = { state: "waiting_owner", attention: "question" };
+    await h.db.routine.create({ data: {
+      botId: h.bot.id, slug: "work-handoff", name: "External workflow", prompt: "Handle completion",
+      scheduleText: "Plugin event", scheduleKind: "event", timezone: "UTC",
+      trigger: { type: "plugin", plugin: pluginKey, resourceIds: ["bot-handoff"], actors: ["actor"], events: ["session.completed"] },
+    } });
+    await create("failure", { state: "failed", attention: "error", attentionRef: "MCP_FAILED", summary: "Connection lost", stateSince: beforeWorkNow(2) });
+    await create("old-blocked", { ...question, stateSince: beforeWorkNow(4) });
+    await create("new-blocked", { ...question, stateSince: beforeWorkNow(1) });
+    await create("interrupted", { state: "interrupted", stateSince: beforeWorkNow(8) });
+    await create("completed", { state: "completed", stateSince: beforeWorkNow(5) });
+    await create("review-expired", { state: "completed", stateSince: beforeWorkNow(1_441) });
+    await create("bot-completed", { ...bot, state: "completed" });
+    await create("bot-interrupted", { ...bot, state: "interrupted" });
+    await create("bot-permission", { ...bot, state: "waiting_owner", attention: "permission" });
+    await create("external-permission", { state: "waiting_owner", attention: "permission" });
+    await create("already-acked", { state: "failed", attention: "error", ackedRevision: 1 });
+    await create("request-merged", { ...bot, ...question, requestRunId: blockedRequest.id });
+    await create("bot-handoff", { ...bot, ...question, actorLabel: "actor" });
+    const queue = async (now = workNow) => (await service.needsMe(now)).pluginWork?.map(({ title, zone }) => [title, zone]);
+    expect(await queue()).toEqual([
+      ["failure", "exception"], ["old-blocked", "blocked"], ["new-blocked", "blocked"], ["external-permission", "blocked"],
+      ["interrupted", "review"], ["completed", "review"],
+    ]);
+    expect((await service.needsMe(workNow)).pluginWork?.[0]?.reason).toBe("MCP_FAILED: Connection lost");
+    const { items, pluginWork } = await service.list({}, workNow);
+    expect(items.find((item) => item.id === `request:${blockedRequest.id}`)?.foldedWork?.waitingOwner).toBe(1);
+    expect(pluginWork?.find((item) => item.title === "bot-handoff")).toMatchObject({ needsOwner: false, handoffUntil: new Date(workNow.getTime() + 600_000).toISOString() });
+    expect(pluginWork?.find((item) => item.title === "failure")?.needsOwner).toBe(true);
+    await updateFeatureSettings(h.db, { taskPolicy: { "pluginWork.interruptedZone": "exception", "pluginWork.botHandoffMinutes": 0 } });
+    const changed = await queue();
+    expect(changed?.[0]).toEqual(["interrupted", "exception"]);
+    expect(changed).toContainEqual(["bot-handoff", "blocked"]);
+    await updateFeatureSettings(h.db, { taskPolicy: { "pluginWork.interruptedZone": "ignore" } });
+    expect((await queue())?.some(([title]) => title === "interrupted")).toBe(false);
+  });
+
+  test("acknowledges only the exact revision, emits one local signal, and shows a later revision", async () => {
+    const { h } = await setup();
+    const { create, connection } = await pluginWorkFixture(h);
+    const row = await create("question", { state: "waiting_owner", attention: "question", revision: 3 });
+    const refreshCalls: unknown[] = [];
+    const service = new ActivityService(h.db, undefined, undefined, undefined, { refreshIfStale: (...args) => { refreshCalls.push(args); } });
+    await expect(service.acknowledgePluginWork(row.id, 2)).rejects.toMatchObject({ status: 409, code: "revision_changed" });
+    await expect(service.acknowledgePluginWork(crypto.randomUUID(), 3)).rejects.toMatchObject({ status: 404 });
+    const acknowledgement = { acknowledged: true, revision: 3 } as const;
+    expect(await Promise.all([service.acknowledgePluginWork(row.id, 3), service.acknowledgePluginWork(row.id, 3)]))
+      .toEqual([acknowledgement, acknowledgement]);
+    expect(refreshCalls).toEqual([]);
+    const events = await h.db.event.findMany({ where: { topic: PLUGIN_WORK_CHANGED_TOPIC, entityId: connection.id } });
+    expect(events.map((event) => event.payload)).toEqual([{ connectionId: connection.id }]);
+    expect((await service.needsMe(workNow)).pluginWork).toEqual([]);
+    await h.db.pluginWorkItem.update({ where: { id: row.id }, data: { revision: 4 } });
+    expect((await service.needsMe(workNow)).pluginWork).toEqual([expect.objectContaining({ key: `plugin_work:${row.id}`, revision: 4 })]);
+  });
+
+  test("a successful sync removes an answered question from the queue", async () => {
+    const { h, service } = await setup();
+    const { setSyncedAt } = await pluginWorkFixture(h);
+    await setSyncedAt(null);
+    let now = workNow;
+    let open = true;
+    const syncer = new PluginWorkSyncer(h.db, async (_connection, tool) => ({ structuredContent: { items: tool === "scope"
+      ? [{ id: "space" }] : tool === "list" ? [{ id: "question", title: "Question", space: "space", mode: "running", waiting: open }]
+      : open ? [{ ref: "call", open: true }] : [] } }), { now: () => now });
+    cleanups.push(() => syncer.stop());
+    await syncer.pollDue();
+    expect((await service.needsMe(now)).pluginWork).toEqual([expect.objectContaining({ title: "Question", zone: "blocked" })]);
+    open = false;
+    now = new Date(now.getTime() + 20_000);
+    await syncer.pollDue();
+    expect((await service.needsMe(now)).pluginWork).toEqual([]);
+    expect((await service.list({}, now)).pluginWork).toEqual([expect.objectContaining({ title: "Question", display: "working" })]);
+  });
+});
 
 describe.skipIf(!url)("the owner's activity list (specs/004.10 task 4.1)", () => {
   test("owner-scopes Outcome-backed activity rows", async () => {

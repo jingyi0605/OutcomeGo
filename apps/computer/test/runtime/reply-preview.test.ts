@@ -107,6 +107,75 @@ test("disabled mode retains internal assistant text without preview or delivery"
   expect(delivered).toEqual([]);
 });
 
+test("suppresses silent sentinels and parenthetical self-talk without flashing previews or speech", async () => {
+  for (const silent of [
+    "NO_REPLY",
+    "（这条刚报过，不重复。）",
+    "（没有需要你处理的事项，这条就不打扰你了。）",
+    "(no change.)",
+  ]) {
+    const { active, start, end, route, sent, delivered } = fixture();
+    const spoken: Array<[string, string]> = [];
+    active.speech = new SendToUserSpeech(async (id, content) => { spoken.push([id, content]); });
+    start();
+    route(textDelta(silent.slice(0, 2)));
+    route(textDelta(silent));
+    end("stop", silent);
+    await active.speech.flush();
+    expect(sent).toEqual([]);
+    expect(delivered).toEqual([]);
+    expect(spoken).toEqual([]);
+    active.replyPreview!.stop();
+  }
+});
+
+test("strips leading parenthetical silent notes from previews, speech, and delivered text", async () => {
+  const { active, start, end, route, sent, delivered } = fixture();
+  const spoken: Array<[string, string]> = [];
+  active.speech = new SendToUserSpeech(async (id, content) => { spoken.push([id, content]); });
+  start();
+  route(textDelta("（beta.8"));
+  route(textDelta("（beta.8 刚报过。）"));
+  expect(sent).toEqual([]);
+  route(textDelta("（beta.8 刚报过。）要我顺手核一下 npm 吗？"));
+  expect(sent).toEqual([["text:assistant:run:1", "要我顺手核一下 npm 吗？"]]);
+  end("stop", "（beta.8 刚报过。）要我顺手核一下 npm 吗？");
+  await active.speech.flush();
+  expect(delivered).toEqual([{ id: "text:assistant:run:1", content: "要我顺手核一下 npm 吗？", endTurn: true }]);
+  expect(spoken).toEqual([["text:assistant:run:1", "要我顺手核一下 npm 吗？"]]);
+  active.replyPreview!.stop();
+});
+
+test("releases preview and delivers normal replies starting with sentinel or parenthetical prefixes", () => {
+  const first = fixture();
+  first.start();
+  first.route(textDelta("No"));
+  expect(first.sent).toEqual([]);
+  first.route(textDelta("No, I checked the build."));
+  expect(first.sent).toEqual([["text:assistant:run:1", "No, I checked the build."]]);
+  first.end("stop", "No, I checked the build.");
+  expect(first.delivered).toEqual([{ id: "text:assistant:run:1", content: "No, I checked the build.", endTurn: true }]);
+  first.active.replyPreview!.stop();
+
+  const second = fixture();
+  second.start();
+  second.route(textDelta("（补充）"));
+  expect(second.sent).toEqual([]);
+  second.route(textDelta("（补充）明天三点开会"));
+  expect(second.sent).toEqual([["text:assistant:run:1", "（补充）明天三点开会"]]);
+  second.end("stop", "（补充）明天三点开会");
+  expect(second.delivered).toEqual([{ id: "text:assistant:run:1", content: "（补充）明天三点开会", endTurn: true }]);
+  second.active.replyPreview!.stop();
+
+  const third = fixture();
+  third.start();
+  third.route(textDelta("(hello)"));
+  expect(third.sent).toEqual([]);
+  third.end("stop", "(hello)");
+  expect(third.delivered).toEqual([{ id: "text:assistant:run:1", content: "(hello)", endTurn: true }]);
+  third.active.replyPreview!.stop();
+});
+
 test("coalesces updates and retracts a failed reply after its in-flight update", async () => {
   const sent: Array<string | null> = [];
   const publisher = new ReplyPreviewPublisher(async (_id, content) => { sent.push(content); });

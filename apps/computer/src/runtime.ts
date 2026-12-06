@@ -1,5 +1,6 @@
 import { createModelRuntime } from "./model-runtime";
 import { isOpenCodeUrl, type OpenCodeRequestOptions, runOpenCodeStream } from "./opencode-zen";
+import { runPiToolWireStream } from "./runtime/pi-tool-wire";
 import { providerIdleFetch } from "./runtime/provider-idle-fetch";
 import { prepareCompactionHistory, recoverStagedPiCompaction } from "./runtime/compaction-history";
 import type { ComputerInferenceRequest } from "@outcomego/contracts/service-protocol";
@@ -913,7 +914,7 @@ export class ComputerRuntime {
       noExtensions: true,
       noPromptTemplates: true,
       noThemes: true,
-      systemPrompt: taskProgressBaseInstructions(instructions),
+      appendSystemPrompt: [taskProgressBaseInstructions(instructions)],
       extensionFactories: [
         this.compactionExtension(sessionManager, active, compactionHistory),
         reasoningExtension(model, active.reasoning),
@@ -961,13 +962,13 @@ export class ComputerRuntime {
       if (model.provider !== "opencode" && isOpenCodeUrl(model.baseUrl)) {
         return runOpenCodeStream(
           (adaptedModel, adaptedContext, adaptedOptions) =>
-            stream(adaptedModel, adaptedContext, adaptedOptions),
+            runPiToolWireStream(stream, adaptedModel, adaptedContext, adaptedOptions),
           model,
           context,
           nextOptions
         );
       }
-      return stream(model, context, nextOptions);
+      return runPiToolWireStream(stream, model, context, nextOptions);
     });
     session.subscribe((event) => deadlines.observe(event));
     retryFirstOutputStalls(session);

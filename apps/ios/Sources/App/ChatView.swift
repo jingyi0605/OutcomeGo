@@ -355,6 +355,9 @@ struct ChatView: View {
         } else if message.metadata["event"]["type"].string == "name-changed" {
           Label("Renamed to " + message.metadata["event"]["to"].string, systemImage: "pencil")
             .font(.system(size: 12)).foregroundStyle(NativePalette.muted).frame(maxWidth: .infinity)
+        } else if let notice = message.identityChangeNotice {
+          Text(notice).font(.system(size: 12)).foregroundStyle(NativePalette.muted)
+            .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.horizontal, 24)
         } else if message.isInterruptedNotice {
           Text(message.content).font(.system(size: 12)).foregroundStyle(NativePalette.muted)
             .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.horizontal, 24)

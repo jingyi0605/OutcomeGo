@@ -28,6 +28,8 @@ import { useI18n } from "../../lib/i18n";
 import { BotAvatar } from "./avatar";
 import { ModelOverrideSelect } from "./settings/model-override-select";
 import { BotImageGenerationSetting } from "./settings/bot-image-generation-setting";
+import { IdentityHistoryDialog } from "./identity-history-dialog";
+import { identityDraftConflict } from "../../lib/identity-diff";
 
 const AvatarPicker = lazy(() =>
   import("./avatar-picker").then((module) => ({ default: module.AvatarPicker }))
@@ -35,10 +37,9 @@ const AvatarPicker = lazy(() =>
 const BotScreen = lazy(() =>
   import("./bot-screen").then((module) => ({ default: module.BotScreen }))
 );
-// Memory management remains conversational; do not expose this unfinished entry point.
-// const BotMemoryButton = lazy(() =>
-//   import("./bot-memory").then((module) => ({ default: module.BotMemoryButton }))
-// );
+const BotMemoryButton = lazy(() =>
+  import("./bot-memory").then((module) => ({ default: module.BotMemoryButton }))
+);
 const RoutineEditor = lazy(() =>
   import("./routine-panel").then((module) => ({ default: module.RoutineEditor }))
 );
@@ -131,6 +132,14 @@ function BotSettings({
   const [draft, setDraft] = useState(() => draftOf(bot));
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [identityDraft, setIdentityDraft] = useState<string | null>(null);
+  const [identityBase, setIdentityBase] = useState(bot.instructions);
+  const [identityHistory, setIdentityHistory] = useState(false);
+  const [identityRestored, setIdentityRestored] = useState<{ base: string; content: string } | null>(null);
+  const identityCurrent = identityRestored?.base === bot.instructions ? identityRestored.content : bot.instructions;
+  const identityConflict = identityDraftConflict(identityDraft, identityBase, identityCurrent);
+  useEffect(() => {
+    setIdentityRestored((restored) => restored && restored.base !== bot.instructions ? null : restored);
+  }, [bot.instructions]);
   const [identitySaveState, setIdentitySaveState] = useState<"idle" | "saving" | "error">("idle");
   const draftRef = useRef(draft);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -182,10 +191,11 @@ function BotSettings({
     void persist(draftRef.current);
   };
 
-  const saveIdentity = async () => {
+  const saveIdentity = async (overwrite = false) => {
     if (
       identityDraft === null ||
-      identityDraft === bot.instructions ||
+      identityDraft === identityCurrent ||
+      (identityConflict && !overwrite) ||
       identitySaveState === "saving"
     )
       return;
@@ -197,6 +207,7 @@ function BotSettings({
         return;
       }
       setIdentityDraft(null);
+      setIdentityRestored({ base: bot.instructions, content: updated.instructions });
       setIdentitySaveState("idle");
     } catch {
       setIdentitySaveState("error");
@@ -383,10 +394,11 @@ function BotSettings({
             id={`settings-identity-${bot.id}`}
             maxLength={20_000}
             onChange={(event) => {
-              setIdentityDraft(event.target.value === bot.instructions ? null : event.target.value);
+              if (identityDraft === null) setIdentityBase(identityCurrent);
+              setIdentityDraft(event.target.value === identityCurrent ? null : event.target.value);
               setIdentitySaveState("idle");
             }}
-            value={identityDraft ?? bot.instructions}
+            value={identityDraft ?? identityCurrent}
           />
           <p
             className="px-2 text-[11px] leading-4 text-muted-foreground"
@@ -394,7 +406,15 @@ function BotSettings({
           >
             {t("The bot’s role and standing instructions for how it works.")}
           </p>
-          {identityDraft !== null && identityDraft !== bot.instructions && (
+          <Button className="justify-self-start" size="sm" variant="ghost" onClick={() => setIdentityHistory(true)}>{t("Change history")}</Button>
+          {identityHistory && <IdentityHistoryDialog bot={{ id: bot.id, instructions: identityCurrent }} open={identityHistory} onOpenChange={setIdentityHistory} onRestored={(updated) => setIdentityRestored({ base: bot.instructions, content: updated.instructions })} />}
+          {identityConflict ? <div className="space-y-1">
+            <p role="alert" className="text-xs text-destructive">{t("The bot just updated its identity. Keep your draft or use the latest version.")}</p>
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" disabled={identitySaveState === "saving"} onClick={() => { setIdentityDraft(null); setIdentitySaveState("idle"); }}>{t("Discard draft")}</Button>
+              <Button size="sm" variant="outline" loading={identitySaveState === "saving"} onClick={() => void saveIdentity(true)}>{t("Overwrite")}</Button>
+            </div>
+          </div> : identityDraft !== null && identityDraft !== identityCurrent && (
             <Button
               className="justify-self-end"
               loading={identitySaveState === "saving"}
@@ -843,7 +863,7 @@ export const Inspector = memo(function Inspector({
             </Suspense>
           ) : (
             <>
-              {/* <BotMemoryButton bot={bot} active={active} /> */}
+              <BotMemoryButton bot={bot} active={active} />
               <RoutinesSummary
                 active={active}
                 ownerId={bot.id}

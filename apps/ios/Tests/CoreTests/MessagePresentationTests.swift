@@ -3,6 +3,17 @@ import XCTest
 @testable import OutcomeGoCore
 
 final class MessagePresentationTests: XCTestCase {
+  func testIdentityChangeIsReadableAndSystemOnly() {
+    var changed = message("identity", "1")
+    changed.sender = "system"
+    changed.metadata = .object(["type": .string("event"), "event": .object(["type": .string("identity-changed")])])
+    changed.content = ""
+    XCTAssertEqual(changed.identityChangeNotice, "Identity updated")
+    changed.content = "Identity updated"
+    XCTAssertEqual(changed.identityChangeNotice, changed.content)
+    changed.sender = "agent"
+    XCTAssertNil(changed.identityChangeNotice)
+  }
   func message(
     _ id: String, _ sequence: String, client: String? = nil, at: String = "2026-09-19T12:00:00Z"
   ) -> Message {

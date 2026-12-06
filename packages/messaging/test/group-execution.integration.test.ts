@@ -277,6 +277,38 @@ describe.skipIf(!db)("durable group execution", () => {
     }
   });
 
+  test("addressed group fallback suppresses silent self-talk while keeping genuine plain-text replies", async () => {
+    const f = await fixture();
+    try {
+      await f.start("@everyone please check status");
+      const first = (await f.active())!;
+      await db!.runItem.create({
+        data: {
+          runId: first.id,
+          kind: "agent_message",
+          status: "completed",
+          content: { text: "(no change.)" },
+        },
+      });
+      await f.finish(first);
+
+      const second = (await f.active())!;
+      await db!.runItem.create({
+        data: {
+          runId: second.id,
+          kind: "agent_message",
+          status: "completed",
+          content: { text: "All checks passed." },
+        },
+      });
+      await f.finish(second);
+
+      expect((await f.rows()).map((m) => m.content)).toEqual(["All checks passed."]);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
   test("history includes peer replies before the new user message, without replaying the target's own last reply", async () => {
     const f = await fixture();
     try {

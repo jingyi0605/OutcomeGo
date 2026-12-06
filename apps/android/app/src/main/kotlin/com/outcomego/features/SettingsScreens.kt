@@ -1141,11 +1141,19 @@ private fun VoiceField(title: String, value: String, placeholder: String, hint: 
     }
 }
 
+data class BotImageGenerationEntry(
+    val id: String,
+    val name: String,
+    val enabled: Boolean,
+)
+
 @Composable
 fun ImageGenerationSettingsScreen(
     load: suspend (Boolean) -> Result<ImageGenerationSettings?>,
     save: suspend (ImageGenerationSettings) -> Result<ImageGenerationSettings>,
     test: suspend (ImageModelRef, ImageTestMode) -> Result<ImageTestResult>,
+    bots: List<BotImageGenerationEntry> = emptyList(),
+    onToggleBot: (String, Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1325,6 +1333,43 @@ fun ImageGenerationSettingsScreen(
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     feedback?.let { (ok, message) ->
                         Text(message, color = if (ok) SpatialTheme.colors.textSecondary else SpatialTheme.colors.danger)
+                    }
+                    if (bots.isNotEmpty()) {
+                        SettingsSectionTitle(localizedText("Bot image generation", "机器人生图开关"))
+                        SettingsGroup {
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                                bots.forEachIndexed { index, bot ->
+                                    if (index > 0) SettingsDivider()
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            bot.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = SpatialTheme.colors.textPrimary,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Switch(
+                                            checked = bot.enabled,
+                                            onCheckedChange = { onToggleBot(bot.id, it) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (current.model == null && bots.any { it.enabled }) {
+                            Text(
+                                localizedText(
+                                    "Configure a generation model before using this feature.",
+                                    "使用生图能力前，请先配置一个生图模型。",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SpatialTheme.colors.textSecondary,
+                            )
+                        }
                     }
                 }
             }

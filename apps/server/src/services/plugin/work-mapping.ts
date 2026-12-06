@@ -1,0 +1,154 @@
+import type { PluginWorkListStatus } from "@outcomego/contracts/task-overview";
+import type { PluginWorkTracking, PluginWorkTrackingCondition } from "@outcomego/plugin-sdk";
+import { isUnsupportedPollTool, unpackMcpResult } from "./mcp-result";
+
+const MAX_EXCLUDED_SCOPES = 50;
+const MAX_SCOPE_ID_LENGTH = 200;
+const MAX_TITLE_LENGTH = 200;
+const MAX_SUMMARY_LENGTH = 300;
+
+export const readWorkPath = (value: unknown, path: string): unknown => {
+  for (const segment of path.split(".")) {
+    if (!segment || value === null || typeof value !== "object") return undefined;
+    if (Array.isArray(value) && (!/^(0|[1-9]\d*)$/.test(segment) || Number(segment) >= value.length)) {
+      return undefined;
+    }
+    const property = Object.getOwnPropertyDescriptor(value, segment);
+    if (!property || !Object.hasOwn(property, "value")) return undefined;
+    value = property.value;
+  }
+  return value;
+};
+
+export const matchesWorkCondition = (value: unknown, condition?: PluginWorkTrackingCondition): boolean =>
+  condition !== undefined && readWorkPath(value, condition.path) === condition.equals;
+
+const nonblankString = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value : null;
+
+const readWorkText = (value: unknown, path: string | undefined, limit: number): string | null => {
+  if (path === undefined) return null;
+  const text = nonblankString(readWorkPath(value, path));
+  return text?.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "") || null;
+};
+
+export const readWorkSummary = (value: unknown, path?: string): string | null =>
+  readWorkText(value, path, MAX_SUMMARY_LENGTH);
+
+const readWorkTimestamp = (value: unknown): string | null => {
+  const timestamp = typeof value === "number" ? value
+    : typeof value === "string" && /^\d{4}-\d{2}-\d{2}(?:T.*(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)
+      ? Date.parse(value)
+      : NaN;
+  const date = new Date(timestamp);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+};
+
+const workItems = (raw: unknown, path: string, source: "scope" | "session" | "question"): unknown[] => {
+  const result = unpackMcpResult(raw);
+  if (result.kind === "tool_error") {
+    throw new Error(isUnsupportedPollTool(result.message) ? "Unknown tool" : "The MCP tool failed");
+  }
+  if (result.kind === "unreadable") throw new Error("The MCP tool returned unreadable output");
+  const items = readWorkPath(result.value, path);
+  if (!Array.isArray(items)) throw new Error(`MCP work ${source} result did not contain a list`);
+  return items;
+};
+
+export const parseWorkExclusions = (value: unknown): { ids: Set<string>; truncated: boolean } => {
+  const ids = new Set<string>();
+  let truncated = false;
+  if (typeof value !== "string") return { ids, truncated };
+  for (const id of value.split(/[,\s]+/u)) {
+    if (!id || ids.has(id)) continue;
+    if (id.length > MAX_SCOPE_ID_LENGTH || ids.size >= MAX_EXCLUDED_SCOPES) {
+      truncated = true;
+    } else {
+      ids.add(id);
+    }
+  }
+  return { ids, truncated };
+};
+
+export const parseWorkScope = (
+  raw: unknown,
+  mapping: PluginWorkTracking["scope"],
+  excludedIds: ReadonlySet<string> = new Set<string>()
+): { scopes: Map<string, string | null>; invalidItems: number } => {
+  const scopes = new Map<string, string | null>();
+  const blocked = new Set(excludedIds);
+  let invalidItems = 0;
+  for (const row of workItems(raw, mapping.itemsPath, "scope")) {
+    const id = nonblankString(readWorkPath(row, mapping.idPath));
+    if (id === null) {
+      invalidItems++;
+      continue;
+    }
+    if (matchesWorkCondition(row, mapping.hiddenWhen)) {
+      blocked.add(id);
+      scopes.delete(id);
+    }
+    if (blocked.has(id)) continue;
+    scopes.set(id, readWorkText(row, mapping.namePath, MAX_TITLE_LENGTH));
+  }
+  return { scopes, invalidItems };
+};
+
+export interface PluginWorkListItem {
+  externalId: string;
+  scopeId: string;
+  status: PluginWorkListStatus;
+  waiting: boolean;
+  title: string | null;
+  actorLabel: string | null;
+  updatedAt: string | null;
+}
+
+export const parseWorkList = (
+  raw: unknown,
+  mapping: PluginWorkTracking["list"],
+  allowedScopeIds: Pick<ReadonlySet<string>, "has">
+): { items: PluginWorkListItem[]; invalidItems: number } => {
+  const items: PluginWorkListItem[] = [];
+  let invalidItems = 0;
+  for (const row of workItems(raw, mapping.itemsPath, "session")) {
+    const scopeId = nonblankString(readWorkPath(row, mapping.workspacePath));
+    const externalId = nonblankString(readWorkPath(row, mapping.idPath));
+    if (scopeId === null || externalId === null) {
+      invalidItems++;
+      continue;
+    }
+    if (!allowedScopeIds.has(scopeId) || mapping.skipWhen?.some((condition) => matchesWorkCondition(row, condition))) continue;
+    const status = matchesWorkCondition(row, mapping.running) ? "running"
+      : matchesWorkCondition(row, mapping.idle) ? "idle" : "unknown";
+    items.push({
+      externalId,
+      scopeId,
+      status,
+      waiting: matchesWorkCondition(row, mapping.waitingWhen),
+      title: readWorkText(row, mapping.titlePath, MAX_TITLE_LENGTH),
+      actorLabel: readWorkText(row, mapping.actorPath, MAX_TITLE_LENGTH),
+      updatedAt: readWorkTimestamp(readWorkPath(row, mapping.updatedAtPath)),
+    });
+  }
+  return { items, invalidItems };
+};
+
+export const parseWorkQuestions = (
+  raw: unknown,
+  mapping: NonNullable<PluginWorkTracking["questions"]>
+): { openCallIds: string[]; invalidItems: number } => {
+  const openCallIds = new Set<string>();
+  let invalidItems = 0;
+  for (const row of workItems(raw, mapping.itemsPath, "question")) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) {
+      invalidItems++;
+      continue;
+    }
+    if (!matchesWorkCondition(row, mapping.openWhen)) continue;
+    const ref = nonblankString(readWorkPath(row, mapping.refPath));
+    if (ref === null) invalidItems++;
+    else openCallIds.add(ref);
+  }
+  return { openCallIds: [...openCallIds], invalidItems };
+};

@@ -12,9 +12,11 @@ function parseQuery(params: URLSearchParams): ScheduleQuery {
   const botId = params.get("botId");
   const outcomeId = params.get("outcomeId");
   const mine = params.get("mine");
+  const includeOverdue = params.get("includeOverdue");
   if (kinds.some((kind) => !TIME_ITEM_KINDS.includes(kind)) ||
       [botId, outcomeId].some((id) => id !== null && !uuid.test(id)) ||
-      (mine !== null && mine !== "true" && mine !== "false")) {
+      (mine !== null && mine !== "true" && mine !== "false") ||
+      (includeOverdue !== null && includeOverdue !== "true" && includeOverdue !== "false")) {
     throw new ApiError(400, "invalid_request", "Invalid schedule filter");
   }
   return {
@@ -24,6 +26,7 @@ function parseQuery(params: URLSearchParams): ScheduleQuery {
     ...(botId ? { botId } : {}),
     ...(outcomeId ? { outcomeId } : {}),
     ...(mine === "true" ? { mine: true } : {}),
+    ...(includeOverdue === "true" ? { includeOverdue: true } : {}),
   };
 }
 

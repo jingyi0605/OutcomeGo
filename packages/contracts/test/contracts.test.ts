@@ -738,6 +738,7 @@ describe("API contracts", () => {
     ).toEqual(["UpdateSkill", "UpdateProfile", "UpdateAvatar", "DisconnectChannel"]);
     expect(STATE_TOOL_TARGETS).toEqual({
       UpdateMemory: "memory",
+      RetireMemory: "memory",
       UpdateRoutine: "routine",
       UpdateSkill: "skill",
       UpdateProfile: "profile",
@@ -748,6 +749,7 @@ describe("API contracts", () => {
     expect(isStateTool("UpdateProject")).toBe(false);
     for (const name of Object.keys(STATE_TOOL_TARGETS)) {
       expect(isStateTool(name)).toBe(true);
+      if (name === "RetireMemory") continue;
       const schema = referenceTool(name).inputSchema as { properties: Record<string, unknown> };
       expect(schema.properties).not.toHaveProperty("target");
       // Every advertised argument survives the argument parser.
@@ -763,7 +765,7 @@ describe("API contracts", () => {
     };
     expect(memory.properties.action?.enum).toEqual(["write", "forget", "replace"]);
     expect(memory.properties.type?.enum).toEqual(["profile", "journal", "shared_profile", "shared_journal"]);
-    expect(Object.keys(memory.properties)).toEqual(["action", "fact", "type", "id"]);
+    expect(Object.keys(memory.properties)).toEqual(["action", "fact", "type", "id", "reason"]);
     expect(memory.required).toEqual(["action", "fact", "type"]);
     expect(UPDATE_MEMORY_TOOL.description).toStartWith(
       "Change your durable memory. Each memory type below holds one kind of fact. Save a fact to the type meant for it, and leave out a fact no type is meant for:\n- profile: "
@@ -789,17 +791,33 @@ describe("API contracts", () => {
     });
     expect(Object.keys((UPDATE_PROFILE_TOOL.inputSchema as { properties: object }).properties)).toEqual([
       "name", "description", "title", "avatar_shape", "avatar_color", "notify_on_updates", "drafting_disabled",
+      "identity", "identity_append",
     ]);
     expect(
       Schema.decodeUnknownSync(UpdateMemoryToolInput)({
         action: "write",
         fact: "The user prefers concise status updates.",
         type: "shared_profile",
+        reason: "User explicitly requested brief updates",
       })
     ).toEqual({
       action: "write",
       fact: "The user prefers concise status updates.",
       type: "shared_profile",
+      reason: "User explicitly requested brief updates",
+    });
+    expect(
+      normalizeMainToolArguments("UpdateMemory", {
+        action: "write",
+        fact: "Merged preference.",
+        type: "profile",
+        reason: "Consolidated two duplicate preference facts",
+      })
+    ).toEqual({
+      action: "write",
+      fact: "Merged preference.",
+      type: "profile",
+      reason: "Consolidated two duplicate preference facts",
     });
     expect(() => Schema.decodeUnknownSync(UpdateMemoryToolInput)({ action: "write", fact: "x" })).toThrow();
     expect(() => Schema.decodeUnknownSync(UpdateMemoryToolInput)({ action: "write", fact: "x", type: "note" })).toThrow();

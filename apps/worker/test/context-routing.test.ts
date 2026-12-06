@@ -152,4 +152,22 @@ describe("reaction context routing", () => {
     expect(turnContentWithNotes({ ...input, directTextReply: true }, SEND_TO_USER_REPLY_NUDGE_PROMPT))
       .toContain("Deliver it directly as assistant text.");
   });
+
+  test("hidden wakes in direct-text mode carry the NO_REPLY silent reminder without affecting user turns", () => {
+    const hiddenWake = wrapped("[SAND_HIDDEN_PROMPT][A background task just completed] Done.");
+    for (const input of [
+      { origin: "background_revival" as const, inboxType: "subagent.completed", runtimeProfile: "agent" as const, directTextReply: true, notes: [] },
+      { origin: "agent" as const, inboxType: "agent.message", runtimeProfile: "agent" as const, directTextReply: true, notes: [] },
+      { origin: "event" as const, inboxType: "timeline.event", runtimeProfile: "agent" as const, directTextReply: true, notes: [] },
+      { origin: "user" as const, inboxType: "user.reaction", runtimeProfile: "agent" as const, directTextReply: true, notes: [] },
+      { origin: "user" as const, inboxType: "draft.response", runtimeProfile: "agent" as const, directTextReply: true, notes: [] },
+    ]) {
+      const turn = turnContentWithNotes(input, hiddenWake);
+      expect(turn).toContain("output only NO_REPLY");
+      expect(turn).toContain("no parenthetical notes");
+    }
+    const visibleUser = wrapped("[t1u]\nCheck status");
+    expect(turnContentWithNotes({ origin: "user", inboxType: "message.user", runtimeProfile: "agent", directTextReply: true, notes: [] }, visibleUser))
+      .toBe(visibleUser);
+  });
 });
