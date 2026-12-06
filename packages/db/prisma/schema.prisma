@@ -346,6 +346,7 @@ model Bot {
   writtenMemoryFacts MemoryFact[]      @relation("MemoryFactWriter")
   identityRevisions BotIdentityRevision[]
   memorySnapshots  BotMemorySnapshot[]
+  memoryCuration   BotMemoryCuration?
   savedSkills      SavedSkill[]
   routines         Routine[]
   fileStates       AgentFileState[]
@@ -406,6 +407,25 @@ model BotMemorySnapshot {
   @@unique([botId, seq], map: "outcomego_bot_memory_snapshot_bot_id_seq_key")
   @@index([botId, kind, createdAt], map: "outcomego_bot_memory_snapshot_bot_id_kind_created_at_idx")
   @@map("outcomego_bot_memory_snapshot")
+}
+
+model BotMemoryCuration {
+  botId String @id @db.Uuid
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  enabled Boolean @default(true)
+  time String @default("03:00")
+  nextRunAt DateTime?
+  activeRunId String? @unique @db.Uuid
+  lastRunId String? @db.Uuid
+  lastRunAt DateTime?
+  lastStatus String?
+  lastSkipReason String?
+  lastError Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, nextRunAt], map: "outcomego_bot_memory_curation_enabled_next_run_at_idx")
+  @@map("outcomego_bot_memory_curation")
 }
 
 model TodoItem {

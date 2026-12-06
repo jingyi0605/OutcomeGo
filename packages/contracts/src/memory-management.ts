@@ -22,10 +22,18 @@ export const BotMemoryList = Schema.Struct({
 });
 export type BotMemoryList = typeof BotMemoryList.Type;
 
-export const BotMemoryCreateInput = Schema.Struct({ content: Schema.String, kind: MemoryKind });
+export const BotMemoryCreateInput = Schema.Struct({
+  content: Schema.String,
+  kind: MemoryKind,
+  reason: Schema.optional(Schema.String.pipe(Schema.maxLength(200))),
+});
 export type BotMemoryCreateInput = typeof BotMemoryCreateInput.Type;
 
-export const BotMemoryUpdateInput = Schema.partial(BotMemoryCreateInput).pipe(Schema.filter(
+export const BotMemoryUpdateInput = Schema.Struct({
+  content: Schema.optional(Schema.String),
+  kind: Schema.optional(MemoryKind),
+  reason: Schema.optional(Schema.String.pipe(Schema.maxLength(200))),
+}).pipe(Schema.filter(
   (input) => input.content !== undefined || input.kind !== undefined
 ));
 export type BotMemoryUpdateInput = typeof BotMemoryUpdateInput.Type;

@@ -544,6 +544,7 @@ var memoryParameters = external_exports.object({
   }),
   id: external_exports.string().uuid().optional().describe("For replace, use the editable id from RecallMemory when shown; otherwise your own active fact id."),
   fact: external_exports.string().trim().min(1).describe("One self-contained sentence. For replace, the corrected fact. For forget, the exact recorded text."),
+  reason: external_exports.string().trim().min(1).max(200).optional().describe("Short reason (1–200 chars) explaining why this fact is being added, merged, or replaced."),
   type: external_exports.enum(MEMORY_TYPE_NAMES, {
     errorMap: () => ({
       message: `${UPDATE_MEMORY_TOOL_NAME}: pick the memory type it belongs in: ${MEMORY_TYPE_NAMES.join(", ")}.`

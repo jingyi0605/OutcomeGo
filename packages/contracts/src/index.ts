@@ -1369,6 +1369,7 @@ export const UpdateMemoryToolInput = Schema.Struct({
   fact: Schema.String.pipe(Schema.minLength(1)),
   type: MemoryType,
   id: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
+  reason: Schema.optional(Schema.String.pipe(Schema.minLength(1), Schema.maxLength(200))),
 });
 export type UpdateMemoryToolInput = typeof UpdateMemoryToolInput.Type;
 

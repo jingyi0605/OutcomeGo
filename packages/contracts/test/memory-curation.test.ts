@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import { createToolValidator } from "@outcomego/plugin-sdk/json-schema";
-import { LIST_MEMORY_TOOL, ListMemoryToolInput, RETIRE_MEMORY_TOOL, RetireMemoryToolInput } from "../src/memory-curation";
+import {
+  BotMemoryCurationRunResult,
+  BotMemoryCurationUpdateInput,
+  BotMemoryCurationView,
+  LIST_MEMORY_TOOL,
+  ListMemoryToolInput,
+  MEMORY_CURATION_DEFAULT_TIME,
+  RETIRE_MEMORY_TOOL,
+  RetireMemoryToolInput,
+} from "../src/memory-curation";
 import { BotMemoryCreateInput, BotMemoryList, BotMemorySnapshotDetail, BotMemorySnapshotSummary, BotMemoryUpdateInput } from "../src/memory-management";
 import { parentOnlyToolsFor } from "../src/subagent-dispatch";
 import reference from "../src/tool-reference.json";
@@ -40,8 +49,9 @@ test("memory contracts decode legacy entries and round-trip snapshot metadata an
   expect(Schema.decodeUnknownSync(BotMemoryList)(legacy)).toEqual(legacy);
   const updated = { ...legacy, saved: true, savedId: entry.id, memories: [{ ...entry, origin: "owner" as const }] };
   expect(Schema.decodeUnknownSync(BotMemoryList)(updated)).toEqual(updated);
-  expect(Schema.decodeUnknownSync(BotMemoryCreateInput)({ content: entry.content, kind: entry.kind })).toEqual({ content: entry.content, kind: entry.kind });
-  expect(Schema.decodeUnknownSync(BotMemoryUpdateInput)({ kind: "log" })).toEqual({ kind: "log" });
+  expect(Schema.decodeUnknownSync(BotMemoryCreateInput)({ content: entry.content, kind: entry.kind, reason: "Owner note" })).toEqual({ content: entry.content, kind: entry.kind, reason: "Owner note" });
+  expect(Schema.decodeUnknownSync(BotMemoryUpdateInput)({ kind: "log", reason: "Reclassified" })).toEqual({ kind: "log", reason: "Reclassified" });
+  expect(Schema.decodeUnknownEither(BotMemoryCreateInput)({ content: entry.content, kind: entry.kind, reason: "a".repeat(201) })._tag).toBe("Left");
   const summary = { id, seq: 1, kind: "pre_curation", source: "curation", createdAt: 1, expiresAt: 2,
     factCount: 1, counts: { add: 0, replace: 0, retire: 0, forget: 0 } } as const;
   const detail = { ...summary, facts: [{ logicalId: entry.id, fact: entry.content, tier: entry.kind, origin: "owner", createdAt: 1 }], changes: [] };
@@ -49,4 +59,31 @@ test("memory contracts decode legacy entries and round-trip snapshot metadata an
   expect(Schema.encodeSync(BotMemorySnapshotDetail)(Schema.decodeUnknownSync(BotMemorySnapshotDetail)(detail))).toEqual(detail);
   const compared = { ...detail, currentFacts: [...detail.facts, { ...detail.facts[0]!, tier: "note" as const }] };
   expect(Schema.decodeUnknownSync(BotMemorySnapshotDetail)(compared)).toEqual(compared);
+});
+
+test("memory curation settings and run contracts validate time format and payload shape", () => {
+  const view = {
+    botId: id,
+    enabled: true,
+    time: MEMORY_CURATION_DEFAULT_TIME,
+    timeZone: "Asia/Shanghai",
+    nextRunAt: 1000,
+    activeRunId: null,
+    lastRunAt: 500,
+    lastStatus: "completed",
+    lastSkipReason: null,
+    lastError: null,
+  } as const;
+  expect(Schema.decodeUnknownSync(BotMemoryCurationView)(view)).toEqual(view);
+  expect(Schema.decodeUnknownSync(BotMemoryCurationView)({ ...view, lastStatus: "partial" })).toEqual({
+    ...view,
+    lastStatus: "partial",
+  });
+  expect(Schema.decodeUnknownSync(BotMemoryCurationUpdateInput)({ enabled: false })).toEqual({ enabled: false });
+  expect(Schema.decodeUnknownSync(BotMemoryCurationUpdateInput)({ time: "23:45" })).toEqual({ time: "23:45" });
+  expect(Schema.decodeUnknownEither(BotMemoryCurationUpdateInput)({})._tag).toBe("Left");
+  expect(Schema.decodeUnknownEither(BotMemoryCurationUpdateInput)({ time: "24:00" })._tag).toBe("Left");
+  expect(Schema.decodeUnknownEither(BotMemoryCurationUpdateInput)({ time: "3:00" })._tag).toBe("Left");
+  const skipped = { status: "skipped", runId: null, skipReason: "no_memory_changes", curation: view } as const;
+  expect(Schema.decodeUnknownSync(BotMemoryCurationRunResult)(skipped)).toEqual(skipped);
 });

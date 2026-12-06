@@ -765,7 +765,7 @@ describe("API contracts", () => {
     };
     expect(memory.properties.action?.enum).toEqual(["write", "forget", "replace"]);
     expect(memory.properties.type?.enum).toEqual(["profile", "journal", "shared_profile", "shared_journal"]);
-    expect(Object.keys(memory.properties)).toEqual(["action", "fact", "type", "id"]);
+    expect(Object.keys(memory.properties)).toEqual(["action", "fact", "type", "id", "reason"]);
     expect(memory.required).toEqual(["action", "fact", "type"]);
     expect(UPDATE_MEMORY_TOOL.description).toStartWith(
       "Change your durable memory. Each memory type below holds one kind of fact. Save a fact to the type meant for it, and leave out a fact no type is meant for:\n- profile: "
@@ -798,11 +798,26 @@ describe("API contracts", () => {
         action: "write",
         fact: "The user prefers concise status updates.",
         type: "shared_profile",
+        reason: "User explicitly requested brief updates",
       })
     ).toEqual({
       action: "write",
       fact: "The user prefers concise status updates.",
       type: "shared_profile",
+      reason: "User explicitly requested brief updates",
+    });
+    expect(
+      normalizeMainToolArguments("UpdateMemory", {
+        action: "write",
+        fact: "Merged preference.",
+        type: "profile",
+        reason: "Consolidated two duplicate preference facts",
+      })
+    ).toEqual({
+      action: "write",
+      fact: "Merged preference.",
+      type: "profile",
+      reason: "Consolidated two duplicate preference facts",
     });
     expect(() => Schema.decodeUnknownSync(UpdateMemoryToolInput)({ action: "write", fact: "x" })).toThrow();
     expect(() => Schema.decodeUnknownSync(UpdateMemoryToolInput)({ action: "write", fact: "x", type: "note" })).toThrow();
