@@ -8,6 +8,8 @@ import { ALL_OUTCOME_STATUSES } from "../../../lib/outcome-kinds";
 import { CheckSquare, ChevronRight, Clock, Lightbulb, Plus, StickyNote, Target } from "lucide-react";
 import { OutcomeButton, OutcomeEmptyState, OutcomeRefresh } from "./outcome-ui";
 import type { OutcomeExecutionBot } from "./outcome-execution-card";
+import { buildOutcomeHierarchyIndex, resolveOutcomeHierarchy } from "./outcome-relations";
+import { formatTodoDateTime } from "./todo-datetime-picker";
 
 type KindCategory = "all" | "goals" | "scheduled_once" | "todo" | "explore_idea" | "note";
 
@@ -80,7 +82,7 @@ export function OutcomeList({
   showRefresh?: boolean;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [page, setPage] = useState<OutcomeListPage | null>(null);
   const [status, setStatus] = useState<OutcomeStatus | "all">("all");
   const [category, setCategory] = useState<KindCategory>(fixedKind ?? "all");
@@ -143,6 +145,7 @@ export function OutcomeList({
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
   const items = page?.items;
+  const hierarchyIndex = items ? buildOutcomeHierarchyIndex(items) : null;
   const isNotesOnly = fixedKind === "note";
   const statusOptions: readonly OutcomeStatus[] = isNotesOnly
     ? ["active", "archived", "cancelled"]
@@ -231,6 +234,8 @@ export function OutcomeList({
         {items?.map((outcome) => {
           const Icon = KIND_ICONS[outcome.kind] ?? Target;
           const botName = outcome.botId ? bots.find((bot) => bot.id === outcome.botId)?.name : null;
+          const hierarchy = resolveOutcomeHierarchy(outcome, hierarchyIndex?.byId, hierarchyIndex?.childrenByParent);
+          const parentDisplay = hierarchy.parentTitle ?? (hierarchy.parentId ? `#${hierarchy.parentId.slice(0, 8)}` : null);
           return (
             <li key={outcome.id}>
               <button className="outcome-row" onClick={() => onSelect(outcome.id)}>
@@ -240,12 +245,66 @@ export function OutcomeList({
                 <span className="min-w-0 flex-1">
                   <span className="outcome-row-title">{outcome.title}</span>
                   <span className="outcome-row-meta">
-                    {t(KIND_LABELS[outcome.kind])}
+                    <span className="outcome-row-badges">
+                      <span className="outcome-kind-badge" data-kind={outcome.kind}>
+                        {t(KIND_LABELS[outcome.kind])}
+                      </span>
+                      {hierarchy.isParent && (
+                        <span className="outcome-role-badge" data-role="parent">
+                          {t("Parent task")} · {t("{count} subtasks", { count: hierarchy.childCount })}
+                        </span>
+                      )}
+                      {hierarchy.isChild && (
+                        <span className="outcome-role-badge" data-role="child">
+                          {t("Subtask")}
+                        </span>
+                      )}
+                      {hierarchy.isChild && hierarchy.parentId && parentDisplay && (
+                        <span
+                          role="link"
+                          tabIndex={0}
+                          className="outcome-parent-ref outcome-parent-link"
+                          title={parentDisplay}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSelect(hierarchy.parentId!);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              onSelect(hierarchy.parentId!);
+                            }
+                          }}
+                        >
+                          {t("Parent task: {title}", { title: parentDisplay })}
+                        </span>
+                      )}
+                    </span>
                     {botName && <> · {botName}</>}
                     {outcome.kind === "scheduled_once" && outcome.scheduledAt ? (
                       <> · {t("Scheduled time")} <time dateTime={outcome.scheduledAt}>{new Date(outcome.scheduledAt).toLocaleString()}</time></>
                     ) : outcome.kind === "standard" || outcome.kind === "tracked" ? (
                       <> · {t("Revision")} {outcome.currentRevision ?? "—"} · {new Date(outcome.updatedAt).toLocaleString()}</>
+                    ) : outcome.kind === "todo" ? (
+                      <>
+                        {outcome.prepareAt && (
+                          <> · {t("Prepare")} <time dateTime={outcome.prepareAt}>{formatTodoDateTime(outcome.prepareAt, locale)}</time></>
+                        )}
+                        {outcome.dueAt && (
+                          <> · {t("Due")} <time dateTime={outcome.dueAt}>{formatTodoDateTime(outcome.dueAt, locale)}</time></>
+                        )}
+                        {outcome.followUpAt && (
+                          <> · {t("Follow-up")} <time dateTime={outcome.followUpAt}>{formatTodoDateTime(outcome.followUpAt, locale)}</time></>
+                        )}
+                        {!outcome.dueAt && !outcome.followUpAt && outcome.scheduledAt && (
+                          <> · {t("Scheduled")} <time dateTime={outcome.scheduledAt}>{formatTodoDateTime(outcome.scheduledAt, locale)}</time></>
+                        )}
+                        {outcome.tags.length > 0 && <> · {outcome.tags.map((tag) => `#${tag}`).join(" ")}</>}
+                        {!outcome.prepareAt && !outcome.dueAt && !outcome.followUpAt && !outcome.scheduledAt && (
+                          <> · {formatTodoDateTime(outcome.updatedAt, locale)}</>
+                        )}
+                      </>
                     ) : (
                       <>
                         {outcome.tags.length > 0 && <> · {outcome.tags.map((tag) => `#${tag}`).join(" ")}</>}

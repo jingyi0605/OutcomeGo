@@ -12,7 +12,7 @@ import { OUTCOME_LIMITS } from "@outcomego/contracts/outcome-state";
 import type { OutcomeInboxCategory, OutcomeInboxItemView } from "@outcomego/contracts/outcome-inbox";
 import type { OutcomeSummary } from "@outcomego/contracts/outcomes";
 import { resolveTaskPolicy } from "@outcomego/contracts/task-policy";
-import type { ActivityItem, NeedsMeItem, OutcomeTodoAttentionItem, OutcomeTodoDigest } from "@outcomego/contracts/task-overview";
+import type { ActivityItem, NeedsMeItem, OutcomeTodoAttentionItem, OutcomeTodoDigest, OutcomeTodoUpcomingItem } from "@outcomego/contracts/task-overview";
 import type { OutcomeDetail } from "@outcomego/contracts/outcomes";
 import type { OutcomeClient } from "../../../../client/outcome-api";
 import { subscribeOutcomeListRefresh } from "../../../../lib/outcome-events";
@@ -41,6 +41,8 @@ import { GoalFocusDetail, type GoalFocusClient } from "./goal-focus";
 import { QuickDecision } from "./quick-decision";
 import { actOnTodoItem, TodoRow, todoAttentionLabels, updateTodoFollowUp, type TodoActionRequest } from "./todo-panel";
 import { isTodoOutcome, todoSchedule, type TodoOutcome } from "./todo-state";
+import { relativeDayHint, resolveOutcomeHierarchy, todoUpcomingReasonLabels } from "../outcome-relations";
+import { formatTodoDateTime } from "../todo-datetime-picker";
 
 interface Loaded {
   outcomes: OutcomeSummary[];
@@ -53,6 +55,7 @@ interface Loaded {
   /** Requests waiting on the owner. Empty when this server has no such call or it failed: the steps still show. */
   requests: NeedsMeItem[];
   todos: OutcomeTodoAttentionItem[];
+  upcomingTodos: OutcomeTodoUpcomingItem[];
   todoDigest: OutcomeTodoDigest | null;
 }
 
@@ -320,7 +323,7 @@ export function OutcomeDashboard({
   refreshVersion?: number;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const cardMaxItems = activityPolicy?.cardMaxItems ?? (DEFAULT_POLICY["activity.cardMaxItems"] as number);
   const [showAll, setShowAll] = useState(false);
   const [completedExpanded, setCompletedExpanded] = useState(false);
@@ -328,6 +331,7 @@ export function OutcomeDashboard({
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState(false);
   const [allQueue, setAllQueue] = useState(false);
+  const [allUpcomingTodos, setAllUpcomingTodos] = useState(false);
   const [todoActing, setTodoActing] = useState(false);
   const [todoError, setTodoError] = useState(false);
   const [removingIds, setRemovingIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -354,7 +358,7 @@ export function OutcomeDashboard({
       setData({ outcomes: goals.items, steps: steps.items, moreSteps: steps.nextCursor !== null,
         activity: activity?.items ?? null, upcoming: activity?.upcoming ?? [],
         outcomeDigests: activity?.outcomeDigests ?? {},
-        requests: needsMe?.items ?? [], todos: needsMe?.todos ?? [], todoDigest: needsMe?.todoDigest ?? null });
+        requests: needsMe?.items ?? [], todos: needsMe?.todos ?? [], upcomingTodos: needsMe?.upcomingTodos ?? [], todoDigest: needsMe?.todoDigest ?? null });
     } catch {
       if (generation.current === request) setError(true);
     } finally {
@@ -392,6 +396,8 @@ export function OutcomeDashboard({
   const queue = focus ? entries.slice(1) : entries;
   const rowLimit = DASHBOARD_ROW_LIMIT - 1;
   const visibleQueue = allQueue ? queue : queue.slice(0, rowLimit);
+  const upcomingTodos = data?.upcomingTodos ?? [];
+  const visibleUpcomingTodos = allUpcomingTodos ? upcomingTodos : upcomingTodos.slice(0, DASHBOARD_ROW_LIMIT);
   const inProgressItems = mergeInProgressItems(data?.activity, goals, attention, data?.outcomeDigests);
   const completedItems = completedActivityItems(data?.activity);
   const toggleShowAll = () => {
@@ -409,7 +415,11 @@ export function OutcomeDashboard({
     try {
       const updated = await write();
       if (!isTodoOutcome(updated) || updated.status === "accepted" || updated.status === "cancelled" || todoSchedule(updated).displayState === "snoozed") {
-        setData((current) => current && { ...current, todos: current.todos.filter((entry) => entry.outcome.id !== updated.id) });
+        setData((current) => current && {
+          ...current,
+          todos: current.todos.filter((entry) => entry.outcome.id !== updated.id),
+          upcomingTodos: current.upcomingTodos.filter((entry) => entry.outcome.id !== updated.id),
+        });
       }
       void load();
       return true;
@@ -551,7 +561,7 @@ export function OutcomeDashboard({
                 />
               ) : entry.kind === "todo" ? (
                 isTodoOutcome(entry.item.outcome) && <TodoRow key={entry.key} item={entry.item.outcome} attention={entry.item.attention}
-                  disabled={todoActing} act={actOnTodo} handoff={todoHandoff}
+                  disabled={todoActing} act={actOnTodo} handoff={todoHandoff} onSelectOutcome={onSelectOutcome}
                   update={(item, followUpAt) => mutateTodo(() => updateTodoFollowUp(outcomes, item, followUpAt))} />
               ) : (
                 <li key={entry.key}>
@@ -580,25 +590,121 @@ export function OutcomeDashboard({
         )}
       </section>
 
-      <ActivitySection
-        sectionRef={inProgressRef}
-        title="In progress"
-        description={null}
-        emptyLabel="No goals in progress."
-        items={inProgressItems}
-        botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
-        botAvatar={botAvatar}
-        cardMaxItems={cardMaxItems}
-        showAll={showAll}
-        showAllToggle={data?.activity != null}
-        onToggleAll={toggleShowAll}
-        viewAllAction={stats.total > 0 ? { label: t("View all"), onClick: onShowGoals } : undefined}
-        onOpen={openActivity}
-        canOpen={canOpenActivity}
-        onRemove={outcomes.stopRequest ? (item) => void removeRequest(item.id) : undefined}
-        canRemove={(item) => item.type === "request" && Boolean(outcomes.stopRequest)}
-        removingIds={removingIds}
-      />
+      <div className="outcome-dash-mid" data-has-upcoming={upcomingTodos.length > 0 ? "true" : undefined}>
+        {upcomingTodos.length > 0 && (
+          <section aria-label={t("Upcoming & preparation to-dos")} className="outcome-dash-section">
+            <SectionHeading
+              title={t("Upcoming & preparation to-dos")}
+              count={String(upcomingTodos.length)}
+              action={
+                !allUpcomingTodos && upcomingTodos.length > DASHBOARD_ROW_LIMIT
+                  ? { label: t("View all"), onClick: () => setAllUpcomingTodos(true) }
+                  : { label: t("View all"), onClick: onShowGoals }
+              }
+            />
+            <ul className="outcome-rows">
+              {visibleUpcomingTodos.map((entry) => {
+                const { outcome } = entry;
+                const botName = outcome.botId ? bots.find((bot) => bot.id === outcome.botId)?.name : null;
+                const hierarchy = resolveOutcomeHierarchy(outcome);
+                const parentDisplay = hierarchy.parentTitle ?? (hierarchy.parentId ? `#${hierarchy.parentId.slice(0, 8)}` : null);
+                const hint = relativeDayHint(entry.targetAt);
+                const hintText = hint
+                  ? "count" in hint
+                    ? t(hint.key, { count: hint.count })
+                    : t(hint.key)
+                  : null;
+                return (
+                  <li key={entry.key} data-upcoming-todo={entry.key} data-reason={entry.reason}>
+                    <button
+                      type="button"
+                      className="outcome-row outcome-dash-step outcome-upcoming-row"
+                      onClick={() => onSelectOutcome(outcome.id)}
+                    >
+                      <span className="outcome-upcoming-body">
+                        <span className="outcome-upcoming-head">
+                          <span className="outcome-row-title">{outcome.title}</span>
+                          <span
+                            className="outcome-dash-wait"
+                            data-stale={entry.reason === "prepare_now" || undefined}
+                            title={formatTodoDateTime(entry.targetAt, locale)}
+                          >
+                            {hintText ? `${hintText} · ` : ""}
+                            <time dateTime={entry.targetAt}>{formatTodoDateTime(entry.targetAt, locale, { compact: true })}</time>
+                          </span>
+                        </span>
+                        <span className="outcome-row-meta">
+                          <span className="outcome-row-badges">
+                            <span className="outcome-upcoming-tag" data-reason={entry.reason}>
+                              {t(todoUpcomingReasonLabels[entry.reason])}
+                            </span>
+                            {hierarchy.isParent && (
+                              <span className="outcome-role-badge" data-role="parent">
+                                {t("Parent task")} · {t("{count} subtasks", { count: hierarchy.childCount })}
+                              </span>
+                            )}
+                            {hierarchy.isChild && (
+                              <span className="outcome-role-badge" data-role="child">
+                                {t("Subtask")}
+                              </span>
+                            )}
+                            {hierarchy.isChild && hierarchy.parentId && parentDisplay && (
+                              <span
+                                role="link"
+                                tabIndex={0}
+                                className="outcome-parent-ref outcome-parent-link"
+                                title={parentDisplay}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onSelectOutcome(hierarchy.parentId!);
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter" || event.key === " ") {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    onSelectOutcome(hierarchy.parentId!);
+                                  }
+                                }}
+                              >
+                                {t("Parent task: {title}", { title: parentDisplay })}
+                              </span>
+                            )}
+                          </span>
+                          {botName && <> · {botName}</>}
+                          {entry.reason !== "due_soon" && outcome.dueAt && (
+                            <> · {t("Due")} <time dateTime={outcome.dueAt} title={formatTodoDateTime(outcome.dueAt, locale)}>{formatTodoDateTime(outcome.dueAt, locale, { dateOnly: true })}</time></>
+                          )}
+                        </span>
+                      </span>
+                      <ChevronRight aria-hidden="true" className="size-3 shrink-0 text-foreground-tertiary" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+
+        <ActivitySection
+          sectionRef={inProgressRef}
+          title="In progress"
+          description={null}
+          emptyLabel="No goals in progress."
+          items={inProgressItems}
+          botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
+          botAvatar={botAvatar}
+          cardMaxItems={cardMaxItems}
+          showAll={showAll}
+          showAllToggle={data?.activity != null}
+          onToggleAll={toggleShowAll}
+          viewAllAction={stats.total > 0 ? { label: t("View all"), onClick: onShowGoals } : undefined}
+          onOpen={openActivity}
+          canOpen={canOpenActivity}
+          onRemove={outcomes.stopRequest ? (item) => void removeRequest(item.id) : undefined}
+          canRemove={(item) => item.type === "request" && Boolean(outcomes.stopRequest)}
+          removingIds={removingIds}
+        />
+      </div>
 
       {!!data?.upcoming.length && (
         <section aria-label={t("Upcoming work")} className="outcome-dash-section">

@@ -189,7 +189,13 @@ export function ActivitySection({
         {(showAllToggle || viewAllAction || collapsible) && (
           <div className="outcome-dash-heading-actions">
             {showAllToggle && (
-              <button type="button" data-dash="" aria-pressed={showAll} onClick={onToggleAll}>
+              <button
+                type="button"
+                data-dash=""
+                aria-pressed={showAll}
+                title={t(showAll ? "Hide paused and older activity" : "Include paused and older activity")}
+                onClick={onToggleAll}
+              >
                 {t(showAll ? "Show less" : "Show all")}
               </button>
             )}

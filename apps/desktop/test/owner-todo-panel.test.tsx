@@ -197,12 +197,60 @@ test("hands an item to a bot and upgrades it to a goal in place", async () => {
   await click(button("Hand to the bot"));
   await submit();
   expect(actions).toEqual([{ id: item.id, input: {
-    action: "handoff_to_bot", payload: { botId: "bot", instruction: "Please handle this to-do." }, expectedRevision: 1, clientRequestId: expect.any(String),
+    action: "handoff_to_bot",
+    payload: { botId: "bot", instruction: expect.stringContaining('Please handle to-do "Item alpha"') },
+    expectedRevision: 1,
+    clientRequestId: expect.any(String),
   } }]);
   await click(button("Upgrade to goal"));
   await submit();
   expect(conversions).toEqual([{ id: item.id, input: { targetKind: "standard", botId: "bot", expectedRevision: 1, clientRequestId: expect.any(String) } }]);
   expect(opened).toEqual([item.id]);
+});
+
+test("TodoHandoffControls offers Prepare brief and Delegate execution when plan is supported", async () => {
+  const { TodoHandoffControls } = await import("../src/renderer/components/outcomego/outcomes/dashboard/todo-panel");
+  const { I18nProvider } = await import("../src/renderer/lib/i18n");
+  const item = todo("Client visit", { revision: 2, prepareInstruction: "Gather customer background" });
+  const plans: Array<{ id: string; input: unknown }> = [];
+  const actions: Array<{ id: string; input: ActOnOutcomeInput }> = [];
+  const opened: string[] = [];
+  host = dom.document.createElement("div");
+  dom.document.body.append(host);
+  root = createRoot(host);
+  const handoff = {
+    bots: [{ id: "bot", name: "Sales Bot" }],
+    client: {
+      plan: async (id: string, input: unknown) => { plans.push({ id, input }); return {} as never; },
+      act: async (id: string, input: ActOnOutcomeInput) => { actions.push({ id, input }); return item; },
+      convert: async () => ({ outcome: item, turn: null }),
+    } as never,
+    change: async (write: () => Promise<unknown>) => { await write(); return true; },
+    onSelectOutcome: (id: string) => opened.push(id),
+  };
+  await act(async () => root.render(createElement(I18nProvider, { children: createElement(TodoHandoffControls, { item, actions: handoff, disabled: false }) })));
+
+  await click(button("Hand to the bot"));
+  expect(button("Prepare brief").getAttribute("aria-selected")).toBe("true");
+  await submit();
+  expect(plans).toEqual([{
+    id: item.id,
+    input: { mode: "advice", expectedRevision: 2, prompt: "Gather customer background", clientRequestId: expect.any(String) },
+  }]);
+  expect(opened).toEqual([item.id]);
+
+  await click(button("Hand to the bot"));
+  await click(button("Delegate execution"));
+  await submit();
+  expect(actions).toEqual([{
+    id: item.id,
+    input: {
+      action: "handoff_to_bot",
+      payload: { botId: "bot", instruction: expect.stringContaining('Please handle to-do "Client visit"') },
+      expectedRevision: 2,
+      clientRequestId: expect.any(String),
+    },
+  }]);
 });
 
 test.each([
@@ -278,11 +326,13 @@ test("completes with the current revision, then shows and restores the item in h
 
 test("snoozing an item moves it out of the current timeline", async () => {
   const { changes } = await mount([todo("Item epsilon", { revision: 3 })]);
-  const until = "2099-01-02T17:45";
-  await typeInto(host.querySelector<HTMLInputElement>('details input[type="datetime-local"]')!, until);
+  const snoozeGroup = host.querySelector('[role="group"][aria-label="Snooze until"]')!;
+  const tomorrowBtn = snoozeGroup.querySelector<HTMLButtonElement>('button[data-preset="tomorrow"]')!;
+  await click(tomorrowBtn);
   await click(button("Snooze to-do"));
+  const expectedTomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0).toISOString();
   expect(changes).toEqual([{ id: "Item epsilon", input: {
-    action: "snooze", payload: { snoozeUntil: new Date(until).toISOString() }, expectedRevision: 3, clientRequestId: expect.any(String),
+    action: "snooze", payload: { snoozeUntil: expectedTomorrow }, expectedRevision: 3, clientRequestId: expect.any(String),
   } }]);
   expect(host.querySelector('[aria-label="To-do timeline"]')?.textContent).not.toContain("Item epsilon");
   expect(host.textContent).toContain("Item epsilon");
@@ -342,10 +392,13 @@ test("the authorized message preview is separate plain text from the bot summary
 
 test("waiting requires a follow-up time and can return to open", async () => {
   const { updates } = await mount([todo("Item theta", { revision: 4 })]);
-  const followUp = "2099-05-15T11:30";
-  await typeInto(field("Follow-up time"), followUp);
+  await click(button("Follow-up time"));
+  const followUpGroup = host.querySelector('[role="group"][aria-label="Follow-up time"]')!;
+  const dayAfterBtn = followUpGroup.querySelector<HTMLButtonElement>('button[data-preset="day_after_tomorrow"]')!;
+  await click(dayAfterBtn);
   await click(button("Mark as waiting"));
-  expect(updates).toEqual([{ id: "Item theta", input: { followUpAt: new Date(followUp).toISOString(), expectedRevision: 4, clientRequestId: expect.any(String) } }]);
+  const expectedFollowUp = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 9, 0, 0, 0).toISOString();
+  expect(updates).toEqual([{ id: "Item theta", input: { followUpAt: expectedFollowUp, expectedRevision: 4, clientRequestId: expect.any(String) } }]);
   expect(host.querySelector('[aria-label="To-do timeline"]')?.textContent).not.toContain("Item theta");
   await click(button("Stop waiting"));
   expect(updates[1]).toEqual({ id: "Item theta", input: { followUpAt: null, expectedRevision: 5, clientRequestId: expect.any(String) } });

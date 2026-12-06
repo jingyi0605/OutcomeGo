@@ -45,6 +45,11 @@ export function policyCopy(key: TaskPolicyKey): { title: string; description: st
         title: translateCurrent("Expire unanswered suggestions after"),
         description: translateCurrent("A suggestion you have not answered is dismissed after this long."),
       };
+    case "todo.upcomingDays":
+      return {
+        title: translateCurrent("Show upcoming to-dos ahead of time"),
+        description: translateCurrent("To-dos due, scheduled, or set for follow-up within this many days appear on the dashboard."),
+      };
     case "todo.restoreRetentionDays":
       return {
         title: translateCurrent("Keep finished to-dos restorable for"),
