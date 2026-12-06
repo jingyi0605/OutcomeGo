@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { matchesAutomationEvent, parseAutomationEvent, type AutomationEvent } from "./automation-events";
-import { ApiError, type RoutineExecutionView, type RoutineView } from "@outcomego/contracts";
+import { ApiError, type InferenceModelSelection, type RoutineExecutionView, type RoutineView } from "@outcomego/contracts";
+import { parseInferenceModelSelection } from "./feature-settings";
 import { MEMORY_CURATION_FALLBACK_PROMPT, MEMORY_CURATION_SCHEDULE, MEMORY_CURATION_SLUG } from "@outcomego/contracts/memory-curation";
 import { Prisma, type PrismaClient } from "@outcomego/db";
 import { CronExpressionParser } from "cron-parser";
@@ -75,6 +76,7 @@ export interface RoutineMutationInput {
   trigger?: unknown;
   presentation?: unknown;
   enabled?: boolean;
+  model?: InferenceModelSelection | null;
   expectedRevision?: number;
   source?: "agent" | "ui";
 }
@@ -858,6 +860,19 @@ const executionView = (execution: {
   createdAt: execution.createdAt.toISOString(),
 });
 
+const routineModelSelection = (routine: {
+  inferenceProvider?: string | null;
+  inferenceModel?: string | null;
+  inferenceReasoning?: string | null;
+}): InferenceModelSelection | null =>
+  routine.inferenceProvider && routine.inferenceModel
+    ? parseInferenceModelSelection({
+        providerId: routine.inferenceProvider,
+        modelId: routine.inferenceModel,
+        ...(routine.inferenceReasoning ? { reasoning: routine.inferenceReasoning } : {}),
+      })
+    : null;
+
 const uiView = (routine: {
   id: string;
   slug: string;
@@ -878,6 +893,9 @@ const uiView = (routine: {
   lastRunAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  inferenceProvider?: string | null;
+  inferenceModel?: string | null;
+  inferenceReasoning?: string | null;
   trigger: unknown;
   triggerPresentation: unknown;
   executions?: Array<Parameters<typeof executionView>[0]>;
@@ -907,6 +925,7 @@ const uiView = (routine: {
     createdAt: routine.createdAt.toISOString(),
     updatedAt: routine.updatedAt.toISOString(),
     latestExecution: routine.executions?.[0] ? executionView(routine.executions[0]) : null,
+    model: routineModelSelection(routine),
     trigger: routine.trigger,
     triggerPresentation: routine.triggerPresentation,
   };
@@ -1584,6 +1603,13 @@ export class RoutineService {
       for (const slug of fileSlugs) occupied.add(slug);
       const slug = uniqueSlug(name, "automation", occupied);
       const now = new Date();
+      const modelFields = input.model
+        ? {
+            inferenceProvider: input.model.providerId,
+            inferenceModel: input.model.modelId,
+            inferenceReasoning: input.model.reasoning ?? null,
+          }
+        : {};
       const routine = await tx.routine.create({
         data: {
           ...routineOwnerData(owner),
@@ -1594,6 +1620,7 @@ export class RoutineService {
           triggerPresentation: jsonInput(input.presentation ?? { version: 1, trigger }),
           provenance: input.source === "ui" ? "user" : "untrusted",
           ...schedule,
+          ...modelFields,
           enabled,
           nextRunAt:
             enabled && schedule.scheduleKind !== "event"
@@ -1690,6 +1717,16 @@ export class RoutineService {
       const enabledChanged = enabled !== current.enabled;
       const revision = current.revision + 1;
       const now = new Date();
+      const modelUpdate =
+        input.model === undefined
+          ? {}
+          : input.model === null
+            ? { inferenceProvider: null, inferenceModel: null, inferenceReasoning: null }
+            : {
+                inferenceProvider: input.model.providerId,
+                inferenceModel: input.model.modelId,
+                inferenceReasoning: input.model.reasoning ?? null,
+              };
       const routine = await tx.routine.update({
         where: { id: current.id },
         data: {
@@ -1703,6 +1740,7 @@ export class RoutineService {
                 ? jsonInput(scheduleChanged ? { version: 1, trigger } : current.triggerPresentation)
                 : Prisma.JsonNull,
           ...schedule,
+          ...modelUpdate,
           enabled,
           validationError: definitionProvided ? null : current.validationError,
           provenance: input.source === "ui" ? "user" : current.provenance,

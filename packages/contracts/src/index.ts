@@ -2199,6 +2199,8 @@ export interface FeatureSettingsView {
   reviewerBotId?: string | null;
   plannerModel?: InferenceModelSelection | null;
   reviewerModel?: InferenceModelSelection | null;
+  utilityModel?: InferenceModelSelection | null;
+  routineModel?: InferenceModelSelection | null;
   environmentNote?: string | null;
   /** Owner-tuned business numbers (specs/004.10): only the keys that were changed. A missing key uses its initial value. */
   taskPolicy?: Record<string, number | boolean | string>;
@@ -2218,6 +2220,8 @@ export const UpdateFeatureSettingsInput = Schema.Struct({
   reviewerBotId: OptionalFeatureUuid,
   plannerModel: Schema.optional(Schema.NullOr(InferenceModelSelectionSchema)),
   reviewerModel: Schema.optional(Schema.NullOr(InferenceModelSelectionSchema)),
+  utilityModel: Schema.optional(Schema.NullOr(InferenceModelSelectionSchema)),
+  routineModel: Schema.optional(Schema.NullOr(InferenceModelSelectionSchema)),
   environmentNote: Schema.optional(Schema.NullOr(Schema.String.pipe(Schema.maxLength(8_000)))),
   // Keys and ranges are checked against TASK_POLICY_FIELDS (task-policy.ts); null restores the initial value.
   taskPolicy: Schema.optional(

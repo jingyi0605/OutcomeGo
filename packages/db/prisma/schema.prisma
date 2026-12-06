@@ -608,6 +608,9 @@ model Routine {
   lastRunAt DateTime?
   pausedAt DateTime?
   deletedAt DateTime?
+  inferenceProvider String?
+  inferenceModel String?
+  inferenceReasoning String?
   pendingNotices Json                @default("[]")
   raisedNotices Json                @default("[]")
   runLedger Json                @default("[]")
@@ -1954,6 +1957,8 @@ model FeatureSettings {
   reviewerBotId String? @db.Uuid
   plannerModel Json?
   reviewerModel Json?
+  utilityModel Json?
+  routineModel Json?
   environmentNote String?
   /// Owner-tunable business numbers (specs/004.10 design §2.6): only the keys the owner changed, stored flat.
   taskPolicy Json?
