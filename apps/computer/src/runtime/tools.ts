@@ -314,19 +314,23 @@ export const outcomeThreadToolDefinitions = (
   ? OUTCOME_THREAD_TOOL_NAMES.flatMap((name) => implemented[name] ? [implemented[name]!] : [])
   : [];
 
-/** First-party tools a worker or routine run calls directly instead of looking them up with GetDynamicTools. */
+/** First-party tools an agent, worker or routine run calls directly instead of looking them up with GetDynamicTools. */
 export const workerTopLevelTools = (
   active: Pick<ActiveTurn, "subagentType" | "accessMode"> & Partial<Pick<ActiveTurn, "requestSource" | "runtimeProfile" | "outcomeThread" | "goalThread">>
 ): readonly string[] => {
   // A goal's own thread has nobody to hand work back to: its tools, and no WakeParent.
   if (active.goalThread && active.runtimeProfile !== "subagent") return goalThreadToolDefinitions({ goalThread: active.goalThread }).map((tool) => tool.name);
   if (active.accessMode === "research_readonly") return [];
+  const mainPreloaded = [...PRELOADED_TOOL_NAMES].filter((name) => allowsCursorTool(active, name));
   if (active.requestSource === "automation" && active.runtimeProfile !== "subagent")
-    return [WAKE_PARENT_TOOL.name, ...outcomeThreadToolDefinitions(active).map((tool) => tool.name)];
+    return [WAKE_PARENT_TOOL.name, ...outcomeThreadToolDefinitions(active).map((tool) => tool.name), ...mainPreloaded];
   // File transfers stay in the cursor namespace, as in the reference's Task worker manifest.
   if (active.subagentType === "executor" || active.subagentType === "knowledgeWork") return ["ReportTaskProgress", "AwaitShell", "WebSearch", "WebFetch"];
   if (active.subagentType === "computerUse") return ["ReportTaskProgress", "AwaitShell"];
-  return active.runtimeProfile === "agent" ? ["ReportRequestProgress"] : [];
+  if (active.runtimeProfile !== "agent") return [];
+  return active.accessMode === "readonly_strict"
+    ? mainPreloaded
+    : [...mainPreloaded, "ReportRequestProgress"];
 };
 
 /** The reference's order for directly callable tools (its tool builders' order); others keep their place after these. */
@@ -334,6 +338,7 @@ const DIRECT_TOOL_ORDER = [
   WAKE_PARENT_TOOL.name, SEND_TO_USER_TOOL.name, RICH_REPLY_TOOL, REACT_TO_MESSAGE_TOOL.name, "ListSections", "RecallMemory",
   UPDATE_MEMORY_TOOL.name, UPDATE_ROUTINE_TOOL.name, "WebSearch", "WebFetch", SHELL_TOOL.name, READ_TOOL.name,
   "AwaitShell", SCREENSHOT_TOOL.name, GET_DYNAMIC_TOOLS_TOOL.name, CALL_DYNAMIC_TOOL_TOOL.name,
+  "Task", "StopSubagent", "ReportRequestProgress",
 ];
 const directToolRank = (name: string) => {
   const rank = DIRECT_TOOL_ORDER.indexOf(name);
@@ -838,11 +843,25 @@ export class RuntimeTools {
       return workerTopLevelTools(active).flatMap((name) => {
       const tool = firstParty.find((candidate) => candidate.name === name);
       if (!tool) return [];
+      const parameters = graphical
+        ? boxScopedSchema(tool.inputSchema)
+        : name === "Task" && active.pluginRuntimePackages?.some((pkg) => pkg.agents.length)
+          ? {
+              ...tool.inputSchema,
+              properties: {
+                ...(tool.inputSchema as { properties?: Record<string, unknown> }).properties,
+                plugin_agent: {
+                  type: "string",
+                  description: "Installed plugin agent template, plugin:agent",
+                },
+              },
+            }
+          : tool.inputSchema;
       return [defineTool({
         name,
         label: name,
         description: graphical ? tool.description.replace(MACHINE_ROUTING_AWAIT_SENTENCE, "") : tool.description,
-        parameters: Type.Unsafe<Record<string, unknown>>(graphical ? boxScopedSchema(tool.inputSchema) : tool.inputSchema),
+        parameters: Type.Unsafe<Record<string, unknown>>(parameters),
         // WakeParent ends the run, so nothing runs beside it.
         executionMode: [WAKE_PARENT_TOOL.name, "ReportTaskProgress", "ReportRequestProgress"].includes(name) ? "sequential" : "parallel",
         execute: (callId: string, args: unknown, signal?: AbortSignal) =>
@@ -1016,18 +1035,22 @@ export class RuntimeTools {
     if (active.requestSource === "automation" && AUTOMATION_PARENT_ONLY_TOOLS.has(tool)) {
       throw new Error(AUTOMATION_RUN_VISIBLE_TRANSCRIPT_BLOCKED);
     }
+    if (workerTopLevelTools(active).includes(tool)) {
+      const definition = this.firstPartyTool(active, tool);
+      const raw = decodeDynamicArguments(args);
+      const decoded = definition.decodeArguments(
+        coerceArgumentsToJsonSchema(
+          definition.inputSchema,
+          normalizeMcpArgumentsToInputSchema(raw, definition.inputSchema).arguments
+        )
+      );
+      if (this.groupWorkRequiresClaim(active, tool, decoded))
+        await this.checkGroupTaskWork(active, callId, signal);
+      return definition.execute(active, callId, decoded, signal);
+    }
     args = normalizeMainToolArguments(tool, args);
     if (tool !== CALL_DYNAMIC_TOOL_TOOL.name && this.groupWorkRequiresClaim(active, tool, args))
       await this.checkGroupTaskWork(active, callId, signal);
-    if (workerTopLevelTools(active).includes(tool)) {
-      const definition = this.firstPartyTool(active, tool);
-      return definition.execute(
-        active,
-        callId,
-        definition.decodeArguments(decodeDynamicArguments(args)),
-        signal
-      );
-    }
     if (tool === SHELL_TOOL.name) {
       assertShellWait(active, args, "ms");
       const shellInput = Schema.decodeUnknownSync(ShellToolInput)(args);
