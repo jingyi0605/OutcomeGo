@@ -19,6 +19,11 @@ data class MobileTodo(
     val dueAt: String? = null,
     val scheduledAt: String? = null,
     val followUpAt: String? = null,
+    /** `high`, `normal` or `low`; only the goals overview shows it. */
+    val urgency: String = "normal",
+    val tags: List<String> = emptyList(),
+    /** The task this to-do belongs to, when it is a sub-task. */
+    val parentOutcome: MobileTodoParent? = null,
 ) {
     val summary: String? get() = kindMeta.summary
 
@@ -48,6 +53,9 @@ data class MobileTodo(
 
 @Serializable
 data class MobileTodoMeta(val summary: String? = null)
+
+@Serializable
+data class MobileTodoParent(val id: String, val title: String)
 
 enum class MobileTodoAttention { FOLLOW_UP, OVERDUE, TODAY }
 

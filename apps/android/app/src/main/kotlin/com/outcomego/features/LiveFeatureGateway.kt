@@ -63,6 +63,50 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
         Unit
     }.onFailure { if (it is CancellationException) throw it }
 
+    // These two routes sit under /api like the search the app already calls, not under /api/v0.
+    override suspend fun needsMeOverview(): Result<NeedsMeOverview?> = runCatching {
+        try {
+            mobileJson.decodeFromJsonElement(NeedsMeOverview.serializer(), client.request(HttpMethod.GET, "/api/needs-me"))
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun outcomeActivity(includeHistory: Boolean): Result<ActivityOverview?> = runCatching {
+        try {
+            val path = if (includeHistory) "/api/activity?includeAll=true" else "/api/activity"
+            mobileJson.decodeFromJsonElement(ActivityOverview.serializer(), client.request(HttpMethod.GET, path))
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun acknowledgePluginWork(id: String, revision: Int): Result<Unit> = runCatching {
+        client.request(
+            HttpMethod.POST,
+            "/api/plugin-work/${URLEncoder.encode(id, "UTF-8")}/acknowledge",
+            buildJsonObject { put("revision", revision) },
+        )
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun foldedPluginWork(target: FoldTarget, includeHistory: Boolean): Result<List<PluginSession>> = runCatching {
+        // The server takes exactly one of the two ids.
+        val query = when (target) {
+            is FoldTarget.Request -> "requestRunId=" + URLEncoder.encode(target.runId, "UTF-8")
+            is FoldTarget.Goal -> "outcomeId=" + URLEncoder.encode(target.outcomeId, "UTF-8")
+        }
+        val path = "/api/plugin-work?$query" + if (includeHistory) "&includeAll=true" else ""
+        try {
+            mobileJson.decodeFromJsonElement(FoldedSessionList.serializer(), client.request(HttpMethod.GET, path)).items
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) emptyList() else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun pendingOutcomeSteps(): Result<OutcomeInboxPage?> =
+        loadOutcomeInbox("/api/v0/outcome-inbox?status=pending&limit=30")
+
     override suspend fun outcomeInbox(category: String?, cursor: String?): Result<OutcomeInboxPage?> =
         loadOutcomeInbox(outcomeInboxPath(category, cursor))
 

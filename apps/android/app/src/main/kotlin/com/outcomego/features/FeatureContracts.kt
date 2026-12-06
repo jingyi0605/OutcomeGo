@@ -538,6 +538,27 @@ interface FeatureGateway {
     suspend fun actOnTodo(item: MobileTodo, action: MobileTodoAction, snoozeUntil: java.time.Instant? = null): Result<Unit> =
         Result.failure(UnsupportedOperationException("To-do actions are not available for this session."))
 
+    /**
+     * What the goals overview adds to the lists above. Each is null when the server lacks the call, so the overview
+     * leaves that area out instead of failing: the to-do queue with its upcoming notices, the Inbox steps still
+     * waiting on the owner, and the bots' activity with the short card wording of unfinished goals.
+     * [outcomeActivity] reads the recent window by default; [includeHistory] adds finished work older than that.
+     */
+    suspend fun needsMeOverview(): Result<NeedsMeOverview?> = Result.success(null)
+    suspend fun pendingOutcomeSteps(): Result<com.outcomego.mobile.core.OutcomeInboxPage?> = Result.success(null)
+    suspend fun outcomeActivity(includeHistory: Boolean = false): Result<ActivityOverview?> = Result.success(null)
+
+    /**
+     * Confirms a plugin session on the owner's list as handled. [revision] is the one the list showed: the server
+     * answers 409 when the session changed since, and nothing is confirmed.
+     */
+    suspend fun acknowledgePluginWork(id: String, revision: Int): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Plugin sessions are not available for this session."))
+
+    /** The plugin sessions a request or goal started. Empty when the server has no such call. */
+    suspend fun foldedPluginWork(target: FoldTarget, includeHistory: Boolean = false): Result<List<PluginSession>> =
+        Result.success(emptyList())
+
     suspend fun outcomeInbox(category: String? = null, cursor: String? = null): Result<com.outcomego.mobile.core.OutcomeInboxPage?> =
         Result.failure(UnsupportedOperationException("Outcome Inbox is not available for this session."))
     suspend fun hasPendingOutcomes(): Result<Boolean> =
