@@ -97,16 +97,29 @@ describe("InternalToolService user-delivery tool name", () => {
 
   test("suppresses silent sentinels and parenthetical self-talk on SendToUser without delivering", async () => {
     const { deliveries, service } = serviceFixture();
-    for (const silent of ["NO_REPLY", "（这条刚报过，不重复。）", "(no change.)"]) {
+    for (const silent of [
+      "NO_REPLY",
+      "（这条刚报过，不重复。）",
+      "（没有需要你处理的事项，这条就不打扰你了。）",
+      "(no change.)",
+    ]) {
       await expect(
         Effect.runPromise(service.execute(request("SendToUser", { type: "text", content: silent })))
       ).resolves.toEqual({ sent: false, silent: true });
     }
     expect(deliveries).toEqual([]);
     await expect(
+      Effect.runPromise(
+        service.execute(request("SendToUser", { type: "text", content: "（beta.8 刚报过。）要我顺手核一下吗？" }))
+      )
+    ).resolves.toBe("sent");
+    await expect(
       Effect.runPromise(service.execute(request("SendToUser", { type: "text", content: "(hello)" })))
     ).resolves.toBe("sent");
-    expect(deliveries).toEqual([{ type: "text", content: "(hello)" }]);
+    expect(deliveries).toEqual([
+      { type: "text", content: "要我顺手核一下吗？" },
+      { type: "text", content: "(hello)" },
+    ]);
   });
 
   test("rejects legacy SendMessage calls", async () => {
