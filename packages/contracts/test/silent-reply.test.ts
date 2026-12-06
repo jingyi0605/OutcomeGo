@@ -4,7 +4,9 @@ import {
   isSilentReplyText,
   isSilentSentinel,
   mayBeSilentReplyPrefix,
+  sanitizeSilentReplyText,
   SILENT_REPLY_SENTINEL,
+  stripLeadingSilentNotes,
 } from "../src/silent-reply";
 
 describe("silent reply detection", () => {
@@ -42,6 +44,12 @@ describe("silent reply detection", () => {
   test("recognizes Chinese and English parenthetical/bracketed self-talk notes", () => {
     for (const note of [
       "（这条刚报过，不重复。）",
+      "（没有需要你处理的事项，这条就不打扰你了。）",
+      "（这条我记下了，等 beta.28 发出来一起报你，不半夜吵你。）",
+      "（值守例程已结束并删除。）",
+      "（等小结。）",
+      "（先到这，有结果再喊我。）",
+      "（暂无需要用户关注的异常，先不发了。）",
       "（已报过，不重复）",
       "（刚汇报过，不再重复）",
       "（无变化）",
@@ -56,6 +64,8 @@ describe("silent reply detection", () => {
       "(no change.)",
       "(no change)",
       "(nothing new to report.)",
+      "(nothing requires your action, won't disturb.)",
+      "(not worth bothering the user.)",
       "(already reported, skipping.)",
       "(already handled; staying silent)",
       "(duplicate wake, no reply needed)",
@@ -68,6 +78,40 @@ describe("silent reply detection", () => {
     ]) {
       expect(isParentheticalSilentNote(note)).toBe(true);
       expect(isSilentReplyText(note)).toBe(true);
+      expect(sanitizeSilentReplyText(note)).toBe("");
+    }
+    expect(isSilentReplyText("（beta.8 刚报过。）（不重复。）")).toBe(true);
+  });
+
+  test("strips leading parenthetical silent notes while preserving genuine body text", () => {
+    expect(
+      sanitizeSilentReplyText(
+        "（beta.8 刚报过。）要我顺手核一下 npm 上 `0.2.3-beta.8` 是否已挂、`latest` 有没有切过去吗？"
+      )
+    ).toBe("要我顺手核一下 npm 上 `0.2.3-beta.8` 是否已挂、`latest` 有没有切过去吗？");
+    expect(
+      sanitizeSilentReplyText("（这条刚报过，不重复。）\n顺便确认一下，PR #121 需要我现在合并吗？")
+    ).toBe("顺便确认一下，PR #121 需要我现在合并吗？");
+    expect(sanitizeSilentReplyText("(already reported.) — Want me to check npm as well?")).toBe(
+      "Want me to check npm as well?"
+    );
+    expect(sanitizeSilentReplyText("（beta.8 刚报过。）（不重复。）真正想问的是这件事。")).toBe(
+      "真正想问的是这件事。"
+    );
+    expect(sanitizeSilentReplyText("（无变化）\n第二行正文")).toBe("第二行正文");
+    expect(stripLeadingSilentNotes("（beta.8 刚报过。）正文 ")).toBe("正文 ");
+
+    for (const preserved of [
+      "（补充）明天三点开会",
+      "(Note) No change is needed for the config file.",
+      "（静默模式）已开启",
+      "(silent mode) is enabled",
+      "【监控巡检 - 无变化】\n详细检查结果如下。",
+      "[no change](https://example.com)",
+      "（我的名字刚更新为 duo'duo，之后就这么叫我吧。）",
+      "（另外昨天本地 main 领先 6 个提交一直没推，你要是想推我一起说了。）",
+    ]) {
+      expect(sanitizeSilentReplyText(preserved)).toBe(preserved);
     }
   });
 
@@ -79,6 +123,12 @@ describe("silent reply detection", () => {
       "（顺便提一句，明天上午 10 点开会）",
       "（补充：附件已经保存到桌面了）",
       "（好的，收到）",
+      "（我的名字刚更新为 duo'duo，之后就这么叫我吧。）",
+      "（另外昨天本地 main 领先 6 个提交一直没推，你要是想推我一起说了。）",
+      "（静默模式）已开启",
+      "(silent mode) is enabled",
+      "【监控巡检 - 无变化】\n详细检查结果如下。",
+      "[no change](https://example.com)",
       "(Yes, that works)",
       "No change was found in the repository after running git status.",
       "这条刚报过，不重复。",
@@ -108,6 +158,8 @@ describe("silent reply detection", () => {
       "（",
       "（这条刚报过",
       "（这条刚报过，不重复。）",
+      "（beta.8 刚报过。）—",
+      "（beta.8 刚报过。）（不重复",
       "(no change.)",
     ]) {
       expect(mayBeSilentReplyPrefix(prefix)).toBe(true);
@@ -120,6 +172,7 @@ describe("silent reply detection", () => {
       "No.",
       "Node.js",
       "（补充）明天三点开会",
+      "（beta.8 刚报过。）要我顺手核一下",
       "(Note) Here is the answer",
       "[Go tour](https://go.dev/tour/)",
       `(${"a".repeat(130)}`,
