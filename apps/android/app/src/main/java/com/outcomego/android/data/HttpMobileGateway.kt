@@ -343,7 +343,14 @@ class HttpMobileGateway(context: Context) :
         val activeServer = ensureConnected()
         val bytes = transport.download(activeServer, token, path).requireSuccess().bodyBytes
         val directory = java.io.File(appContext.cacheDir, "attachments").apply { mkdirs() }
-        val name = path.substringAfterLast('/').substringBefore('?').ifBlank { "attachment" }
+        val cleanPath = path.substringBefore('?')
+        val lastSegment = cleanPath.substringAfterLast('/').ifBlank { "attachment" }
+        val name = if (lastSegment == "file") {
+            val segments = cleanPath.split('/').filter { it.isNotBlank() }
+            segments.takeLast(2).joinToString("-").ifBlank { "attachment" }
+        } else {
+            lastSegment
+        }
         val file = java.io.File(directory, name)
         file.writeBytes(bytes)
         return file.absolutePath
