@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { matchesAutomationEvent, parseAutomationEvent, type AutomationEvent } from "./automation-events";
 import { ApiError, type InferenceModelSelection, type RoutineExecutionView, type RoutineView } from "@outcomego/contracts";
 import { parseInferenceModelSelection } from "./feature-settings";
-import { MEMORY_CURATION_FALLBACK_PROMPT, MEMORY_CURATION_SCHEDULE, MEMORY_CURATION_SLUG } from "@outcomego/contracts/memory-curation";
 import { Prisma, type PrismaClient } from "@outcomego/db";
 import { CronExpressionParser } from "cron-parser";
 import { describeTrigger } from "@outcomego/contracts/reference-main-parsers";
@@ -19,7 +18,6 @@ import { lockAgentLifecycle } from "./agent-lifecycle";
 import { type AutomationChangedAction, appendAgentTimelineEvent } from "./timeline-events";
 import { timestampUserTurn } from "./timestamps";
 import { readUserTimeZone } from "./user-time-zone";
-import { curationDispatchRevision, saveCurationDispatchRevision } from "./memory-curation";
 
 const MIN_INTERVAL_SECONDS = 5 * 60;
 // The interval is stored in a 32-bit column.
@@ -756,7 +754,6 @@ export const pinRoutinesToScheduledZone = async (
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${candidate.id}`}))`;
     const routine = await tx.routine.findUnique({ where: { id: candidate.id } });
     if (!routine || routine.deletedAt) continue;
-    if (routine.botId && routine.slug === MEMORY_CURATION_SLUG) continue;
     const trigger = routine.trigger as Record<string, unknown>;
     if (!cronSchedules(trigger).some(unpinned)) continue;
     const pin = (schedule: unknown) =>
@@ -994,18 +991,6 @@ export class RoutineService {
     private readonly files?: RoutineFileStore
   ) {}
 
-  async ensureMemoryCurationRoutine(botId: string): Promise<void> {
-    await this.prisma.$transaction((tx) => ensureMemoryCurationRoutine(tx, botId, this.files));
-  }
-
-  async backfillMemoryCurationRoutines(): Promise<void> {
-    const bots = await this.prisma.bot.findMany({
-      where: { status: "active", subagentIdentity: null, routines: { none: { slug: MEMORY_CURATION_SLUG } } },
-      select: { id: true },
-    });
-    for (const { id } of bots) await this.ensureMemoryCurationRoutine(id);
-  }
-
   private createGroupRound(
     tx: Prisma.TransactionClient,
     input: { channelId: string; triggerMessageId: string; initiatorBotId?: string | null }
@@ -1240,11 +1225,6 @@ export class RoutineService {
       }
       if (event && eventPredatesRoutineRevision(event, revision.createdAt))
         throw new ApiError(409, "routine_event_inactive", "Routine no longer accepts this event");
-      if (routine.botId && routine.slug === MEMORY_CURATION_SLUG) {
-        const memoryRevision = await curationDispatchRevision(tx, routine.botId, routine.id);
-        if (memoryRevision === null) return recordRoutineSkip(tx, routine, revision.id, "test", dedupeKey, firedAt, firedAt, "no_memory_changes");
-        await saveCurationDispatchRevision(tx, routine.botId, memoryRevision);
-      }
       const execution = await tx.routineExecution.create({
         data: {
           routineId: routine.id,
@@ -2022,14 +2002,6 @@ export class RoutineService {
         ) {
           return { didDispatch: false, roundId: null as string | null };
         }
-        if (routine.botId && routine.slug === MEMORY_CURATION_SLUG) {
-          const memoryRevision = await curationDispatchRevision(tx, routine.botId, routine.id);
-          if (memoryRevision === null) {
-            await recordRoutineSkip(tx, routine, revision.id, "scheduled", dedupeKey, scheduledFor, now, "no_memory_changes");
-            return { didDispatch: false, roundId: null as string | null };
-          }
-          await saveCurationDispatchRevision(tx, routine.botId, memoryRevision);
-        }
         const execution = await tx.routineExecution.create({
           data: {
             routineId: routine.id,
@@ -2167,44 +2139,18 @@ export class RoutineService {
   }
 }
 
-export async function ensureMemoryCurationRoutine(tx: Prisma.TransactionClient, botId: string, files?: RoutineFileStore): Promise<void> {
-  await lockAgentLifecycle(tx, botId);
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`agent-files:${botId}`}))`;
-  const existing = await tx.routine.findUnique({ where: { botId_slug: { botId, slug: MEMORY_CURATION_SLUG } }, select: { id: true } });
-  if (existing) return;
-  const eligible = await tx.bot.findFirst({ where: { id: botId, status: { in: ["active", "provisioning"] }, subagentIdentity: null }, select: { id: true } });
-  if (!eligible) return;
-  const zone = await readUserTimeZone(tx);
-  const { schedule, trigger } = normalizeRoutineMutationTrigger({ schedule: MEMORY_CURATION_SCHEDULE }, zone);
-  const now = new Date();
-  const definition = { name: "Memory curation", prompt: MEMORY_CURATION_FALLBACK_PROMPT, enabled: true, ...schedule };
-  const routine = await tx.routine.create({ data: {
-    botId, slug: MEMORY_CURATION_SLUG, ...definition, trigger: jsonInput(trigger),
-    triggerPresentation: jsonInput({ version: 1, trigger }), provenance: "user",
-    scheduleAnchorAt: now, nextRunAt: nextRoutineTriggerRun(trigger, schedule, now, zone),
-  } });
-  await tx.routineRevision.create({ data: { routineId: routine.id, revision: 1, source: "ui", ...definition } });
-  await tx.event.create({ data: { topic: "routine.created", entityId: routine.id, payload: { routineId: routine.id, ownerId: botId, ownerKind: "bot", botId, revision: 1 } } });
-  await files?.writeRoutine(botId, routine.id, tx, { authored: true });
-}
-
 async function recordRoutineSkip(
   tx: Prisma.TransactionClient, routine: { id: string; runLedger: unknown }, routineRevisionId: string,
-  kind: "test" | "scheduled", dedupeKey: string, scheduledFor: Date, at: Date, skipReason: "overlap" | "no_memory_changes",
+  kind: "test" | "scheduled", dedupeKey: string, scheduledFor: Date, at: Date, skipReason: "overlap",
 ) {
   const execution = await tx.routineExecution.create({ data: {
     routineId: routine.id, routineRevisionId, kind, status: "skipped", dedupeKey, scheduledFor, completedAt: at, skipReason,
   } });
   await tx.routine.update({ where: { id: routine.id }, data: {
-    ...(skipReason === "no_memory_changes" ? { lastRunAt: scheduledFor } : {}),
     runLedger: appendRoutineRunLedger(routine.runLedger, {
       id: execution.id, trigger: kind === "test" ? "manual" : "schedule", startedAt: at.getTime(), finishedAt: at.getTime(),
-      status: skipReason === "overlap" ? "error" : "ok", detail: skipReason,
+      status: "error", detail: skipReason,
     }),
-  } });
-  if (skipReason === "no_memory_changes") await tx.event.create({ data: {
-    topic: "routine.execution.skipped", entityId: execution.id,
-    payload: { executionId: execution.id, routineId: routine.id, skipReason },
   } });
   return execution;
 }

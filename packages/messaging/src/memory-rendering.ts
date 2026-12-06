@@ -23,8 +23,8 @@ export const SHARED_USER_MEMORY_HEADING = "## Shared user memory";
 export const MEMORY_HEADING = "## Memory";
 
 const MEMORY_UPDATE_GUIDANCE = [
-  'Use UpdateMemory with action "write" and the appropriate type for a new fact. Do not append a contradiction with write.',
-  'Prefer replace for corrections: pass the fact ID from RecallMemory and the corrected text to supersede the old fact atomically.',
+  'Use UpdateMemory with action "write", the appropriate type, and a short reason for a new fact. Do not append a contradiction with write.',
+  'Prefer replace for corrections: pass the fact ID from RecallMemory, the corrected text, and a short reason to supersede the old fact atomically.',
   'Use RetireMemory with a reason to keep an obsolete fact in recoverable history. Use UpdateMemory forget with the exact text only when the owner explicitly asks you to permanently forget it.',
   'The system runs daily memory curation to review contradictions, expired facts and duplicates. For time-sensitive facts, include the date or deadline in the saved text (for example, "until 2026-12-20"). Ask when a change is ambiguous.',
 ].join(" ");

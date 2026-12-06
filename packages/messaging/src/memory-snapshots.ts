@@ -1,9 +1,43 @@
 import type { BotMemorySnapshotSummary, MemoryChangeOp, SnapshotFact } from "@outcomego/contracts/memory-management";
 import type { MemoryProvenance } from "./memory-facts";
-import { MEMORY_PRE_CURATION_RETENTION_MS } from "@outcomego/contracts/memory-curation";
+import { MEMORY_PRE_CURATION_RETENTION_MS, MEMORY_REASON_MAX_LENGTH } from "@outcomego/contracts/memory-curation";
 import type { Prisma } from "@outcomego/db";
 
 type SnapshotSource = BotMemorySnapshotSummary["source"];
+
+export function normalizeMemoryReason(reason?: string | null): string | undefined {
+  if (typeof reason !== "string") return undefined;
+  const trimmed = reason.trim().replace(/\s+/g, " ");
+  return trimmed ? trimmed.slice(0, MEMORY_REASON_MAX_LENGTH) : undefined;
+}
+
+export function defaultAddReason(source: SnapshotSource): string {
+  switch (source) {
+    case "curation":
+      return "Merged duplicate facts during curation";
+    case "owner":
+      return "Added by owner";
+    case "extract":
+      return "Learned from conversation";
+    case "template":
+      return "Imported from template";
+    case "restore":
+      return "restore";
+    default:
+      return "Added during conversation";
+  }
+}
+
+export function defaultReplaceReason(source: SnapshotSource): string {
+  switch (source) {
+    case "owner":
+      return "Updated by owner";
+    case "extract":
+      return "Corrected from conversation";
+    default:
+      return "Corrected during conversation";
+  }
+}
 
 export const visibleMemorySnapshot = (): Prisma.BotMemorySnapshotWhereInput => ({
   OR: [{ kind: "rolling" }, { kind: "pre_curation", createdAt: { gt: new Date(Date.now() - MEMORY_PRE_CURATION_RETENTION_MS) } }],

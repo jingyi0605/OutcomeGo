@@ -213,22 +213,29 @@ export async function automationBackgroundWorkRunning(
   return runGroupBackgroundWorkRunning(tx, botId, family);
 }
 
-/** One saved occurrence can span several parent turns and delegated workers. Returns the
- * execution that settled, for what follows it (RoutineService.afterExecution). */
-export async function reconcileRoutineExecution(
+export interface SettledAutomationRun {
+  rootId: string;
+  botId: string;
+  status: "completed" | "cancelled" | "failed";
+  completedAt: Date;
+  error: Prisma.InputJsonValue | typeof Prisma.JsonNull;
+}
+
+/** Resolves a routine-origin automation family once all its turns and background work settle. */
+export async function resolveAutomationRunSettlement(
   tx: Prisma.TransactionClient,
   runId: string
-): Promise<{ executionId: string; routineId: string } | undefined> {
+): Promise<SettledAutomationRun | null> {
   const run = await tx.run.findUnique({
     where: { id: runId },
     include: { inboxEvents: { take: 1, select: { payload: true } } },
   });
-  if (!run || run.origin !== "routine") return;
+  if (!run || run.origin !== "routine") return null;
   const rootId = automationContextRunId(run.id, run.inboxEvents[0]?.payload);
   const root = await tx.run.findFirst({
     where: { id: rootId, botId: run.botId, channelId: run.channelId, origin: "routine" },
   });
-  if (!root) return;
+  if (!root) return null;
   const stopped = requestIsStopped(root);
   const family = await tx.run.findMany({
     where: {
@@ -255,7 +262,7 @@ export async function reconcileRoutineExecution(
       inboxEvents: { select: { payload: true } },
     },
   });
-  if (!stopped && family.some((entry) => ["queued", "running"].includes(entry.status))) return;
+  if (!stopped && family.some((entry) => ["queued", "running"].includes(entry.status))) return null;
   const handoff = await tx.automationResult.findUnique({
     where: { runId: rootId },
     select: { wakeRunId: true },
@@ -266,7 +273,7 @@ export async function reconcileRoutineExecution(
     !handoff?.wakeRunId &&
     (await runGroupBackgroundWorkRunning(tx, root.botId, family.map((entry) => entry.id)))
   )
-    return;
+    return null;
   // Folded wakes are receipts for the turn consuming their batch. Their synthetic
   // completion cannot override that turn's failure. Events cover older receipts
   // written before batchedIntoRunId was also stored on their inbox payload.
@@ -315,24 +322,40 @@ export async function reconcileRoutineExecution(
         : final.status === "cancelled"
           ? "cancelled"
           : "failed";
+  return {
+    rootId,
+    botId: root.botId,
+    status,
+    completedAt: (stopped ? root.completedAt : final.completedAt) ?? new Date(),
+    error: status === "completed"
+      ? Prisma.JsonNull
+      : stopped
+        ? (root.error ?? { code: "automation_stopped" })
+        : failedHandoff
+          ? {
+              code: "automation_handoff_failed",
+              message: "The required parent handoff failed; no result was delivered",
+              runItemId: failedHandoff.id,
+            }
+          : (final.error ?? Prisma.JsonNull),
+  };
+}
+
+/** One saved occurrence can span several parent turns and delegated workers. Returns the
+ * execution that settled, for what follows it (RoutineService.afterExecution). */
+export async function reconcileRoutineExecution(
+  tx: Prisma.TransactionClient,
+  runId: string
+): Promise<{ executionId: string; routineId: string } | undefined> {
+  const settlement = await resolveAutomationRunSettlement(tx, runId);
+  if (!settlement) return;
+  const { rootId, status, completedAt, error } = settlement;
   const updated = await tx.routineExecution.updateMany({
     where: { runId: rootId, status: { in: ["queued", "running"] } },
     data: {
       status,
-      completedAt: (stopped ? root.completedAt : final.completedAt) ?? new Date(),
-      ...(status === "completed"
-        ? {}
-        : {
-            error: stopped
-              ? (root.error ?? { code: "automation_stopped" })
-              : failedHandoff
-                ? {
-                    code: "automation_handoff_failed",
-                    message: "The required parent handoff failed; no result was delivered",
-                    runItemId: failedHandoff.id,
-                  }
-                : (final.error ?? Prisma.JsonNull),
-          }),
+      completedAt,
+      ...(status === "completed" ? {} : { error }),
     },
   });
   if (!updated.count) return;

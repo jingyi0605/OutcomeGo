@@ -10,12 +10,35 @@ const TRIVIAL_EXCHANGES = new Set(
 );
 
 export interface ExtractedMemories {
-  additions: Array<{ content: string; kind: "profile" | "log" }>;
+  additions: Array<{ content: string; kind: "profile" | "log"; reason?: string }>;
   removals: string[];
-  replacements?: Array<{ old: string; fact: string }>;
+  removalReasons?: Record<string, string>;
+  replacements?: Array<{ old: string; fact: string; reason?: string }>;
 }
 
 const memoryKey = (content: string): string => normalizeMemoryContent(content).toLowerCase();
+
+const normalizeExtractionReason = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim().replace(/\s+/g, " ");
+  return trimmed ? trimmed.slice(0, 200) : undefined;
+};
+
+const parseStructuredFactLine = (raw: string): { fact: string; reason?: string } | null => {
+  if (!raw.startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(raw) as { fact?: unknown; reason?: unknown };
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || typeof parsed.fact !== "string") {
+      return null;
+    }
+    const fact = normalizeMemoryContent(parsed.fact);
+    if (!fact) return null;
+    const reason = normalizeExtractionReason(parsed.reason);
+    return { fact, ...(reason ? { reason } : {}) };
+  } catch {
+    return null;
+  }
+};
 
 export const isMemorableExchange = (userMessage: string): boolean => {
   const user = userMessage.trim();
@@ -182,17 +205,23 @@ export const parseExtractedMemories = (
         const old = normalizeMemoryContent(value.old);
         const fact = normalizeMemoryContent(value.fact);
         if (!old || !fact || !existing.has(memoryKey(old))) return reject();
-        (result.replacements ??= []).push({ old, fact });
+        const reason = normalizeExtractionReason(value.reason);
+        (result.replacements ??= []).push({ old, fact, ...(reason ? { reason } : {}) });
       } catch { return reject(); }
       continue;
     }
     if (/^(profile|log|note|remove)\s*:\s*$/i.test(stripped)) return reject();
     const category = /^(profile|log|note|remove)\s*:\s*(.+)$/i.exec(stripped);
     const tag = category?.[1]?.toLowerCase();
-    const bare = normalizeMemoryContent(category ? (category[2] ?? "") : stripped);
+    const rawValue = (category ? (category[2] ?? "") : stripped).trim();
+    const structured = category ? parseStructuredFactLine(rawValue) : null;
+    const bare = structured ? structured.fact : normalizeMemoryContent(rawValue);
     if (tag === "remove") {
       if (!bare || !existing.has(memoryKey(bare))) return reject();
       result.removals.push(bare);
+      if (structured?.reason) {
+        (result.removalReasons ??= {})[memoryKey(bare)] = structured.reason;
+      }
       continue;
     }
     if (!bare || bare.toUpperCase() === "NONE") continue;
@@ -200,7 +229,11 @@ export const parseExtractedMemories = (
     const key = memoryKey(content);
     if (seen.has(key)) continue;
     seen.add(key);
-    result.additions.push({ content, kind: tag === "profile" ? "profile" : "log" });
+    result.additions.push({
+      content,
+      kind: tag === "profile" ? "profile" : "log",
+      ...(structured?.reason ? { reason: structured.reason } : {}),
+    });
   }
   return result;
 };

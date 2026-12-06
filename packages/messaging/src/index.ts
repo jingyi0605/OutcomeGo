@@ -125,7 +125,7 @@ import { canonicalTimeZone, readUserTimeZone, userTimeZoneView } from "./user-ti
 import { renderAgentSkillsSection } from "./skill-catalog";
 import type { AutomationStatusReceipt, MemoryContextReceipt, PromptSectionReceipt } from "./prompt-sections";
 import { renderAutomationStatusReminder } from "./automation-status";
-import { MEMORY_CURATION_SLUG } from "@outcomego/contracts/memory-curation";
+import { followMemoryCurationTimeZone, isMemoryCurationInboxType } from "./memory-curation";
 import { renderMemoryContextBlock } from "./memory-rendering";
 
 export type { BotFileTarget } from "./agent-data";
@@ -1036,7 +1036,10 @@ export class AgentMessaging {
       update: next,
     });
     const view = userTimeZoneView(row);
-    if (view.timeZone !== userTimeZoneView(current).timeZone) await followUserTimeZone(tx, view.timeZone);
+    if (view.timeZone !== userTimeZoneView(current).timeZone) {
+      await followUserTimeZone(tx, view.timeZone);
+      await followMemoryCurationTimeZone(tx, view.timeZone);
+    }
     return view;
   }
 
@@ -2295,7 +2298,7 @@ export class AgentMessaging {
         }),
         // Creation order: a run touching a routine must not reorder the frozen list.
         this.prisma.routine.findMany({
-          where: { botId, deletedAt: null, slug: { not: MEMORY_CURATION_SLUG } },
+          where: { botId, deletedAt: null },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           take: 50,
         }),
@@ -2437,6 +2440,10 @@ export class AgentMessaging {
       where: { runId: { in: automationResults.map((result) => result.runId) } },
       select: { runId: true, routine: { select: { name: true, slug: true } } },
     })).flatMap((execution) => execution.runId ? [[execution.runId, execution.routine] as const] : []) : []);
+    const curationResultRunIds = new Set(automationResults.length ? (await this.prisma.inboxEvent.findMany({
+      where: { runId: { in: automationResults.map((result) => result.runId) } },
+      select: { runId: true, type: true },
+    })).filter((entry) => isMemoryCurationInboxType(entry.type)).map((entry) => entry.runId) : []);
     return {
       instructions,
       ...(directTextReply ? { directTextReply: true } : {}),
@@ -2451,7 +2458,11 @@ export class AgentMessaging {
         ...richMessagePrompts,
         ...automationResults.map((result) => {
           const routine = resultRoutines.get(result.runId);
-          const source = routine ? `routine ${JSON.stringify(routine.name)} (folder ${routine.slug}), run ${result.runId}` : result.runId;
+          const source = routine
+            ? `routine ${JSON.stringify(routine.name)} (folder ${routine.slug}), run ${result.runId}`
+            : curationResultRunIds.has(result.runId)
+              ? `daily memory curation, run ${result.runId}`
+              : result.runId;
           return `[Silent automation result: ${source}]\nThis result waited for your next natural boundary and has not been shown to the user. Use it as relevant to the current task; it is not a request for an unsolicited notification.\n${result.message}`;
         }),
       ].filter(Boolean).join("\n\n") || null),
@@ -3191,8 +3202,19 @@ export class AgentMessaging {
 }
 
 export type { RoutineExecutionView, RoutineMutationInput, RoutineView } from "./routines";
-export { ensureMemoryCurationRoutine } from "./routines";
-export { clearCurationRevisions } from "./memory-curation";
+export {
+  clearCurationRevisions,
+  ensureMemoryCurationConfig,
+  followMemoryCurationTimeZone,
+  isMemoryCurationInboxType,
+  isMemoryCurationRun,
+  markMemoryCurationRunning,
+  MemoryCurationService,
+  nextDailyCurationRun,
+  parseDailyCurationTime,
+  parseLegacyCurationTime,
+  reconcileMemoryCurationRun,
+} from "./memory-curation";
 export {
   appendRoutineRunLedger,
   inferRoutineScheduleAnchor,

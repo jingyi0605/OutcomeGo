@@ -47,7 +47,6 @@ import {
   type MemoryChangeOp,
   type SnapshotFact,
   MEMORY_SNAPSHOT_LIMIT,
-  MEMORY_CURATION_SLUG,
   MEMORY_PRE_CURATION_RETENTION_MS,
   decodeListMemoryInput,
   parseBotRecipe,
@@ -101,7 +100,16 @@ import {
   OUTCOME_NOTE_MEMORY_NAMESPACE,
   type MemoryProvenance,
 } from "./memory-facts";
-import { eraseSnapshotFacts, memorySnapshotSource, snapshotFactKey, summarizeMemoryChanges, visibleMemorySnapshot } from "./memory-snapshots";
+import {
+  defaultAddReason,
+  defaultReplaceReason,
+  eraseSnapshotFacts,
+  memorySnapshotSource,
+  normalizeMemoryReason,
+  snapshotFactKey,
+  summarizeMemoryChanges,
+  visibleMemorySnapshot,
+} from "./memory-snapshots";
 import { advanceCurationMemoryRevision, curationBudget } from "./memory-curation";
 import {
   deleteSkillFolder,
@@ -1154,7 +1162,7 @@ export class AgentDataStore {
             const at = memory.createdAt && Number.isFinite(Date.parse(memory.createdAt)) ? new Date(memory.createdAt) : bot.createdAt;
             const tier = memory.kind ?? "profile";
             const saved = await this.insertMemoryFact(tx, botId, { scope: "agent", tier, fact: memory.content, at }, { source: "template" });
-            if (saved.saved) changes.push({ op: "add", logicalId: saved.logicalId, tier: memoryTier(saved.content, tier), fact: saved.content });
+            if (saved.saved) changes.push({ op: "add", logicalId: saved.logicalId, tier: memoryTier(saved.content, tier), fact: saved.content, reason: "Imported from template" });
           }
         });
         await tx.bot.update({ where: { id: botId }, data: { templateRecipe: Prisma.DbNull } });
@@ -1408,7 +1416,7 @@ export class AgentDataStore {
             ? routine.id
             : null;
         const targetSlug =
-          routine.slug === MEMORY_CURATION_SLUG ? routine.slug : sourceSlug && sourceSlug !== routine.id
+          sourceSlug && sourceSlug !== routine.id
             ? sourceSlug
             : uniqueSlug(routine.name, "automation", automationFolders);
         if (sourceSlug && sourceSlug !== targetSlug) {
@@ -2424,7 +2432,13 @@ export class AgentDataStore {
       return this.withMemoryChange(tx, botId, "agent", { source: "owner" }, async (changes) => {
         const result = await this.insertMemoryFact(tx, botId, { scope: "agent", tier: input.kind, fact: content }, { source: "owner" });
         if (result.saved) {
-          changes.push({ op: "add", logicalId: result.logicalId, tier: memoryTier(content, input.kind), fact: content });
+          changes.push({
+            op: "add",
+            logicalId: result.logicalId,
+            tier: memoryTier(content, input.kind),
+            fact: content,
+            reason: normalizeMemoryReason(input.reason) ?? "Added by owner",
+          });
           await this.invalidateMemory(tx, botId, "agent");
         }
         return { ...await this.managedMemoryList(tx, botId), saved: result.saved, savedId: result.logicalId };
@@ -2495,7 +2509,13 @@ export class AgentDataStore {
         const fact = input.content === undefined ? previous.fact : normalizeMemoryContent(input.content);
         if (!fact) throw new ApiError(400, "empty_memory_fact", "Memory content must not be empty");
         const tier = input.kind ?? (previous.tier === "profile" ? "profile" : "log");
-        const saved = await this.replaceMemoryWithChange(tx, botId, { scope: "agent", tier, id: previous.id, fact }, { source: "owner" }, changes);
+        const saved = await this.replaceMemoryWithChange(
+          tx,
+          botId,
+          { scope: "agent", tier, id: previous.id, fact, reason: normalizeMemoryReason(input.reason) ?? "Updated by owner" },
+          { source: "owner" },
+          changes
+        );
         return { ...await this.managedMemoryList(tx, botId), saved: saved.saved, savedId: saved.logicalId };
       });
     });
@@ -2639,7 +2659,11 @@ export class AgentDataStore {
     const before = !rolling || pin ? await this.activeSnapshotFacts(tx, botId) : [];
     const result = await mutate(changes);
     if (!changes.length) return result;
-    await advanceCurationMemoryRevision(tx, botId);
+    // Curation's own retire/merge writes must not re-arm the next curation pass;
+    // remaining backlog is tracked via the per-run quota ("partial" status).
+    if (context.source !== "curation") {
+      await advanceCurationMemoryRevision(tx, botId);
+    }
 
     let seq = latest?.seq ?? 0;
     const create = (kind: "rolling" | "pre_curation", source: BotMemorySnapshotSummary["source"], facts: SnapshotFact[], ops: MemoryChangeOp[]) =>
@@ -2731,10 +2755,12 @@ export class AgentDataStore {
       tier: "profile" | "log";
       fact: string;
       at?: Date;
+      reason?: string;
     },
     provenance: MemoryProvenance = { source: "tool" }
   ): Promise<{ saved: boolean; logicalId: string; content: string; id?: string; refused?: string }> {
     botId = canonicalMemoryBotId(botId);
+    const reason = normalizeMemoryReason(input.reason);
     return this.prisma.$transaction(async (tx) => {
       await lockAgentLifecycle(tx, botId);
       const bot = await tx.bot.findUnique({ where: { id: botId }, select: { status: true } });
@@ -2749,8 +2775,13 @@ export class AgentDataStore {
         const saved = await this.insertMemoryFact(tx, botId, input, provenance);
         if (saved.saved) {
           await budget?.consume?.();
-          changes.push({ op: "add", logicalId: saved.logicalId, tier: memoryTier(saved.content, input.tier), fact: saved.content,
-            ...(source === "curation" ? { reason: "merge" } : {}) });
+          changes.push({
+            op: "add",
+            logicalId: saved.logicalId,
+            tier: memoryTier(saved.content, input.tier),
+            fact: saved.content,
+            reason: reason ?? defaultAddReason(source),
+          });
         }
         return saved;
       });
@@ -2799,7 +2830,7 @@ export class AgentDataStore {
   /** Compare-and-replace within the writer's namespace. Concurrent stale corrections fail. */
   async replaceMemory(
     botId: string,
-    input: { scope: MemoryScope; tier: "profile" | "log"; id: string; fact: string },
+    input: { scope: MemoryScope; tier: "profile" | "log"; id: string; fact: string; reason?: string },
     provenance: MemoryProvenance = { source: "tool" }
   ): Promise<{ saved: boolean; logicalId: string; content: string; id: string; supersededId: string }> {
     botId = canonicalMemoryBotId(botId);
@@ -2819,7 +2850,7 @@ export class AgentDataStore {
   private async replaceMemoryWithChange(
     tx: Tx,
     botId: string,
-    input: { scope: MemoryScope; tier: "profile" | "log"; id: string; fact: string; at?: Date },
+    input: { scope: MemoryScope; tier: "profile" | "log"; id: string; fact: string; at?: Date; reason?: string },
     provenance: MemoryProvenance,
     changes: MemoryChangeOp[]
   ) {
@@ -2829,7 +2860,12 @@ export class AgentDataStore {
     }) : null;
     const saved = await this.replaceMemoryFact(tx, botId, input, provenance);
     if (saved.saved && previous) changes.push({
-      op: "replace", logicalId: saved.logicalId, tier: memoryTier(saved.content, input.tier), fact: saved.content, from: previous,
+      op: "replace",
+      logicalId: saved.logicalId,
+      tier: memoryTier(saved.content, input.tier),
+      fact: saved.content,
+      from: previous,
+      reason: normalizeMemoryReason(input.reason) ?? defaultReplaceReason(memorySnapshotSource(provenance.source)),
     });
     return saved;
   }
@@ -3062,10 +3098,7 @@ export class AgentDataStore {
   async writeRoutine(botId: string, id: string, transaction?: Tx, options: { authored?: boolean } = {}): Promise<void> {
     const write = async (tx: Tx): Promise<void> => {
       const routine = await tx.routine.findFirst({
-        where: { id, botId, deletedAt: null, OR: [
-          { bot: { status: "active" } },
-          ...(options.authored ? [{ slug: MEMORY_CURATION_SLUG, bot: { status: "provisioning" as const } }] : []),
-        ] },
+        where: { id, botId, deletedAt: null, bot: { status: "active" } },
       });
       // Settlement can finish after a user made an invalid file edit. Never
       // replace that authored edit with the cached last-good definition.
@@ -3963,8 +3996,20 @@ export class AgentDataStore {
           if (!previous) continue;
           const active = await tx.memoryFact.findFirst({ where: { id: previous.id, supersededAt: null } });
           if (!active) continue;
-          await this.replaceMemoryWithChange(tx, botId, { scope: "agent", tier: "profile", id: active.id, fact: correction.fact, at: new Date(input.occurredAt) },
-            { source: "extract", turnId: input.runId }, changes);
+          await this.replaceMemoryWithChange(
+            tx,
+            botId,
+            {
+              scope: "agent",
+              tier: "profile",
+              id: active.id,
+              fact: correction.fact,
+              at: new Date(input.occurredAt),
+              reason: correction.reason,
+            },
+            { source: "extract", turnId: input.runId },
+            changes
+          );
         }
         for (const removal of extraction.removals) {
           if (!known.has(memoryLogicalId(removal))) continue;
@@ -3973,13 +4018,24 @@ export class AgentDataStore {
             data: { supersededAt: new Date() },
           });
           if (retired.length) await this.invalidateMemory(tx, botId, "agent");
-          for (const row of retired) changes.push({ op: "retire", logicalId: row.logicalId, tier: row.tier, fact: row.fact, reason: "extraction" });
+          const removalReason =
+            normalizeMemoryReason(extraction.removalReasons?.[normalizeMemoryContent(removal).toLowerCase()]) ??
+            "Removed during background extraction";
+          for (const row of retired) changes.push({ op: "retire", logicalId: row.logicalId, tier: row.tier, fact: row.fact, reason: removalReason });
         }
         for (const addition of extraction.additions) {
           const saved = await this.insertMemoryFact(tx, botId, {
             scope: "agent", tier: addition.kind, fact: addition.content, at: new Date(input.occurredAt),
           }, { source: "extract", turnId: input.runId });
-          if (saved.saved) changes.push({ op: "add", logicalId: saved.logicalId, tier: memoryTier(saved.content, addition.kind), fact: saved.content });
+          if (saved.saved) {
+            changes.push({
+              op: "add",
+              logicalId: saved.logicalId,
+              tier: memoryTier(saved.content, addition.kind),
+              fact: saved.content,
+              reason: normalizeMemoryReason(addition.reason) ?? "Learned from conversation",
+            });
+          }
         }
       });
       // Later completed turns must advance past this ordered learner's own
