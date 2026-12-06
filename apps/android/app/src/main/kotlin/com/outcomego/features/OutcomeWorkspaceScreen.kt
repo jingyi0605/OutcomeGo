@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -82,7 +83,7 @@ import java.util.UUID
 
 data class OutcomeBotOption(val id: String, val name: String)
 
-private enum class WorkspaceTab { All, Inbox, Explore }
+private enum class WorkspaceTab { Overview, All, Inbox, Explore }
 
 private sealed interface WorkspaceRoute {
     data object Root : WorkspaceRoute
@@ -98,6 +99,8 @@ fun OutcomeWorkspaceScreen(
     bots: List<OutcomeBotOption>,
     initialTarget: OutcomeLinkTarget? = null,
     onBack: () -> Unit,
+    /** Opens a conversation by id, e.g. the one a bot request is waiting in. */
+    onOpenConversation: (String) -> Unit,
     onUnsupported: () -> Unit,
     onAuthenticationRequired: (OutcomeLinkTarget) -> Unit,
 ) {
@@ -108,8 +111,17 @@ fun OutcomeWorkspaceScreen(
                 ?: WorkspaceRoute.Root,
         )
     }
-    var activeTab by rememberSaveable { mutableStateOf(WorkspaceTab.All) }
+    var activeTab by rememberSaveable { mutableStateOf(WorkspaceTab.Overview) }
+    // Kept here, not in the overview, which leaves the screen while a goal is open.
+    var overviewSection by rememberSaveable { mutableIntStateOf(0) }
     var refreshVersion by remember { mutableIntStateOf(0) }
+
+    // A step opens the card that settles it; a step with no card of its own opens its goal.
+    fun routeForStep(item: OutcomeInboxItem): WorkspaceRoute = when (item.category) {
+        "decision_pending" -> item.decisionId?.let { WorkspaceRoute.Decision(it) } ?: WorkspaceRoute.Outcome(item.outcomeId)
+        "human_action_pending" -> item.workItemId?.let { WorkspaceRoute.HumanAction(it) } ?: WorkspaceRoute.Outcome(item.outcomeId)
+        else -> WorkspaceRoute.Outcome(item.outcomeId)
+    }
 
     val current = route
     if (current != WorkspaceRoute.Root) {
@@ -184,7 +196,7 @@ fun OutcomeWorkspaceScreen(
             },
     ) {
         FeaturePage(
-            title = localizedText("Outcomes", "成果工作台"),
+            title = localizedText("Outcomes", "目标"),
             onBack = onBack,
             actions = {
                 SpatialIconOrb(
@@ -200,10 +212,11 @@ fun OutcomeWorkspaceScreen(
             },
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                OutcomeSegmentedTabs(
+                OutcomeScrollableTabs(
                     tabs = listOf(
+                        Icons.Outlined.Dashboard to localizedText("Overview", "概览"),
                         Icons.Outlined.TrackChanges to localizedText("All", "全部"),
-                        Icons.Outlined.NotificationsActive to localizedText("Inbox", "待处理"),
+                        Icons.Outlined.NotificationsActive to localizedText("Needs attention", "需要处理"),
                         Icons.Outlined.Lightbulb to localizedText("Explore", "探索"),
                     ),
                     selectedIndex = activeTab.ordinal,
@@ -211,6 +224,19 @@ fun OutcomeWorkspaceScreen(
                     modifier = Modifier.padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.xs),
                 )
                 when (activeTab) {
+                    WorkspaceTab.Overview -> OutcomeOverviewTab(
+                        gateway = gateway,
+                        bots = bots,
+                        refreshVersion = refreshVersion,
+                        selectedSection = overviewSection,
+                        onSectionChange = { overviewSection = it },
+                        onOpenOutcome = { route = WorkspaceRoute.Outcome(it) },
+                        onOpenStep = { route = routeForStep(it) },
+                        onOpenConversation = onOpenConversation,
+                        onCreateNew = { route = WorkspaceRoute.NewOutcome },
+                        onUnsupported = onUnsupported,
+                        onAuthenticationRequired = onAuthenticationRequired,
+                    )
                     WorkspaceTab.All -> AllGoalsTab(
                         gateway = gateway,
                         bots = bots,
@@ -223,15 +249,7 @@ fun OutcomeWorkspaceScreen(
                     WorkspaceTab.Inbox -> NeedsAttentionTab(
                         gateway = gateway,
                         refreshVersion = refreshVersion,
-                        onSelectItem = { item ->
-                            route = when (item.category) {
-                                "decision_pending" -> item.decisionId?.let { WorkspaceRoute.Decision(it) }
-                                    ?: WorkspaceRoute.Outcome(item.outcomeId)
-                                "human_action_pending" -> item.workItemId?.let { WorkspaceRoute.HumanAction(it) }
-                                    ?: WorkspaceRoute.Outcome(item.outcomeId)
-                                else -> WorkspaceRoute.Outcome(item.outcomeId)
-                            }
-                        },
+                        onSelectItem = { item -> route = routeForStep(item) },
                         onAuthenticationRequired = onAuthenticationRequired,
                     )
                     WorkspaceTab.Explore -> ExploreIdeasTab(
@@ -586,7 +604,7 @@ private fun NeedsAttentionTab(
                     )
                     if (item.next.isNotBlank()) {
                         Text(
-                            text = item.next,
+                            text = inboxFactText(item.next, LocalAppLanguage.current == AppSettings.Language.Chinese),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                             maxLines = 2,
@@ -595,7 +613,7 @@ private fun NeedsAttentionTab(
                     }
                     if (item.problem.isNotBlank()) {
                         Text(
-                            text = item.problem,
+                            text = inboxFactText(item.problem, LocalAppLanguage.current == AppSettings.Language.Chinese),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.warning,
                             maxLines = 2,

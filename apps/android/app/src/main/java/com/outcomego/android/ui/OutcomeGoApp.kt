@@ -736,6 +736,10 @@ fun OutcomeGoApp(
                                 }
                             },
                             onBack = { navController.popBackStack() },
+                            onOpenConversation = { id ->
+                                appViewModel.openConversation(id)
+                                navController.navigate("chat/$id") { launchSingleTop = true }
+                            },
                             onUnsupported = {
                                 outcomesSupported = false
                                 navController.popBackStack()

@@ -6,6 +6,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +33,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,14 +66,15 @@ internal fun OutcomeStatusPill(
 ) {
     val colors = SpatialTheme.colors
     val (tint, icon) = when (status) {
-        "running", "in_progress" -> colors.accent to Icons.Outlined.PlayCircle
+        "running", "in_progress", "verifying" -> colors.accent to Icons.Outlined.PlayCircle
         "accepted", "completed", "approved", "PASS" -> colors.success to Icons.Outlined.CheckCircle
         "pending_approval", "review_pending", "needs_review",
         "decision_pending", "waiting_decision", "human_action_pending",
         "waiting_human", "planning", "queued", "retry_pending", "submitted", "ready",
+        "waiting", "scheduled", "preparing", "deferred", "needs_owner", "waiting_owner",
         -> colors.warning to Icons.Outlined.HourglassEmpty
         "paused" -> colors.warning to Icons.Outlined.PauseCircle
-        "failed", "rejected", "FAIL" -> colors.danger to Icons.Outlined.ErrorOutline
+        "failed", "rejected", "FAIL", "blocked", "check_not_fired", "no_follow_up" -> colors.danger to Icons.Outlined.ErrorOutline
         "cancelled" -> colors.textTertiary to Icons.Outlined.Cancel
         "draft" -> colors.textSecondary to Icons.Outlined.EditNote
         else -> colors.textTertiary to Icons.Outlined.Schedule
@@ -260,6 +270,77 @@ internal fun OutcomeSegmentedTabs(
                         color = if (selected) colors.textPrimary else colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Section tabs that scroll sideways instead of sharing the width, so four or five labels stay readable on a narrow
+ * phone. The selected tab is brought into view when it changes.
+ */
+@Composable
+internal fun OutcomeScrollableTabs(
+    tabs: List<Pair<ImageVector, String>>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    badges: Map<Int, String> = emptyMap(),
+) {
+    val colors = SpatialTheme.colors
+    val scroll = rememberScrollState()
+    val tabStarts = remember { mutableStateMapOf<Int, Int>() }
+    LaunchedEffect(selectedIndex, tabStarts[selectedIndex]) {
+        tabStarts[selectedIndex]?.let { scroll.animateScrollTo((it - 24).coerceAtLeast(0)) }
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(scroll),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        tabs.forEachIndexed { index, (icon, label) ->
+            val selected = index == selectedIndex
+            val bg by animateColorAsState(
+                targetValue = if (selected) colors.glassCard else Color.Transparent,
+                animationSpec = tween(180),
+                label = "scrollTabBg",
+            )
+            val shape = RoundedCornerShape(SpatialRadii.pill)
+            Row(
+                modifier = Modifier
+                    .onGloballyPositioned { tabStarts[index] = it.positionInParent().x.toInt() }
+                    .clip(shape)
+                    .background(bg)
+                    .border(0.75.dp, if (selected) colors.glassBorderMid else colors.hairline, shape)
+                    .clickable { onSelect(index) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .semantics { this.selected = selected },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) colors.textPrimary else colors.textSecondary,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (selected) colors.textPrimary else colors.textSecondary,
+                    maxLines = 1,
+                )
+                badges[index]?.let { badge ->
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.warning,
+                        maxLines = 1,
                     )
                 }
             }
