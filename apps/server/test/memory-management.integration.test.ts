@@ -80,6 +80,7 @@ async function fixture(
   let app: AppService;
   try {
     app = new AppService("disabled");
+    app.boss.send = async () => "test-job";
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
@@ -125,6 +126,14 @@ async function fixture(
           conversation: { create: {} },
         },
       });
+      await app.prisma.channel.create({
+        data: {
+          kind: "bot_dm",
+          name: "Memory controls fixture",
+          directKey: `bot:${id}`,
+          members: { create: { botId: id, ordinal: 0 } },
+        },
+      });
       await store.initializeBot(id);
     }
     await run({ app, store, botId, peerId, root, client });
@@ -134,6 +143,7 @@ async function fixture(
     await app.plugins.close();
     await app.prisma.memoryFact.deleteMany({ where: { writtenByBotId: { in: [botId, peerId] } } });
     await app.prisma.event.deleteMany({ where: { entityId: { in: [botId, peerId] } } });
+    await app.prisma.channel.deleteMany({ where: { directKey: { in: [botId, peerId].map((id) => `bot:${id}`) } } });
     await app.prisma.bot.deleteMany({ where: { id: { in: [botId, peerId] } } });
     await app.prisma.$disconnect();
     await rm(root, { recursive: true, force: true });
