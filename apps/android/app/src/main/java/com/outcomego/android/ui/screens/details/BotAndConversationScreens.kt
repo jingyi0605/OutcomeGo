@@ -1,5 +1,6 @@
 package com.outcomego.android.ui.screens.details
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.outcomego.android.data.Conversation
 import com.outcomego.android.ui.designsystem.GlassTier
@@ -214,12 +216,53 @@ internal fun BotDetailsScreen(
                         color = colors.textPrimary,
                     )
                     if (it.subtitle.isNotBlank()) {
+                        var descriptionExpanded by remember(it.id, it.subtitle) { mutableStateOf(false) }
+                        var descriptionExpandable by remember(it.id, it.subtitle) { mutableStateOf(false) }
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            it.subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(SpatialRadii.xs))
+                                .then(
+                                    if (descriptionExpandable || descriptionExpanded) {
+                                        Modifier.clickable(
+                                            onClickLabel = if (descriptionExpanded) {
+                                                localizedText("Collapse description", "收起描述")
+                                            } else {
+                                                localizedText("Expand description", "展开描述")
+                                            },
+                                        ) {
+                                            descriptionExpanded = !descriptionExpanded
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .animateContentSize()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                it.subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary,
+                                maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { layoutResult ->
+                                    if (!descriptionExpanded) {
+                                        descriptionExpandable = layoutResult.hasVisualOverflow
+                                    }
+                                },
+                            )
+                            if (descriptionExpanded) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    localizedText("Show less", "收起"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                     SpatialGlassSurface(
