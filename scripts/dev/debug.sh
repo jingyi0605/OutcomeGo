@@ -34,6 +34,8 @@ load_env() {
   [[ -f $root/.env ]] || die "$root/.env is missing"
   set -a; . "$root/.env"; set +a
   case "${DATABASE_URL:-}" in *FILL_IN*|"") die "set the database password in DATABASE_URL (.env)" ;; esac
+  export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$remote_host,localhost,127.0.0.1"
+  export no_proxy="${no_proxy:+$no_proxy,}$remote_host,localhost,127.0.0.1"
   # The server reports whatever OUTCOMEGO_VERSION holds. Follow the code unless .env pins a value,
   # so the debug stack never drifts from the installed desktop. "+dev" marks it as a source run
   # and is ignored by version-compatibility checks (same convention as scripts/compose.sh).
@@ -189,10 +191,12 @@ check() {
   local mac_ip port=${OUTCOMEGO_PORT:-8788} listener configured=""
   mac_ip=$(ipconfig getifaddr "$(route -n get "$remote_host" 2>/dev/null | awk '/interface:/{print $2}')" 2>/dev/null || true)
   if [[ -n $mac_ip ]]; then
-    configured=$(ssh -o BatchMode=yes -o ConnectTimeout=6 "$remote_user@$remote_host" \
-      "awk -F= '/^OUTCOMEGO_DEBUG_SERVER_URL=/{print \$2; exit}' ~/openteam-debug/.env" 2>/dev/null || true)
+    configured=$(remote_exec "docker exec $computer_container printenv OUTCOMEGO_SERVER_URL" 2>/dev/null || true)
     if [[ $configured == "http://$mac_ip:$port" ]]; then pass "computer calls back to $configured"
-    else fail "this Mac is $mac_ip but the computer calls ${configured:-<unknown>}; update ~/openteam-debug/.env and Samba 'hosts allow', then restart the computer"; fi
+    else
+      fail "computer callback does not match http://$mac_ip:$port; check the debug compose configuration and Samba 'hosts allow', then recreate the computer"
+      configured=""
+    fi
   fi
   check_computer_traffic "$network_status" "${configured:-}"
   listener=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1" (pid "$2")"}' || true)
