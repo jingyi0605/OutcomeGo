@@ -121,6 +121,24 @@ describe("activity routes", () => {
     expect(await response.json()).toEqual({ items: [] });
   });
 
+  test("the queue attaches upcomingTodos alongside todos and todoDigest when the outcome service provides them", async () => {
+    const upcomingTodos = [
+      { key: "todo:1", reason: "prepare_now", targetAt: "2026-12-06T01:00:00.000Z", urgency: "high", outcome: { id: id } },
+    ];
+    const route = createActivityRoutes(
+      service({ needsMe: async () => ({ items: [] }) }),
+      {
+        ownerForSession: async () => "owner-1",
+        attention: async () => [],
+        upcomingTodos: async () => upcomingTodos as never,
+        digest: async () => null,
+      },
+    );
+    const response = (await route(context("/api/needs-me")))!;
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ items: [], todos: [], upcomingTodos, todoDigest: null });
+  });
+
   test("stopping a tracked request is owner-only POST, validates UUID, and returns no-store result", async () => {
     let called = 0;
     const route = createActivityRoutes(

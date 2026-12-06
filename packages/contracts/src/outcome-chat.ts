@@ -42,7 +42,7 @@ export const OUTCOME_CHAT_TOOL_NAMES = Object.keys(OUTCOME_CHAT_INPUTS) as Outco
 
 const descriptions: Record<OutcomeChatToolName, string> = {
   CreateOutcome:
-    "Create a native goal, tracked outcome, one-time schedule, to-do, idea, or note. A standard goal queues planning and still needs the owner's contract approval. A to-do stays suggested without an authorized ownerMessageRef or a matching auto-accept rule. Use description for Markdown notes or execution instructions, and scheduledAt for a one-time schedule. Use tracked only for explicitly requested self-managed tracking that needs neither owner approval nor acceptance. Reuse clientRequestId for identical retries.",
+    "Create a native goal, tracked outcome, one-time schedule, to-do, idea, or note. A standard goal queues planning and still needs the owner's contract approval. A to-do stays suggested without an authorized ownerMessageRef or a matching auto-accept rule; use parentOutcomeId to link subtasks under a parent task, and prepareAt (optional prepareInstruction) when advance preparation is needed before dueAt. Use description for Markdown notes or execution instructions, and scheduledAt for a one-time schedule. Use tracked only for explicitly requested self-managed tracking that needs neither owner approval nor acceptance. Reuse clientRequestId for identical retries.",
   UpdateOutcome:
     "Update an existing Outcome's title, description, tags, attachments, or timing using its current expectedRevision. To convert it in place, pass targetKind; this keeps its identity and history. This does not approve a contract or accept a standard goal. Reuse clientRequestId for identical retries.",
   QueryOutcomes:

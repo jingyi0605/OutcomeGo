@@ -38,7 +38,10 @@ function parseActivityQuery(params: URLSearchParams): ActivityQuery {
  * established the deployment's single owner; no body and no bot credential is accepted here, and nothing in this file is
  * reachable from a bot tool.
  */
-export const createActivityRoutes = (activity: ActivityService, todos?: Pick<OutcomeService, "ownerForSession" | "attention" | "digest">) => async (context: RouteContext): Promise<Response | undefined> => {
+export const createActivityRoutes = (
+  activity: ActivityService,
+  todos?: Pick<OutcomeService, "ownerForSession" | "attention" | "digest"> & Partial<Pick<OutcomeService, "upcomingTodos">>,
+) => async (context: RouteContext): Promise<Response | undefined> => {
   const { request, path, authMode, authenticatedSessionId, url } = context;
   const list = path === "/api/activity";
   const detail = path.match(/^\/api\/activity\/requests\/([^/]+)$/);
@@ -56,9 +59,15 @@ export const createActivityRoutes = (activity: ActivityService, todos?: Pick<Out
   if (needsMe) {
     const response = await activity.needsMe(undefined, ownerId ?? undefined);
     if (ownerId && todos) {
-      const [attention, digest] = await Promise.allSettled([todos.attention(ownerId), todos.digest(ownerId)]);
+      const [attention, upcoming, digest] = await Promise.allSettled([
+        todos.attention(ownerId),
+        todos.upcomingTodos ? todos.upcomingTodos(ownerId) : Promise.resolve(undefined),
+        todos.digest(ownerId),
+      ]);
       if (attention.status === "fulfilled") response.todos = attention.value;
       else console.error("todo-attention", attention.reason);
+      if (upcoming.status === "fulfilled" && upcoming.value !== undefined) response.upcomingTodos = upcoming.value;
+      else if (upcoming.status === "rejected") console.error("todo-upcoming", upcoming.reason);
       if (digest.status === "fulfilled") response.todoDigest = digest.value;
       else console.error("todo-digest", digest.reason);
     }

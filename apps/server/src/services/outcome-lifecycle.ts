@@ -111,26 +111,46 @@ export function editableOutcomeData(input: Editable) {
 }
 
 export function validateOutcomeFields(kind: OutcomeKind, input: Editable, now: Date, row?: Outcome) {
-  if (kind !== "scheduled_once" && (input.prepareAt !== undefined || input.prepareInstruction !== undefined))
-    throw new ApiError(400, "invalid_outcome_kind", "Preparation fields are only supported for scheduled Outcomes");
+  if (kind !== "scheduled_once" && kind !== "todo" && (input.prepareAt !== undefined || input.prepareInstruction !== undefined))
+    throw new ApiError(400, "invalid_outcome_kind", "Preparation fields are only supported for scheduled and todo Outcomes");
   if ((kind !== "note" && input.syncToMemory !== undefined) || (kind !== "explore_idea" && input.budget !== undefined) ||
     (kind !== "todo" && (input.followUpAt !== undefined || input.snoozeUntil !== undefined)))
     throw new ApiError(400, "invalid_outcome_kind", "An edited field does not apply to this Outcome kind");
   if (input.snoozeUntil && new Date(input.snoozeUntil) <= now) throw new ApiError(400, "invalid_request", "Snooze time must be in the future");
-  if (kind !== "scheduled_once") return;
-  const scheduledAt = input.scheduledAt === undefined ? row?.scheduledAt : instant(input.scheduledAt);
   const prepareAt = input.prepareAt === undefined ? row?.prepareAt : instant(input.prepareAt);
+  const scheduledAt = input.scheduledAt === undefined ? row?.scheduledAt : instant(input.scheduledAt);
+  const dueAt = input.dueAt === undefined ? row?.dueAt : instant(input.dueAt);
+  if (kind === "todo") {
+    if (prepareAt && dueAt && prepareAt >= dueAt) throw new ApiError(400, "invalid_request", "prepareAt must be before dueAt");
+    if (prepareAt && scheduledAt && prepareAt >= scheduledAt) throw new ApiError(400, "invalid_request", "prepareAt must be before scheduledAt");
+    return;
+  }
+  if (kind !== "scheduled_once") return;
   if (!scheduledAt || ((!row || input.scheduledAt !== undefined) && scheduledAt <= now))
     throw new ApiError(400, "invalid_request", "A future scheduledAt is required for scheduled_once");
   if (!(input.description ?? row?.description)?.trim()) throw new ApiError(400, "invalid_request", "An execution instruction is required for scheduled_once");
   if (prepareAt && prepareAt >= scheduledAt) throw new ApiError(400, "invalid_request", "prepareAt must be before scheduledAt");
 }
 
-export function outcomeSummary(row: Outcome, currentRevision: number | null): OutcomeSummary {
+export interface OutcomeSummaryRelation {
+  parentOutcome?: { id: string; title: string; kind: OutcomeKind; ownerId?: string } | null;
+  childCount?: number;
+}
+
+export function outcomeSummary(row: Outcome, currentRevision: number | null, relation?: OutcomeSummaryRelation): OutcomeSummary {
+  const parentOutcome = relation?.parentOutcome && (relation.parentOutcome.ownerId === undefined || relation.parentOutcome.ownerId === row.ownerId)
+    ? { id: relation.parentOutcome.id, title: relation.parentOutcome.title, kind: relation.parentOutcome.kind }
+    : relation && "parentOutcome" in relation
+      ? null
+      : undefined;
   return {
     id: row.id, title: row.title, kind: row.kind, status: row.status, botId: row.botId, revision: row.revision, currentRevision,
-    parentOutcomeId: row.parentOutcomeId, attachments: row.attachments, tags: row.tags, urgency: row.urgency, executor: row.executor,
+    parentOutcomeId: row.parentOutcomeId,
+    ...(parentOutcome !== undefined ? { parentOutcome } : {}),
+    ...(relation?.childCount !== undefined ? { childCount: relation.childCount } : {}),
+    attachments: row.attachments, tags: row.tags, urgency: row.urgency, executor: row.executor,
     kindMeta: row.kindMeta, updatedAt: row.updatedAt.toISOString(), dueAt: row.dueAt?.toISOString() ?? null,
+    prepareAt: row.prepareAt?.toISOString() ?? null,
     scheduledAt: row.scheduledAt?.toISOString() ?? null, followUpAt: row.followUpAt?.toISOString() ?? null, snoozeUntil: row.snoozeUntil?.toISOString() ?? null,
   } as OutcomeSummary;
 }

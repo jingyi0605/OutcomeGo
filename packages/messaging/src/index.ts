@@ -3242,7 +3242,7 @@ export {
 } from "./timestamps";
 export { readUserTimeZone, userTimeZoneView } from "./user-time-zone";
 export { expireTodoRows, expireTodoSuggestions, publishTodoChanges } from "./outcome-todo-lifecycle";
-export { liveTodoSuggestionWhere, todoAttentionWhere, todoLocalDay } from "./outcome-todo-attention";
+export { liveTodoSuggestionWhere, todoAttentionWhere, todoLocalDay, todoUpcomingWhere } from "./outcome-todo-attention";
 export { enqueueUrgentTodoPush } from "./outcome-todo-notifications";
 export { dispatchTodoDigest, readTodoDigest } from "./outcome-todo-digest";
 export {

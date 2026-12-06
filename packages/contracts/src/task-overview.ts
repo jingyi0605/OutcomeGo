@@ -200,6 +200,7 @@ export function localDateOf(instant: Date, timeZone: string): string {
 }
 
 export type OutcomeTodoAttention = "overdue" | "today" | "follow_up" | "suggested";
+export type OutcomeTodoUpcomingReason = "prepare_now" | "due_soon" | "follow_up_soon" | "scheduled_soon";
 export type OutcomeTodoDisplayState = OutcomeStatusFor<"todo"> | "today" | "this_week" | "upcoming" | "unscheduled" | "snoozed" | "follow_up";
 
 export interface OutcomeTodoDigest {
@@ -216,10 +217,26 @@ export interface OutcomeTodoAttentionItem {
   outcome: OutcomeSummary;
 }
 
+export interface OutcomeTodoUpcomingItem {
+  key: string;
+  reason: OutcomeTodoUpcomingReason;
+  /** The timestamp driving this notice (prepareAt, dueAt, followUpAt, or scheduledAt). */
+  targetAt: string;
+  urgency: OutcomeUrgency;
+  outcome: OutcomeSummary;
+}
+
 const ATTENTION_RANK: Record<OutcomeTodoAttention, number> = { overdue: 0, today: 1, follow_up: 1, suggested: 2 };
+const UPCOMING_RANK: Record<OutcomeTodoUpcomingReason, number> = {
+  prepare_now: 0,
+  due_soon: 1,
+  follow_up_soon: 2,
+  scheduled_soon: 3,
+};
 const URGENCY_RANK: Record<OutcomeUrgency, number> = { high: 0, normal: 1, low: 2 };
 
 type OutcomeTodoAttentionOrder = Pick<OutcomeTodoAttentionItem, "key" | "attention" | "urgency" | "since">;
+type OutcomeTodoUpcomingOrder = Pick<OutcomeTodoUpcomingItem, "key" | "reason" | "urgency" | "targetAt">;
 
 export function compareOutcomeTodoAttention(left: OutcomeTodoAttentionOrder, right: OutcomeTodoAttentionOrder): number {
   return ATTENTION_RANK[left.attention] - ATTENTION_RANK[right.attention] ||
@@ -227,12 +244,29 @@ export function compareOutcomeTodoAttention(left: OutcomeTodoAttentionOrder, rig
     left.since.localeCompare(right.since) || left.key.localeCompare(right.key);
 }
 
+export function compareOutcomeTodoUpcoming(left: OutcomeTodoUpcomingOrder, right: OutcomeTodoUpcomingOrder): number {
+  const leftPrep = left.reason === "prepare_now" ? 0 : 1;
+  const rightPrep = right.reason === "prepare_now" ? 0 : 1;
+  return leftPrep - rightPrep ||
+    left.targetAt.localeCompare(right.targetAt) ||
+    UPCOMING_RANK[left.reason] - UPCOMING_RANK[right.reason] ||
+    URGENCY_RANK[left.urgency] - URGENCY_RANK[right.urgency] ||
+    left.key.localeCompare(right.key);
+}
+
 interface OutcomeTodoSchedule {
   status: OutcomeStatusFor<"todo">;
   dueAt: Date | null;
   scheduledAt: Date | null;
+  prepareAt?: Date | null;
   snoozeUntil: Date | null;
   followUpAt: Date | null;
+}
+
+function addLocalDays(dateYmd: string, days: number): string {
+  const shifted = new Date(`${dateYmd}T00:00:00Z`);
+  shifted.setUTCDate(shifted.getUTCDate() + days);
+  return shifted.toISOString().slice(0, 10);
 }
 
 export function deriveOutcomeTodoAttention(input: OutcomeTodoSchedule & { expiresAt: Date | null }, now: Date, timeZone: string): OutcomeTodoAttention | null {
@@ -241,9 +275,51 @@ export function deriveOutcomeTodoAttention(input: OutcomeTodoSchedule & { expire
   if (status === "suggested") return expiresAt && expiresAt <= now ? null : "suggested";
   if (status !== "open" && status !== "waiting") return null;
   if (isOverdue(dueAt, now, false)) return "overdue";
-  if (status === "waiting" && followUpAt && followUpAt <= now) return "follow_up";
-  const date = dueAt ?? (status === "open" ? input.scheduledAt : null);
-  return date && localDateOf(date, timeZone) === localDateOf(now, timeZone) ? "today" : null;
+  if (followUpAt && followUpAt <= now) return "follow_up";
+  const today = localDateOf(now, timeZone);
+  if (dueAt) return localDateOf(dueAt, timeZone) === today ? "today" : null;
+  if (status === "open" && input.scheduledAt) return localDateOf(input.scheduledAt, timeZone) <= today ? "today" : null;
+  return null;
+}
+
+/**
+ * To-dos that are not yet in the immediate "needs me" attention queue, but either require advance preparation now
+ * (`prepareAt <= now` or `scheduledAt <= today` while `dueAt` is still in the future) or fall within the upcoming
+ * lookahead window (`todo.upcomingDays`).
+ */
+export function deriveOutcomeTodoUpcoming(
+  input: OutcomeTodoSchedule,
+  now: Date,
+  timeZone: string,
+  upcomingDays: number,
+): { reason: OutcomeTodoUpcomingReason; targetAt: Date } | null {
+  const { status, dueAt, scheduledAt, prepareAt = null, snoozeUntil, followUpAt } = input;
+  if (status !== "open" && status !== "waiting") return null;
+  if (snoozeUntil && snoozeUntil > now) return null;
+  if (deriveOutcomeTodoAttention({ ...input, expiresAt: null }, now, timeZone) !== null) return null;
+
+  const today = localDateOf(now, timeZone);
+  if (prepareAt && prepareAt <= now) return { reason: "prepare_now", targetAt: prepareAt };
+  if (scheduledAt && localDateOf(scheduledAt, timeZone) <= today) return { reason: "prepare_now", targetAt: scheduledAt };
+
+  const horizon = addLocalDays(today, Math.max(1, Math.floor(upcomingDays)));
+  if (dueAt && dueAt > now && localDateOf(dueAt, timeZone) <= horizon) {
+    return { reason: "due_soon", targetAt: dueAt };
+  }
+  if (followUpAt && followUpAt > now && localDateOf(followUpAt, timeZone) <= horizon) {
+    return { reason: "follow_up_soon", targetAt: followUpAt };
+  }
+
+  const upcomingPrep = prepareAt && prepareAt > now && localDateOf(prepareAt, timeZone) <= horizon ? prepareAt : null;
+  const upcomingScheduled = scheduledAt && localDateOf(scheduledAt, timeZone) > today && localDateOf(scheduledAt, timeZone) <= horizon
+    ? scheduledAt
+    : null;
+  if (upcomingPrep && upcomingScheduled) {
+    return { reason: "scheduled_soon", targetAt: upcomingPrep.getTime() <= upcomingScheduled.getTime() ? upcomingPrep : upcomingScheduled };
+  }
+  if (upcomingPrep) return { reason: "scheduled_soon", targetAt: upcomingPrep };
+  if (upcomingScheduled) return { reason: "scheduled_soon", targetAt: upcomingScheduled };
+  return null;
 }
 
 export function deriveOutcomeTodoDisplayState(input: OutcomeTodoSchedule, now: Date, timeZone: string): { displayState: OutcomeTodoDisplayState; overdue: boolean } {
@@ -462,6 +538,7 @@ export interface NeedsMeItem {
 export interface NeedsMeResponse {
   items: NeedsMeItem[];
   todos?: OutcomeTodoAttentionItem[];
+  upcomingTodos?: OutcomeTodoUpcomingItem[];
   todoDigest?: OutcomeTodoDigest | null;
 }
 

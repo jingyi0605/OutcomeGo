@@ -89,6 +89,13 @@ export const OUTCOME_KIND_META_SCHEMAS = {
 } satisfies Record<OutcomeKind, Schema.Schema.AnyNoContext>;
 export type OutcomeKindMeta<Kind extends OutcomeKind = OutcomeKind> = Schema.Schema.Type<(typeof OUTCOME_KIND_META_SCHEMAS)[Kind]>;
 
+export const OutcomeParentRefSchema = Schema.Struct({
+  id: Uuid,
+  title: Schema.String.pipe(Schema.minLength(1), Schema.maxLength(OUTCOME_LIMITS.titleChars)),
+  kind: OutcomeKindSchema,
+});
+export type OutcomeParentRef = typeof OutcomeParentRefSchema.Type;
+
 const summaryFields = {
   id: Uuid,
   title: Schema.String.pipe(Schema.minLength(1), Schema.maxLength(OUTCOME_LIMITS.titleChars)),
@@ -96,11 +103,14 @@ const summaryFields = {
   currentRevision: Schema.NullOr(Schema.Number.pipe(Schema.int(), Schema.positive())),
   updatedAt: OutcomeInstant,
   parentOutcomeId: Schema.NullOr(Uuid),
+  parentOutcome: Schema.optional(Schema.NullOr(OutcomeParentRefSchema)),
+  childCount: Schema.optional(Schema.Number.pipe(Schema.int(), Schema.nonNegative())),
   attachments: Schema.mutable(Schema.Array(AssetRef)),
   tags: Schema.mutable(Schema.Array(Schema.String)),
   urgency: OutcomeUrgencySchema,
   executor: OutcomeExecutorSchema,
   dueAt: Schema.NullOr(OutcomeInstant),
+  prepareAt: Schema.optional(Schema.NullOr(OutcomeInstant)),
   followUpAt: Schema.NullOr(OutcomeInstant),
   snoozeUntil: Schema.NullOr(OutcomeInstant),
   prereviewStatus: Schema.optional(Schema.Literal("pending", "stale", "unreviewed")),
