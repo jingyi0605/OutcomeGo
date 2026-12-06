@@ -1,6 +1,6 @@
 # 需求文档 - DSH-WEB 会话活动同步与去重
 
-状态：Approved（2026-12-05 所有者确认规划可以提交并开始实现；第二版：按 DSH-WEB 源码核实和现场实测改为"Webhook 加现有工具"，见 `design.md` §1.5）
+状态：Approved（2026-12-06 复核修订；基于 2026-12-05 已批准的第二版补齐闭环细节与 3 项新增确认，见 `design.md` §1.5、§8.2）
 
 ## 简介
 
@@ -64,8 +64,8 @@
 
 1. WHEN 账号连接成功且清单声明了工作项跟踪 THEN System SHALL 跟踪 `workspace_list` 返回的、未被标记为隐藏的工作区，不要求手工填写工作区 ID；清单没有声明隐藏标记，或 DSH-WEB 的返回里没有该标记时，返回的全部工作区都视为未隐藏（此时适用 1.4）
 2. WHEN 所有者在 DSH 里隐藏、取消隐藏或新增工作区 THEN System SHALL 在下一次同步后跟随：被隐藏工作区的会话从活动和"需要我"中消失；其未读通知按需求 5.6 撤销，已读的通知不受影响
-3. WHEN 会话列表或 Webhook 里出现不属于当前范围的工作区的会话 THEN System SHALL 丢弃
-4. WHEN 所有者在账号设置里填写了排除的工作区 ID THEN System SHALL 不跟踪这些工作区。实测 DSH-WEB v0.2.3-beta.7 的 `workspace_list` 不区分隐藏（设计 F12），在 DSH-WEB 提供隐藏标记之前，这是让"隐藏的工作区不被跟踪"生效的唯一办法，设置页 SHALL 提示这一点
+3. WHEN 会话列表或 Webhook 里出现不属于当前范围的工作区的会话 THEN System SHALL 丢弃；Webhook 接收端依据连接上持久化的活动工作区缓存与排除列表判定范围，首次同步完成前收到的业务事件 SHALL 先丢弃（不落库文字）并触发同步
+4. WHEN 所有者在账号设置里填写了排除的工作区 ID THEN System SHALL 不跟踪这些工作区。DSH-WEB v0.2.3-beta.8 已在 `workspace_list` 提供 `hidden` 标记；接入旧版 DSH-WEB 时，排除列表是隐藏工作区不被跟踪的兜底办法，设置页 SHALL 提示这一点
 5. WHEN 同一插件配置了多个账号 THEN System SHALL 按账号独立同步，会话在系统内的标识包含账号
 
 ### 需求 2：以 DSH 当前状态为准同步会话状态
@@ -79,8 +79,8 @@
 3. WHEN 收到有效的 Webhook 边沿 THEN System SHALL 记录该边沿及其摘要，并提前安排一次该连接的同步
 4. WHEN 会话处于"等待回答问题" THEN System SHALL 在每次同步时通过问题查询工具核对该问题是否仍未回答；已不在未回答列表里的 SHALL 视为已处理
 5. WHEN 同步时问题查询工具返回了一个宿主未记录的未回答问题 THEN System SHALL 自行把该会话记为"等待回答问题"，不依赖 Webhook 是否送达
-6. WHEN 会话处于"等待批准权限"（DSH-WEB 没有查询工具，设计 F10） THEN System SHALL 在会话开始新的回合（列表中的最近活动时间晚于首次观察到该状态时的值；该时间是回合开始时间，不是代理的活动时间，设计 F14）、或会话转为空闲、或收到更新的边沿时，视为已处理；批准发生在回合中途时无法被发现，状态会保留到回合结束，这是已知局限（设计 §8.1）。DSH-WEB 日后在会话列表里提供等待状态时 SHALL 以该状态为准
-7. WHEN 会话处于完成、出错或被中断，之后列表显示它重新运行，且列表中的最近活动时间晚于该边沿的发生时间 THEN System SHALL 视为被后续回合取代，不再显示；列表仍显示运行但最近活动时间不晚于该边沿时（列表比 Webhook 晚翻转 0.25 至 1.2 秒，设计 F15），SHALL 保持该边沿
+6. WHEN 外部会话处于"等待批准权限"（DSH-WEB 没有查询工具，设计 F10） THEN System SHALL 在会话开始新的回合（列表中的最近活动时间晚于首次观察到该状态时的基线值；该时间是回合开始时间，不是代理的活动时间，设计 F14）、或会话转为空闲、或收到更新的边沿时，视为已处理；批准发生在回合中途时无法被发现，状态会保留到回合结束，这是已知局限（设计 §8.1）。对于归属为 `bot`（MCP 创建）的会话，因 DSH-WEB 禁用批准提示并自动拒绝请求（核实记录 V16），权限等待 SHALL NOT 进入"需要我"也 SHALL NOT 触发通知
+7. WHEN 会话处于 `ended`、`idle`，或处于 `completed`、`failed`、`interrupted` 且列表已曾观察到其转为空闲，之后列表显示它重新运行 THEN System SHALL 立即视为被后续回合取代，恢复为 `working`；若会话处于 `completed`、`failed`、`interrupted` 且列表尚未观察到其转为空闲（列表比 Webhook 晚翻转 0.25 至 1.2 秒，设计 F15），仅当列表中的最近活动时间晚于该边沿的发生时间时 SHALL 取代为 `working`，否则 SHALL 保持该终态
 8. WHEN 一个进行中的会话在连续两次同步里变为空闲且期间没有收到终态边沿 THEN System SHALL 将其记为 `ended`（已结束，原因未知），只显示在活动里，不进"需要我"
 9. WHEN 一个已镜像的会话不再出现在列表中 THEN System SHALL 将其标记为已消失，不再显示
 10. WHEN 列表里的会话是子代理会话或空白会话 THEN System SHALL 不跟踪它们
@@ -106,13 +106,13 @@
 
 #### 验收标准
 
-1. WHEN 会话进入 `waiting_owner`（问题或权限） THEN System SHALL 在"需要我"的阻塞区显示，并注明是问题还是权限
+1. WHEN 会话进入 `waiting_owner`（问题，或外部会话的权限） THEN System SHALL 在"需要我"的阻塞区显示，并注明是问题还是权限；归属为 `bot` 的权限等待不进入"需要我"（需求 2.6）
 2. WHEN 会话进入 `failed`（出错） THEN System SHALL 在"需要我"的异常区显示，并给出错误码
 3. WHEN 外部会话进入 `completed` THEN System SHALL 在"需要我"的"待查看"区显示一项，不打断；被确认、会话重新开始或超过策略 `pluginWork.completedReviewHours` 后 SHALL 消失
 4. WHEN 会话进入 `interrupted` THEN System SHALL 不放进异常区；外部会话按策略 `pluginWork.interruptedZone` 处理（`ignore` 不显示、`review` 显示在"待查看"、`exception` 显示在异常区，默认 `review`），Bot 发起的会话 SHALL NOT 进"需要我"；任何情形都 SHALL NOT 推送
 5. WHEN 会话被中断 THEN System SHALL NOT 声称知道是谁中断的，界面只写"会话已被中断"
 6. WHEN 展示一项 THEN System SHALL 给出标题、原因类别、摘要、状态起点、工作区和归属
-7. WHEN 排序 THEN System SHALL 沿用既有分区优先级（异常、阻塞），并把"待查看"排在最后；同一分区内按状态起点从早到晚
+7. WHEN 排序 THEN System SHALL 沿用既有分区优先级（逾期待办、异常、阻塞），并把"待查看"（`review`）排在所有队列项（含今日待办与建议待办）之后的最末位置；同一分区内按状态起点从早到晚
 8. WHEN 所有者点击"确认已处理" THEN System SHALL 在该状态修订上不再显示这一项，且 SHALL NOT 对 DSH-WEB 做任何写操作
 9. WHEN 被确认的会话之后进入新的状态修订且该状态需要关注 THEN System SHALL 重新显示
 
@@ -209,7 +209,7 @@
 5. WHEN 请求体超过上限或不是合法的 JSON THEN System SHALL 拒绝，不保存
 6. WHEN 事件被接受 THEN System SHALL 先持久化再返回 2xx；内部暂时失败时 SHALL 返回 5xx，让 DSH-WEB 重试
 7. WHEN DSH-WEB 的 3 次快速重试用尽 THEN System SHALL 仍能通过后续的会话列表与问题查询同步恢复状态，不依赖 Webhook 一定送达
-8. WHEN 所有者查看账号设置 THEN System SHALL 显示该连接的 Webhook 接收地址（服务地址加固定路径，可复制）和配置步骤
+8. WHEN 所有者查看账号设置 THEN System SHALL 显示该连接的 Webhook 接收地址（服务地址加固定路径，可复制）和配置步骤；修改 `webhookSecret` 或 `excludedWorkspaceIds` 等仅影响工作项同步的字段时 SHALL NOT 断开已就绪的连接
 9. WHEN 所有者在服务设置里填写、修改或清空 Webhook 接收服务地址 THEN System SHALL 保存并立即用于所有连接显示的接收地址；地址和端口 SHALL NOT 在代码里写死，也 SHALL NOT 回退到 `127.0.0.1` 之类 DSH-WEB 所在机器访问不到的默认值；未设置时只显示路径并提示先设置
 10. WHEN 校验接收服务地址 THEN System SHALL 只要求它是不含用户名密码、查询串和片段的 `http` 或 `https` 地址（可带端口和路径前缀），内网 IP、主机名和公网域名均可；使用 `http` 且主机不是内网或本机地址时 SHALL 给出不阻塞的提示
 11. WHEN 收到通过验签的请求（包括所有者在 DSH-WEB 里点"发送测试"产生的 `webhook.test` 事件） THEN System SHALL 记录该连接最近一次收到 Webhook 的时间并在账号设置里显示，供所有者确认地址与密钥已配通；未通过验签的请求 SHALL NOT 更新该时间；未映射的事件类型 SHALL 返回 200 且不进入会话镜像

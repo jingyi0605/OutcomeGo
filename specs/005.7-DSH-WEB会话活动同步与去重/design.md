@@ -1,6 +1,6 @@
 # 设计文档 - DSH-WEB 会话活动同步与去重
 
-状态：Approved（2026-12-05 所有者确认，第二版）
+状态：Approved（2026-12-06 复核修订；基于 2026-12-05 第二版补齐闭环缺口、代码对接与 3 项新增确认）
 
 ## 1. 概述
 
@@ -31,7 +31,7 @@
 
 - 后端：TypeScript（Bun），`apps/server`、`packages/messaging`、`packages/plugin-sdk`、`packages/contracts`、`packages/db`
 - 前端：桌面端 React（`apps/desktop`）
-- 数据存储：PostgreSQL，新增一张表、`PluginConnection` 上三列和 `AutomationWebhookSettings` 上一列，迁移沿用 `packages/db/prisma/migrations`
+- 数据存储：PostgreSQL，新增一张表、`PluginConnection` 上四列和 `AutomationWebhookSettings` 上一列，迁移沿用 `packages/db/prisma/migrations`
 - 认证授权：所有者路由；会话列表等工具沿用连接的 Bearer 令牌；Webhook 接收地址不走会话认证，只凭 HMAC 签名
 - 外部依赖：DSH-WEB（Codingns4DSH）的 Workspace MCP 工具和 Webhook，不新增后端工作
 - 插件规则：不得在 `apps/server` 写某个插件专属逻辑；DSH-WEB 的路径、事件名和枚举映射只写在 `plugin.json`
@@ -71,7 +71,7 @@
 | F9 | `session_questions` 返回该会话未回答的问题：`questions[]`（`callId`、`state`、问题文字与选项） | `tools.ts` 的 `listPendingQuestions` | 提问可以被轮询核对和自愈 |
 | F10 | 原生权限请求没有查询工具；`session_permission_status` 只对 `session_request_permission` 创建的请求有效 | `SKILL.md`、`tools.ts` | 权限等待只能靠启发式清除（需求 2.6） |
 | F11 | MCP 工具里没有中断运行中回合的工具：`message_cancel` 只取消还没离开 MCP 队列的消息，`message_prioritize` 明确"不打断当前回合" | `tools.ts` | Bot 通过插件无法中断会话，被中断几乎只可能来自所有者或系统（§3.5.2） |
-| F12 | `workspace_list` 返回 `workspaces[]`：`workspaceId`、`name`、`sessionCount`；**实测与源码都确认：被所有者隐藏的工作区仍然在返回里**。隐藏 ID 只存在 Codingns4DSH 的设置 `workspaceSessionEnhancement.hiddenWorkspaceIds`，Workspace MCP 的代码不引用它（对照实际设置，6 个隐藏 ID 中 4 个出现在列表里） | `tools.ts` 的 `listWorkspaces`、`workspaceRows`；`settings.ts`；2026-12-05 实测 | "未隐藏即跟踪"不能靠 `workspace_list` 直接实现：清单的范围块支持可选的隐藏标记 `hiddenWhen`，DSH-WEB 配套改动（任务 0.4）已完成，清单直接声明；旧版 DSH-WEB 没有该字段时等同于不隐藏，此时用账号级排除列表（需求 1.4） |
+| F12 | `workspace_list` 返回 `workspaces[]`：`workspaceId`、`name`、`sessionCount`；**v0.2.3-beta.7 实测与源码都确认：被所有者隐藏的工作区仍然在返回里**。隐藏 ID 只存在 Codingns4DSH 的设置 `workspaceSessionEnhancement.hiddenWorkspaceIds`，旧版 Workspace MCP 不引用它（对照实际设置，6 个隐藏 ID 中 4 个出现在列表里） | `tools.ts` 的 `listWorkspaces`、`workspaceRows`；`settings.ts`；2026-12-05 实测 | 清单的范围块支持可选的隐藏标记 `hiddenWhen`，DSH-WEB 配套改动（任务 0.4）已合入 `main` 并随 `v0.2.3-beta.8` 发布，清单直接声明；旧版 DSH-WEB 没有该字段时等同于不隐藏，此时用账号级排除列表（需求 1.4） |
 | F13 | `session_list` 默认 `limit = 50`、最大 100，带 `hasMore`，按 `updatedAt` 倒序；返回隐藏工作区里的会话；Bot 创建的会话带 `agentId`；一次 `limit = 100` 取完 70 个会话约 0.4 秒 | 实测 | 同步一轮开销很小；范围过滤必须在宿主做 |
 | F14 | `session_list` 的 `updatedAt` 是**回合开始时间**（用户消息进入的时间），回合运行中和完成后都不变，新回合开始才前进；`session_history` 的最后文本消息时间随回答前进，但长时间执行工具期间不变 | 实测 | 不能把 `updatedAt` 当作"代理有新活动"；权限清除规则据此调整（§3.5.1 R5） |
 | F15 | `session.completed` 的 Webhook 比 `session_list` 翻成 `idle` 早 0.25 至 1.2 秒（3 次实测） | 实测 | 终态边沿到达时列表可能仍是 `running`；R5' 要求最近活动时间晚于边沿才取代，Webhook 触发的提前同步延后不少于 2 秒 |
@@ -114,7 +114,7 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 
 | 模块 | 职责 | 输入 | 输出 |
 | --- | --- | --- | --- |
-| `plugin-sdk` 清单校验 | 校验 `workTracking` 声明；把需对 Bot 隐藏的工具并入 `connectorHostTools` | 插件清单 | 通过或拒绝 |
+| `plugin-sdk` 清单校验 | 校验 `workTracking` 声明（`scope/list/questions` 工具对 Bot 保持可见，不并入 `connectorHostTools`） | 插件清单 | 通过或拒绝 |
 | `PluginWorkSyncer`（`apps/server/src/services/plugin/work-sync.ts`，新） | 到期选择连接、条件占用、取范围、拉会话列表、核对问题、归约状态、写同步时间、归属评估、发变更信号 | 已安装且 ready 的连接 | 会话镜像、`workSyncedAt` |
 | `PluginWebhookReceiver`（`apps/server/src/services/plugin/work-webhook.ts`，新） | 验签、时间戳容差、去重、持久化边沿、转成 `plugin` 事件、请求提前同步 | HTTP 请求 | 2xx、4xx、5xx |
 | `PluginWorkAttribution`（`apps/server/src/services/plugin/work-attribution.ts`，新） | 用 `PluginInvocation` 判定会话归属，解析请求根和目标 | 镜像行 | `origin`、`botId`、`runId`、`requestRunId`、`outcomeId` |
@@ -130,23 +130,24 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 
 1. `PluginWorkSyncer` 每 15 秒检查一次到期连接：ready、installed、清单声明 `workTracking`、距上次 `workPolledAt` 已满间隔。间隔默认取清单的 `list.intervalSeconds`；该连接存在需关注的会话时取策略 `pluginWork.attentionSyncSeconds`（需求 5.2）。
 2. 用条件更新占用 `workPolledAt`，保证多进程下同一连接同一周期只同步一次（做法同 `pollConnection` 占用 `eventsPolledAt`）。
-3. 取范围：调用 `scope.tool`（`workspace_list`），去掉账号配置的排除工作区，得到工作区集合。
-4. 拉会话列表：调用 `list.tool`（`session_list`），翻最多有限页（实现常量，规模上限），丢弃范围外的、子代理的、空白的会话。
-5. 对镜像里处于运行或需关注状态的会话，调用 `questions.tool`（`session_questions`）核对未回答的问题，每次同步有上限（规模上限），超出的留到下个周期。
-6. 在一个事务里：对每个观察调用 `reducePluginWork`（§3.5.1），upsert 镜像；本次列表里没有的会话写 `goneAt`，重新出现的清除 `goneAt`；写 `workSyncedAt`、清空 `workSyncError`。
+3. 取范围：调用 `scope.tool`（`workspace_list`），过滤命中 `scope.hiddenWhen` 的工作区并去掉账号配置的排除工作区，得到活动工作区集合，同时持久化写入 `PluginConnection.workAllowedScopeIds`（供 Webhook 接收端跨进程与重启后过滤范围）。
+4. 拉会话列表：调用 `list.tool`（`session_list`），翻最多有限页（实现常量，规模上限），丢弃范围外的、子代理的、空白的会话；同时按 `list.waitingWhen` 标记列表里处于等待状态的会话。
+5. 对镜像里处于运行或需关注状态的会话，调用 `questions.tool`（`session_questions`）核对未回答的问题，每次同步有上限（规模上限），优先分配给 `list` 命中 `waitingWhen` 的会话与已有 `question` 状态的会话，超出的留到下个周期。
+6. 在一个事务里：对每个观察调用 `reducePluginWork`（§3.5.1），upsert 镜像；本次列表里没有的会话写 `goneAt`，重新出现的清除 `goneAt`；写 `workSyncedAt` 与 `workAllowedScopeIds`。
 7. 对归属未定的会话评估归属（§2.3.3）。
 8. 有变化时发出实时事件 `plugin_work.changed`（载荷只含连接 ID）。
 9. 调用 `PluginWorkNotifier`（§2.3.6）。
-10. 失败时保留原有镜像，写 `workSyncError`，同一连接 10 分钟内最多记一次日志；服务端答复"没有这个工具"时，把下次检查推迟 15 分钟，只记一次提示（做法同 005.4 §5.2）。
+10. 失败时保留原有镜像，只写限频日志（不落库 `workSyncError`），同一连接 10 分钟内最多记一次；服务端答复"没有这个工具"时，把下次检查推迟 15 分钟，只记一次提示（做法同 005.4 §5.2）。
 
 #### 2.3.2 Webhook 接收
 
-1. 所有者在 DSH-WEB 里创建 Webhook 目的地：地址填 OutcomeGo 账号设置里显示的接收地址（所有者先在服务设置里填好 DSH-WEB 所在机器能访问到的 OutcomeGo 服务地址，得到 `<服务地址>/api/plugin-webhooks/<连接 ID>`），可先点 DSH-WEB 的"发送测试"确认配通，事件勾选前 4 个，复制 DSH-WEB 生成的密钥，粘贴到 OutcomeGo 账号设置的 Webhook 密钥。
+1. 所有者先在服务设置里填好 DSH-WEB 所在机器能访问到的 OutcomeGo 服务地址，得到 `<服务地址>/api/plugin-webhooks/<连接 ID>`；在 DSH-WEB 里创建 Webhook 目的地（填该地址、勾选前 4 个事件）并复制 DSH-WEB 生成的密钥；回到 OutcomeGo 账号设置粘贴 Webhook 密钥并保存（修改 `webhookSecret` 或 `excludedWorkspaceIds` 不断开已就绪的连接）；最后在 DSH-WEB 里点"发送测试"（`webhook.test`）确认配通。
 2. DSH-WEB 在事件发生时 POST 到该地址。`PluginWebhookReceiver` 先限制请求体大小，再按清单声明从请求头取时间戳和签名，用连接保存的密钥校验 `sha256=HMAC(secret, "<timestamp>.<raw body>")`（常量时间比较）和时间戳容差；失败返回 401，不保存。
-3. 校验通过后解析 JSON；按清单的 `webhook.eventIdPath` 取事件标识，用 `idempotencyRecord`（作用域 `plugin-work-webhook`，键为连接 ID 加事件标识）去重，重复的返回 200。
-4. 按清单的映射取会话 ID、工作区、标题、事件类型、发生时间、摘要和关注对象；工作区不在范围内的丢弃（仍返回 200）。
-5. 在同一事务里持久化边沿并调用 `reducePluginWork`；然后返回 200。内部暂时失败返回 503，让 DSH-WEB 重试。
-6. 事务提交后：请求该连接的提前同步（延后不少于 2 秒，因为 Webhook 比列表翻成空闲早 0.25 至 1.2 秒，F15）；同时按 Spec 005.4 的约定把边沿转成 `plugin` 事件（`id = plugin:<插件>:<连接>:<事件标识>`，`kind` 为事件类型，`resourceId` 为会话 ID，`actor` 为 `agentId`，`text` 由标题与受限长度的摘要拼成）交给 `dispatchEventToAll`，订阅的 Bot 在秒级被唤醒。
+3. 校验通过后解析 JSON 并更新 `PluginConnection.webhookReceivedAt`；事件类型不在 `events` 映射表里（包括 `webhook.test`）的直接返回 200，不进镜像也不唤醒 routine。
+4. 对已映射事件，先按清单取工作区 ID，并对照 `PluginConnection.workAllowedScopeIds` 与 `excludedWorkspaceIds` 过滤：若尚未完成过首次同步（`workSyncedAt` 为空，无法确认隐藏工作区），或工作区不在允许范围内，则在读取标题/摘要之前直接丢弃（返回 200，冷启动时顺带安排一次同步），确保隐藏工作区的文字绝不落库（F20）。
+5. 按清单的 `webhook.eventIdPath` 取事件标识，用 `idempotencyRecord`（作用域 `plugin-work-webhook`，键为连接 ID 加事件标识）去重：已 `completed` 的重复请求直接返回 200。
+6. 按清单映射取会话 ID、标题、事件类型、发生时间、摘要和关注对象；在事务内持久化边沿并调用 `reducePluginWork`。
+7. 在返回 200 之前，按 Spec 005.4 的约定把边沿转成 `plugin` 事件（`id = plugin:<插件>:<连接>:<事件标识>`，`kind` 为事件类型，`resourceId` 为会话 ID，`actor` 为 `agentId`，`text` 由标题与受限长度的摘要拼成）交给 `dispatchEventToAll`（该函数纯 DB 写入且按 `RoutineExecution.dedupeKey` 幂等）；派发成功后把 `idempotencyRecord` 置为 `completed` 并返回 200，然后异步请求该连接的提前同步（延后不少于 2 秒，因为 Webhook 比列表翻成空闲早 0.25 至 1.2 秒，F15）。事务或派发暂时失败返回 503，让 DSH-WEB 重试，避免已回 200 后丢失 Bot 唤醒。
 
 #### 2.3.3 归属判定
 
@@ -172,7 +173,7 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 2. 下一次同步看到这个会话，归属判定命中，`origin = bot`，折叠到 Bot 当时的请求或目标下，活动区没有独立的一项（需求 6.2）。
 3. 如果该 Bot 有匹配这个会话的 `plugin` 触发器 routine，会话进入需关注状态后先走交接窗口（策略 `pluginWork.botHandoffMinutes`）：Webhook 到达时 Bot 已被秒级唤醒，自行 `session_answer` 或用请求进展向所有者升级；窗口内不在"需要我"显示，也不通知。
 4. 窗口结束后仍需关注：作为一项显示在"需要我"，标注"由 <Bot> 发起"。
-5. 如果所属请求本身已经在"需要我"里（请求进展为 blocked 且来源是用户或策略），会话条目被合并进请求的那一行，不再单独出现（需求 6.2、§3.5.2 规则 10）。
+5. 如果所属请求本身已经在"需要我"里（请求进展为 blocked 且来源是用户或策略），会话条目被合并进请求的那一行，不再单独出现（需求 6.2、§3.5.2 规则 14）。
 6. 会话完成或被中断：折叠在请求或目标下显示；`bot` 归属的 `completed`、`interrupted` 不进"需要我"（由 Bot 汇报，避免重复）。
 
 #### 2.3.6 通知
@@ -247,8 +248,8 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 - 路径：点分隔的对象键，数组下标用数字（`data.questions.0.text`）；取不到则为空
 - 判断：`{ path, equals }`，只比较字符串、数字、布尔值的全等
 - 事件表：键是事件类型，值给出目标状态、关注原因、关注对象路径、摘要路径，以及"某个关注对象值对应另一个状态"（`stateWhenRef`）
-- 可选的隐藏标记 `scope.hiddenWhen`：工作区项满足条件时视为隐藏，不跟踪。DSH-WEB 配套改动（任务 0.4，已在 DSH-WEB 源码工作区完成，待提交发版）让 `workspace_list` 在读得到设置时每项带 `hidden`，清单声明 `{ "path": "hidden", "equals": true }`；旧版 DSH-WEB 没有这个字段（F12），字段缺失等同于不隐藏，此时靠账号级排除列表
-- 可选的等待状态标记 `list.waitingWhen`：会话项满足条件时视为"等待所有者"。DSH-WEB 配套改动只对**未回答的问题**给出标记（`waiting: true`、`waitingReason: "question"`），清单声明 `{ "path": "waiting", "equals": true }`，让提问在列表里直接可见（Webhook 丢失时由列表发现）。**待批准请求仍没有标记**：DSH 本体没有可查询的待批准接口，权限等待仍按启发式清除（§3.5.1 R5）
+- 可选的隐藏标记 `scope.hiddenWhen`：工作区项满足条件时视为隐藏，不跟踪。DSH-WEB 配套改动（任务 0.4）已合入 `main` 并随 `v0.2.3-beta.8` 发布，让 `workspace_list` 在读得到设置时每项带 `hidden`，清单声明 `{ "path": "hidden", "equals": true }`；旧版 DSH-WEB 没有这个字段（F12），字段缺失等同于不隐藏，此时靠账号级排除列表
+- 可选的等待状态标记 `list.waitingWhen`：会话项满足条件时视为"等待所有者"。DSH-WEB `v0.2.3-beta.8` 对**未回答的问题**给出标记（`waiting: true`、`waitingReason: "question"`），清单声明 `{ "path": "waiting", "equals": true }`：同步器优先对命中 `waitingWhen` 的会话调用 `questions.tool` 核对（避免挤占每轮查询上限），在无 `questions.tool` 时也用于兜底发现等待状态。**待批准请求仍没有标记**：DSH 本体没有可查询的待批准接口，外部会话的权限等待仍按启发式清除（§3.5.1 R5）；`bot` 归属会话的权限等待因已被 DSH-WEB 自动拒绝（F17），在推导时直接忽略（§3.5.2 规则 12）
 - 签名方案：宿主内置有限的几种方案，本规格只新增 `hmac-sha256-timestamp-dot-body`；方案名是通用的，与 DSH-WEB 无关
 - 其余一律不支持；清单校验拒绝未知键，避免它变成脚本语言
 
@@ -256,7 +257,9 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 
 **范围解析**：排除列表按逗号、空白和换行切开，去空白、去重，最多 50 个，每个 ≤200 字符；超出部分丢弃并在设置页提示。
 
-**对 Bot 隐藏**：Webhook 接收地址不是 MCP 工具，Bot 看不到。`list.tool`、`questions.tool`、`scope.tool` 本身是 Bot 可见的只读工具，宿主与 Bot 各用各的，不需要隐藏。
+**配置保存不断联**：现有 `PluginConfiguration.save()`（`apps/server/src/services/plugin/configuration.ts`）会在 `configuration` 或 `credentials` 发生任意变更时 `stop()` 并将连接置为 `disconnected`。对于仅修改 `workTracking` 引用的字段（`excludeConfigKey`、`secretConfigKey`）且未改动传输/端点/认证凭据的保存，必须跳过断开流程，保持连接处于 `ready`，否则所有者粘贴密钥后无法立即通过 `webhook.test` 验通。
+
+**对 Bot 隐藏**：Webhook 接收地址不是 MCP 工具，Bot 看不到。`list.tool`、`questions.tool`、`scope.tool` 本身是 Bot 可见的只读工具，宿主与 Bot 各用各的，不需要隐藏（不得并入 `connectorHostTools`）。
 
 ### 3.2 数据源与映射
 
@@ -264,8 +267,8 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 
 | 数据源 | 调用 | 给宿主的信息 | 局限 |
 | --- | --- | --- | --- |
-| 范围 | `workspace_list` | 未隐藏（以 DSH 返回为准）的工作区及名称 | 是否排除隐藏工作区需实测（F12） |
-| 会话列表 | `session_list`，不指定 `workspaceId`，翻有限页 | `running`/`idle`、最近活动时间、标题、`agentId`、是否子代理或空白 | 看不出完成、出错、被中断、等待回答 |
+| 范围 | `workspace_list` | 未隐藏的工作区及名称（DSH-WEB `v0.2.3-beta.8` 提供 `hidden` 字段；旧版由排除列表兜底） | 旧版 DSH-WEB 缺 `hidden` 字段 |
+| 会话列表 | `session_list`，不指定 `workspaceId`，翻有限页 | `running`/`idle`、最近活动时间、标题、`agentId`、是否子代理或空白、`waiting`（`v0.2.3-beta.8` 提问等待标记） | 看不出完成、出错、被中断、批准等待 |
 | 问题核对 | `session_questions(sessionId)` | 该会话未回答的问题及其 `callId` | 只覆盖提问，不覆盖权限 |
 | Webhook | DSH-WEB 主动 POST | 完成、出错、被中断、提问、请求权限的边沿，带摘要 | 可能丢；被中断只在 Agent 发起的回合才发（F6） |
 | 创建记录 | `PluginInvocation`（本地） | 哪个 Bot 的哪个运行创建了哪个会话 | 只覆盖通过 OutcomeGo 创建的会话 |
@@ -284,11 +287,13 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 | 2 | 请求体上限 64 KiB（DSH-WEB 自身上限 16 KiB） | 413 |
 | 3 | 取时间戳和签名头；时间戳为数字且与服务器时间相差不超过容差（实现常量，参照 `automation-webhooks.ts` 的 300 秒） | 401 |
 | 4 | 常量时间比较 `sha256=HMAC(secret, "<timestamp>.<raw body>")`；通过后更新 `PluginConnection.webhookReceivedAt` | 401 |
-| 5 | 解析 JSON；先取会话所在工作区，**不在范围内的先丢弃，再读取标题和摘要文字**（F20）；按映射取字段；事件类型不在 `events` 表里的（包括 `webhook.test`）不进镜像，直接返回 200。字段缺失时容忍（F4：测试事件的 `workspace.id` 为空串、`session` 为 null；人发起的回合没有 `agentId`、`messageId`） | 400（不合法），忽略的返回 200 |
-| 6 | `idempotencyRecord` 去重 | 重复返回 200 |
-| 7 | 事务内持久化边沿并归约 | 暂时失败返回 503 |
+| 5 | 解析 JSON；先检查事件类型是否在 `events` 表中，**未映射的事件类型（包括 `webhook.test`）直接返回 200，不读会话/工作区文字也不进镜像**。对已映射事件，先取工作区 ID 并核对 `PluginConnection.workAllowedScopeIds` 与 `excludedWorkspaceIds`：**首次同步完成前（`workSyncedAt` 为空）或不在允许范围内的先丢弃（返回 200；冷启动顺带安排一次同步），再读取标题和摘要文字**（F20）；字段缺失时容忍（F4：测试事件的 `workspace.id` 为空串、`session` 为 null；人发起的回合没有 `agentId`、`messageId`） | 400（不合法），忽略的返回 200 |
+| 6 | `idempotencyRecord` 去重（仅已 `completed` 的重复请求直接返回 200） | 重复返回 200 |
+| 7 | 事务内持久化边沿并归约，随后同步执行 `dispatchEventToAll` 唤醒订阅 routine；两者均成功后标记去重记录 `completed` 并返回 200，再异步安排延后 ≥2 秒的提前同步 | 暂时失败返回 503 |
 
 **响应不回显任何载荷内容。** 校验在读取字段之前完成；未通过校验的请求不进入任何业务逻辑（需求 11.1）。
+
+**账号配置视图暴露**：`PluginConfiguration.get()`（`PluginConfigurationView`，`packages/contracts/src/plugin-management.ts`）与连接视图（`PluginConnectionView`、`apps/server/src/services/plugin/values.ts`、`queries.ts`）需要新增可选字段暴露该连接是否支持工作项 Webhook、固定路径、按服务地址拼出的完整接收地址（未设置服务地址时为 `null`）以及 `webhookReceivedAt`，供账号设置页展示与轮询刷新。
 
 **接收地址的设置与显示**：
 
@@ -324,7 +329,7 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 | `listUpdatedAt` | `timestamptz?` | 最近一次列表观察的最近活动时间 |
 | `baselineUpdatedAt` | `timestamptz?` | 首次观察到当前需关注状态时列表里的 `updatedAt`（它是回合开始时间，F14），用来判断此后是否开始了新回合 |
 | `idleStreak` | `integer` | 连续几次同步看到空闲，用于判定 `ended` |
-| `observedAt` | `timestamptz` | 最近一次在列表中出现 |
+| `observedAt` | `timestamptz?` | 最近一次在列表中出现（由 Webhook 边沿新建、尚未被列表看到时可为空） |
 | `goneAt` | `timestamptz?` | 不再出现于列表的时间 |
 | `origin` | `text` | `bot` 或 `external` |
 | `botId`、`runId`、`requestRunId`、`outcomeId` | `uuid?` | 归属信息，来自调用记录 |
@@ -336,7 +341,7 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 
 索引：`(connectionId, goneAt, state)`、`(botId)`、`(requestRunId)`、`(outcomeId)`。
 
-**`PluginConnection` 新增三列**（做法同 `eventsPolledAt`）：`workPolledAt timestamptz?`（周期占用）、`workSyncedAt timestamptz?`（最近一次成功同步）、`webhookReceivedAt timestamptz?`（最近一次通过验签的请求到达时间，含测试事件，供设置页确认配通）。同步失败原因 `workSyncError` 只写日志，不进库，避免暴露细节。
+**`PluginConnection` 新增四列**（做法同 `eventsPolledAt`）：`workPolledAt timestamptz?`（周期占用）、`workSyncedAt timestamptz?`（最近一次成功同步）、`webhookReceivedAt timestamptz?`（最近一次通过验签的请求到达时间，含测试事件，供设置页确认配通）、`workAllowedScopeIds Json?`（最近一次成功调用 `scope.tool` 后过滤掉隐藏与排除工作区得到的允许工作区 ID 数组，供 Webhook 接收端跨进程与重启后做范围过滤）。同步失败原因只写限频日志，不进库，避免暴露细节。
 
 **服务设置新增一列**：`AutomationWebhookSettings.pluginWebhookBaseUrl text?`（§3.3），与 `publicUrl` 同在 `id = "global"` 的单例行上，互不影响。
 
@@ -357,14 +362,15 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 | # | 观察 | 条件 | 结果 |
 | --- | --- | --- | --- |
 | R1 | `edge` 提问 | 边沿比 `edgeOccurredAt` 新或相等且未处理过 | `state = waiting_owner`，`attention = question`，`attentionRef = callId` |
-| R2 | `edge` 请求权限 | 同上 | `state = waiting_owner`，`attention = permission`，`attentionRef = requestId`；记录基线（取下一次列表观察的 `listUpdatedAt`） |
+| R2 | `edge` 请求权限 | 同上 | `state = waiting_owner`，`attention = permission`，`attentionRef = requestId`；立即记录基线 `baselineUpdatedAt = row.listUpdatedAt ?? null`（仅当行为 Webhook 新建且 `baselineUpdatedAt` 为空时，由下一次列表观察补填 `listUpdatedAt`） |
 | R3 | `edge` 出错 | `errorCode` 命中映射的 `stateWhenRef`（`SESSION_ABORTED`） | `state = interrupted` |
 | R3' | `edge` 出错 | 其他 | `state = failed`，`attention = error`，`attentionRef = errorCode` |
 | R4 | `edge` 完成 | 同 R1 | `state = completed` |
-| R5 | `list` 运行中 | 当前为 `waiting_owner` + `permission`，且 `listUpdatedAt` 晚于 `baselineUpdatedAt`（新回合已开始） | 视为已处理：`state = working` |
-| R5' | `list` 运行中 | 当前为 `completed`、`failed`、`interrupted`、`ended`、`idle`，且 `listUpdatedAt` 晚于该状态对应边沿的发生时间 `edgeOccurredAt`（没有边沿时晚于 `stateSince`） | 被新回合取代：`state = working` |
-| R5b | `list` 运行中 | 当前为 `completed`、`failed`、`interrupted`，但 `listUpdatedAt` 不晚于 `edgeOccurredAt`（列表比 Webhook 晚翻转，F15） | 不变：保持该终态 |
-| R5'' | `list` 运行中 | 当前为 `waiting_owner` + `question` | 不变，由 R7 决定 |
+| R5 | `list` 运行中 | 当前为 `waiting_owner` + `permission`，且 `baselineUpdatedAt` 非空且 `listUpdatedAt` 晚于 `baselineUpdatedAt`（新回合已开始） | 视为已处理：`state = working` |
+| R5' | `list` 运行中 | 当前为 `ended`、`idle`，或为 `completed`、`failed`、`interrupted` 且此前 `listStatus` 已为 `idle`（F15 竞态已结束），或 `listUpdatedAt` 晚于 `edgeOccurredAt`（两侧均为 DSH-WEB 同源时钟） | 被新回合取代：`state = working` |
+| R5b | `list` 运行中 | 当前为 `completed`、`failed`、`interrupted`，此前 `listStatus !== "idle"`，且 `listUpdatedAt` 不晚于 `edgeOccurredAt`（列表比 Webhook 晚翻转，F15） | 不变：保持该终态 |
+| R5'' | `list` 运行中 | 当前为 `waiting_owner` + `question` | 若连接声明了 `questions` 工具则不变、由 R7 决定；否则若 `list` 带有 `waitingWhen` 且不再满足，视为已处理转 `working` |
+| R5w | `list` 运行中且命中 `waitingWhen` | 未声明 `questions` 工具，且当前非 `waiting_owner` | 兜底：`state = waiting_owner`，`attention = question`，`attentionRef = "list_waiting"`（声明了 `questions` 工具时仅用于优先调度 R7 核对，由 R7' 写入真实 `callId`） |
 | R6 | `list` 空闲 | 当前为 `working`；`idleStreak` 加一，达到 2 且期间没有终态边沿 | `state = ended` |
 | R6' | `list` 空闲 | 当前为 `waiting_owner` + `permission` | 回合已结束：视为已处理，`state = idle` |
 | R7 | `questions` | 当前为 `question`，且 `attentionRef` 不在未回答列表 | 视为已处理：运行中则 `working`，否则 `idle` |
@@ -374,7 +380,7 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 **说明与已知局限：**
 
 - R5、R6'（权限清除）是启发式，而且比预想的弱：DSH-WEB 没有权限查询工具（F10），`updatedAt` 是回合开始时间（F14），所以批准发生在回合**中途**时，会话仍是 `running` 且 `updatedAt` 不变，宿主发现不了，状态会保留到回合结束（转空闲或收到 `completed`）或新回合开始。这正是"过期状态残留"。DSH-WEB 配套改动（任务 0.4）只给**提问**加了等待标记，批准等待在 DSH 本体没有可查询的接口（只有 `approval/asked` 事件，没有已处理事件），所以这一项**无法根治**，作为已知局限保留。另外 `permission_requested` 到达时请求可能已被自动拒绝（F17），所以权限项只在启用了批准提示的会话里才有实际意义
-- R5' 与 R5b 保护终态边沿：Webhook 比列表翻转早 0.25 至 1.2 秒（F15），若不看最近活动时间，Webhook 触发的提前同步会把刚到的完成边沿抹掉。`updatedAt` 是回合开始时间（F14），新回合开始它必然前进，所以"晚于边沿发生时间"正好表示新回合已开始
+- R5' 与 R5b 保护终态边沿并避免跨机时钟偏差：Webhook 比列表翻转早 0.25 至 1.2 秒（F15），若不看最近活动时间，Webhook 触发的提前同步会把刚到的完成边沿抹掉。`updatedAt` 是回合开始时间（F14），与 `edgeOccurredAt` 同属 DSH-WEB 时钟，新回合开始必然晚于上一回合的边沿时间；而对 `ended`/`idle` 或 `listStatus` 已经翻成 `idle` 的终态行，F15 空档已经结束，列表再次看到 `running` 直接恢复 `working`，无需把 DSH-WEB 的 `listUpdatedAt` 与 OutcomeGo 本机生成的 `stateSince` 跨时钟比较
 - R6 的 `ended` 同时覆盖"Webhook 丢失"和"所有者在界面里自己中断了回合"（F6，后者没有 Webhook）。两者无法区分，所以 `ended` 只显示在活动里，不进"需要我"，不通知
 - 边沿乱序时只采纳发生时间更新的；完全相同的边沿按事件标识去重（§3.3）
 - `interrupted` 不声称知道是谁中断的（需求 4.5）
@@ -398,18 +404,20 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 | 9 | `state = interrupted`，`origin = external`，`ackedRevision ≠ revision`，在 `completedReviewHours` 内，策略 `pluginWork.interruptedZone` 为 `review` 或 `exception` | `display = interrupted`；进相应分区 |
 | 10 | `state = interrupted`，其余情况 | `display = interrupted`；不进"需要我" |
 | 11 | `state` 为 `waiting_owner` 或 `failed`，`ackedRevision = revision` | 显示原状态；不进"需要我" |
-| 12 | 同上，`origin = bot`，`botSubscribed`，且 `now < stateSince + pluginWork.botHandoffMinutes` | 显示原状态并标"Bot 处理中"；不进"需要我"；`handoffUntil` 为窗口结束时间 |
-| 13 | 同上，`origin = bot`，`requestInNeedsMe` | 显示原状态；不进"需要我"（合并进请求那一行） |
-| 14 | `state = waiting_owner` | 进"需要我"的 `blocked` 区 |
-| 15 | `state = failed` | 进"需要我"的 `exception` 区 |
+| 12 | `state = waiting_owner`，`attention = permission`，`origin = bot` | 显示原状态；不进"需要我"（MCP 创建的会话禁用批准提示并自动拒绝，F17，所有者已确认忽略） |
+| 13 | `state` 为 `waiting_owner` 或 `failed`，`origin = bot`，`botSubscribed`，且 `now < stateSince + pluginWork.botHandoffMinutes` | 显示原状态并标"Bot 处理中"；不进"需要我"；`handoffUntil` 为窗口结束时间 |
+| 14 | 同上，`origin = bot`，`requestInNeedsMe` | 显示原状态；不进"需要我"（合并进请求那一行） |
+| 15 | `state = waiting_owner` | 进"需要我"的 `blocked` 区 |
+| 16 | `state = failed` | 进"需要我"的 `exception` 区 |
 
 **分区**：`NeedsMeZone` 增加 `review`，`ZONE_RANK` 为 `exception 0`、`blocked 1`、`review 2`；`compareNeedsMe` 的其余规则不变（同分区按 `since` 从早到晚，再按键）。`needsMeZone` 对请求状态的行为不变。
 
 **说明：**
 
 - 规则 2 优先于后面所有规则：同步中断时，所有需关注条目一起退出"需要我"（需求 5.4）
-- 规则 12 不看订阅里的事件类型过滤，只看资源和触发方是否匹配。极端情况下 Bot 只订阅了"完成"事件，失败的显示会被延后一个交接窗口，之后照常显示。这个窗口有界，换来推导的通用性
-- 规则 12、13 只对 `origin = bot` 生效；外部会话即使被 Bot 订阅，所有者自己建的会话照常显示
+- 规则 12 消除 MCP 会话权限误报：DSH-WEB 对 MCP 创建的会话禁用批准提示并立即自动拒绝，但仍会发出 `permission_requested` Webhook（F17）；因此 `origin = bot` 的权限等待不进"需要我"也不触发推送
+- 规则 13 不看订阅里的事件类型过滤，只看资源和触发方是否匹配。极端情况下 Bot 只订阅了"完成"事件，失败的显示会被延后一个交接窗口，之后照常显示。这个窗口有界，换来推导的通用性
+- 规则 12、13、14 只对 `origin = bot` 生效；外部会话即使被 Bot 订阅，所有者自己建的会话照常显示
 
 ### 3.6 归属与折叠规则
 
@@ -417,8 +425,8 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 
 | 归属 | 判定 | 活动视图 | "需要我" | 通知 |
 | --- | --- | --- | --- | --- |
-| `bot` 且找到请求根或目标 | 调用记录命中创建者 | 折叠在该请求或目标下，显示数量和状态汇总，详情可展开 | 经 §3.5.2 规则 12、13 过滤后才显示 | 经确认窗口、交接窗口 |
-| `bot` 但请求已结束且无目标 | 同上，解析不到存活的请求根 | 作为孤立会话独立显示，标注发起的 Bot | 同上 | 同上 |
+| `bot` 且找到请求根或目标 | 调用记录命中创建者 | 折叠在该请求（`ActivityItem.foldedWork`）或目标（`ActivityResponse.outcomeFoldedWork`）下，显示数量和状态汇总，详情可展开 | 经 §3.5.2 规则 12、13、14 过滤后才显示 | 经确认窗口、交接窗口 |
+| `bot` 但请求已结束且无目标 | 同上，解析不到存活的请求根 | 作为孤立会话独立显示，标注发起的 Bot | 同上（仍按 `bot` 规则，不按外部会话规则） | 同上（仍按 `bot` 规则） |
 | `external` | 调用记录未命中 | 独立的一项，来源标注 DSH-WEB 与工作区 | 按 §3.5.2 | 不推送（本阶段外部会话只显示在视图里） |
 | 未定 | 同步周期内同时有创建调用在运行 | 先按 `external` 显示 | 先按 `external` 的规则推导，但不通知 | 不通知 |
 
@@ -437,12 +445,14 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 ```ts
 pluginWork?: PluginWorkActivityItem[];
 pluginWorkSync?: PluginWorkSyncStatus[];
+/** 按目标 ID 汇总折叠在目标下的 Bot 会话（做法同 outcomeDigests，避免挂在多条 goal_task 上重复计数或无 goal_task 时丢失）。 */
+outcomeFoldedWork?: Record<string, FoldedPluginWorkSummary>;
 ```
 
-**`ActivityItem`（请求、目标任务）新增：**
+**`ActivityItem`（请求项）新增：**
 
 ```ts
-foldedWork?: { total: number; working: number; waitingOwner: number; failed: number; completed: number };
+foldedWork?: FoldedPluginWorkSummary; // { total: number; working: number; waitingOwner: number; failed: number; completed: number }
 ```
 
 **`NeedsMeResponse` 新增：**
@@ -477,7 +487,7 @@ DSH-WEB 的会话地址：列表和 Webhook 都不提供会话的打开地址，
 - `GET /api/activity`、`GET /api/needs-me`：返回上述字段；读取时若镜像距 `workSyncedAt` 超过 `pluginWork.readRefreshSeconds`，异步请求一次限时刷新（不阻塞，不重复排队）。只读本地镜像（非功能需求 1.2）。
 - `POST /api/plugin-work/:id/acknowledge`：请求体 `{ "revision": <整数> }`。仅所有者。`revision` 等于当前修订则写 `ackedRevision` 并返回 200；不相等返回 409 `revision_changed`，客户端重新读取。重复确认幂等。不对 DSH-WEB 发出任何调用（需求 4.8）。
 - `GET /api/plugin-work?requestRunId=&outcomeId=`：返回折叠在某个请求或目标下的会话列表，供展开详情；仅所有者。
-- 实时事件主题 `plugin_work.changed`：做法同 `goal.progress.updated`，载荷只含连接 ID。
+- 实时事件主题 `plugin_work.changed`（在 `packages/contracts/src/event-protocol.ts` 导出 `PLUGIN_WORK_CHANGED_TOPIC`）：做法同 `GROUP_TASK_CHANGED_TOPIC`（`channel.group_tasks.changed`），载荷只含连接 ID；须加入 `packages/client-core/src/sync.ts` 的 `shouldRefreshForEvent` 忽略列表（避免触发全量聊天快照重载），并在 `apps/desktop/src/renderer/lib/outcome-events.ts` 触发 `notifyList(false)` 刷新仪表盘。
 - 以上除 Webhook 接收外，所有路由只经所有者认证提供，不进入任何 Bot 工具（需求 10.1）。
 
 ### 3.8 通知
@@ -496,16 +506,16 @@ DSH-WEB 的会话地址：列表和 Webhook 都不提供会话的打开地址，
 **通知事实：**
 
 - `ChannelNotification.kind = "plugin_work"`，事实键 `plugin_work:<connectionId>:<批次摘要>`；批次摘要由本批各会话的 `externalId:revision` 排序后取哈希。同一批重放得到同一个键，`skipDuplicates` 保证至多一条。
-- 载荷：`schemaVersion`、`kind`、`category: "action"`、`factKey`、`botId`、`channelId`、`count`、`items[]`（`id`、`state`、`attention`）、受限长度的标题列表。
+- 载荷：`schemaVersion`、`kind`、`category: "action"`、`factKey`、`notificationSequence`、`botId`、`channelId`、`count`、`items[]`（`id`、`state`、`attention`）、受限长度的标题列表。
 - **文字**：固定模板，例如"DSH-WEB 有 N 个会话需要你处理"，附最多几个标题（受限长度）；不含摘要原文（需求 7.7）。
-- 推送载荷类型要并入 `packages/messaging` 与 `packages/contracts/src/notification-content.ts` 现有的联合类型，`plugin-notifications/render.ts` 增加这一类的渲染。
+- 推送载荷类型要并入 `packages/messaging` 与 `packages/contracts/src/notification-content.ts` 现有的联合类型，`plugin-notifications/render.ts` 增加这一类的渲染；**同时在 `packages/messaging/src/notification-delivery.ts` 的 `notificationFactIsCurrent` 中新增 `"plugin_work"` 分支**（校验 `ChannelNotification.revoked`、`lastReadNotificationSequence` 与 `mutedThroughNotificationSequence`），确保推送与钉钉/飞书分派器均能正确判断可投递性。
 
 **按修订去重**：同事务内写行的 `notifiedRevision`；会话修订前进（状态再次变化）才可能再次通知。重启后从数据库继续，不会重复（非功能需求 2.1）。
 
 **撤销**：同步后找出 `notifiedFactKey` 非空、但按 §3.5.2 已不再需要关注的行：
 
 1. 该事实下仍有需要关注的行时，保留通知；
-2. 全部清除且通知未读（`sequence` 大于 `ChannelReadState.lastReadNotificationSequence`）时，`ChannelNotification.revoked = true`，并取消尚未发出的推送投递（沿用 `outcome-decisions.ts` 解决决策时撤销通知的做法）；
+2. 全部清除且通知未读（`sequence` 大于 `ChannelReadState.lastReadNotificationSequence`）时，`ChannelNotification.revoked = true`，并**同时取消 `topic = "push.notification"` 和 `topic = "plugin.notification"`（钉钉/飞书）** 中尚未发出的 `outboxDelivery`（按 `payload.factKey` 匹配）；
 3. 已读的通知不改动。
 
 ### 3.9 策略设置
@@ -532,13 +542,14 @@ DSH-WEB 的会话地址：列表和 Webhook 都不提供会话的打开地址，
 覆盖需求：3、4、5、11.8
 
 - `apps/desktop/src/renderer/client/outcome-api.ts`：新增类型和 `acknowledgePluginWork`；`needsMe`、`activity` 返回新增字段；字段不存在视为服务端不支持，不显示会话区域（需求 9.4）。
-- `dashboard-state.ts`：`QueueEntry` 增加 `{ kind: "plugin_work"; key; item }`；`needsMeQueue` 按分区（含 `review`）和 `since` 排序，按键去重。
+- `dashboard-state.ts`：`QueueEntry` 增加 `{ kind: "plugin_work"; key; item }`；`needsMeQueue` 按以下全队列顺序混排并按键去重：逾期待办 → 异常区（请求 `exception` 与 `plugin_work` `exception`）→ 阻塞区（收件箱步骤、请求 `blocked` 与 `plugin_work` `blocked` 按 `since` 交错）→ 非逾期待办（今日/跟进/建议）→ **`plugin_work` `review`（待查看，排在全队列最末）**。
 - "需要我"行：来源标签"DSH-WEB · 工作区名"；原因类别标签（问题、权限、出错、中断、完成）；摘要按纯文本显示并标注"来自 DSH-WEB"；按钮"确认已处理"。被中断的只写"会话已被中断"，不写原因。
-- 活动区：外部会话按"DSH-WEB · 工作区名"分组，不再放进某个 Bot 分组（`groupActivityByBot` 增加按来源分组的分支，沿用群任务无 Bot 的先例）；请求和目标任务卡片在 `foldedWork` 非空时显示一行汇总（"含 2 个 DSH-WEB 会话：1 个进行中、1 个等待回答"），可展开。
+- 活动区：外部会话按"DSH-WEB · 工作区名"分组，不再放进某个 Bot 分组（`groupActivityByBot` 增加按来源分组的分支，沿用群任务无 Bot 的先例）；请求卡片在 `foldedWork` 非空时、目标卡片在 `outcomeFoldedWork[outcomeId]` 非空时显示一行汇总（"含 2 个 DSH-WEB 会话：1 个进行中、1 个等待回答"），可展开。
 - 同步状态：`pluginWorkSync` 里 `stale` 为真时，活动分组标题旁显示"状态未知，最后同步 N 分钟前"，"需要我"区顶部显示一行非打断的提示"DSH-WEB 同步中断"；`webhook` 为假时提示"未配置 Webhook，只能看到进行中和提问"。
-- 账号设置页：在插件账号设置里显示该连接的 Webhook 接收地址（可复制，由服务设置里的接收服务地址加固定路径得到）、配置步骤、"Webhook 密钥"输入框、"不跟踪的工作区"输入框，以及"最近一次收到 Webhook：N 分钟前"；服务地址未设置时提示先到 Settings > Server 填写，并提供跳转入口。
+- 账号设置页：在插件账号设置（`plugin-settings-detail.tsx`、`plugins/plugin-accounts.tsx`）里显示该连接的 Webhook 接收地址（可复制，由服务设置里的接收服务地址加固定路径得到）、配置步骤、"Webhook 密钥"输入框、"不跟踪的工作区"输入框，以及"最近一次收到 Webhook：N 分钟前"；服务地址未设置时提示先到 Settings > Server 填写，并提供跳转入口。
 - Settings > Server：新增"Webhook 接收服务地址"输入框，做法同"Public webhook URL"（`automation-webhook-url.tsx`），保存即生效；`http` 配公网主机时显示不阻塞的提示。
-- 刷新：监听 `plugin_work.changed` 后重新读取；不轮询。
+- 策略文案：`apps/desktop/src/renderer/components/outcomego/settings/goal-policy-copy.ts` 对 `TaskPolicyKey` 有穷尽 `switch`，新增 `pluginWork.*` 策略键时需同步补齐文案以保持类型检查通过。
+- 刷新：在 `apps/desktop/src/renderer/lib/outcome-events.ts` 监听 `PLUGIN_WORK_CHANGED_TOPIC` 后调用 `notifyList(false)` 重新读取；不轮询。
 - 文案进入现有 i18n 目录；动画和减少动态效果偏好沿用活动区。
 
 ### 3.11 技能与插件文档
@@ -653,7 +664,7 @@ DSH-WEB 的会话地址：列表和 Webhook 都不提供会话的打开地址，
 ### 7.1 单元测试
 
 - `plugin-sdk`：`workTracking` 清单校验（路径与工具名的长度、`excludeConfigKey`/`secretConfigKey` 必须引用 `setup.fields`、`secretConfigKey` 必须是 secret、未知键被拒绝、间隔范围、事件表上限）
-- `contracts`：`reducePluginWork` 逐行覆盖 R1–R8（含边沿乱序、重复、丢失后自愈）；`derivePluginWorkDisplay` 逐行覆盖 §3.5.2 的 15 条规则及其顺序；`ZONE_RANK` 与 `compareNeedsMe`；策略键的校验与默认值
+- `contracts`：`reducePluginWork` 逐行覆盖 R1–R8、R5'、R5b、R5w（含边沿乱序、重复、丢失后自愈、基线即时采样）；`derivePluginWorkDisplay` 逐行覆盖 §3.5.2 的 16 条规则及其顺序；`ZONE_RANK` 与 `compareNeedsMe`；策略键的校验与默认值
 - `apps/server`：映射取值（点路径、数组下标、缺失）、列表项过滤（子代理、空白、范围外）、Webhook 验签（正确、篡改、过期、缺头、错误密钥、常量时间比较）、签名方案、范围解析、归属匹配（`idPath` 取值、最近 200 条、运行中创建调用）、订阅匹配函数（只比较插件、资源、触发方）、通知批次摘要的稳定性
 
 ### 7.2 集成测试
@@ -706,32 +717,35 @@ DSH-WEB 的会话地址：列表和 Webhook 都不提供会话的打开地址，
 - **完成事件每回合一次**：`session.completed` 对每个回合结束都发，所有者在 DSH-WEB 里连续对话时，同一会话的"待查看"会随新回合反复刷新。缓解：同一会话只占一行；新回合开始即被取代（R5'）；"待查看"是最后一区且不推送。
 - **运行中的会话翻页**：`session_list` 按最近活动倒序、最大 `limit = 100`；本实例 70 个会话一页取完（F13）。会话数超过一页时翻有限页，更靠后的运行中会话可能翻不到，Webhook 边沿不依赖列表。
 - **DSH-WEB 版本差异**（已消除）：本机源码与所有者安装的同为 v0.2.3-beta.7（F19），源码结论即安装版本的行为。DSH-WEB 日后升级仍可能改变行为，任务 9.3 联调时复核一次。
-- **隐藏的工作区仍会被跟踪**：`workspace_list`、`session_list`、Webhook 都不区分隐藏（F12、F13、F20）。所有者设置里有 6 个隐藏 ID，其中 4 个在列表里，不处理的话 11 个隐藏会话会出现在活动里。缓解：DSH-WEB 配套改动（任务 0.4）已让 `workspace_list` 带 `hidden`，清单声明 `hiddenWhen` 后自动跟随；该改动发版之前，或所有者没升级 DSH-WEB 时，用账号级排除列表。
+- **隐藏的工作区仍会被跟踪**：旧版 DSH-WEB（v0.2.3-beta.7）的 `workspace_list`、`session_list`、Webhook 都不区分隐藏（F12、F13、F20）。缓解：DSH-WEB 配套改动（任务 0.4）已合入 `main` 并随 `v0.2.3-beta.8` 发布，让 `workspace_list` 带 `hidden`，清单声明 `hiddenWhen` 后自动跟随；未升级的旧版 DSH-WEB 仍由账号级排除列表兜底。
 - **竞态：Webhook 先于列表**（F15）：已由 R5'、R5b 和提前同步延后覆盖，任务 1.2 要有专门用例。
 - **提问与中断只有源码依据**：F18 的提问生命周期和被中断的 Webhook 规则（F6）没能现场验证，联调（任务 9.3）要用所有者在界面里发起的会话补测。
 - **接收地址的可达性**：DSH-WEB 所在机器必须能访问到所有者填写的接收服务地址。OutcomeGo 单方无法验证可达性，只能通过测试事件和"最近一次收到 Webhook"间接确认。现有的路由级 Webhook 设置只接受 HTTPS 公网地址，所以本规格另设可自由设置的接收服务地址（§3.3），地址和端口不写死。
 - **公网暴露面**：接收地址在预认证路径上。缓解：验签先于一切、请求体上限、不存在的连接统一 404、响应不回显内容；局域网部署时不需要对公网开放。
-- **Webhook 与未来的 `session_events` 重复**：两者的事件标识不同，若将来 `session_events` 上线且与 Webhook 同时启用，同一事件可能唤醒 routine 两次。缓解：配置了 Webhook 密钥的连接停用 `events` 轮询；上线时再评估。
+- **Webhook 与未来的 `session_events` 重复**：两者的事件标识不同，若将来 `session_events` 上线且与 Webhook 同时启用，同一事件可能唤醒 routine 两次。缓解：在 `PluginEventPoller` 中跳过已配置 `workTracking.webhook.secretConfigKey` 的连接（任务 3.2）。
 - **推送联合类型改动**：新增通知类型会触及 `messaging`、`contracts` 与插件通知渲染（钉钉、飞书等）。缓解：回归测试覆盖渲染；渠道不确定的外部会话本阶段不推送。
 - **移动端不显示**：现有移动端只展示"需要我"里的待办。已开启推送时手机仍会收到 Bot 发起会话的通知，但没有对应的列表。
 - **远端 computer 同步**：技能文档（`packages/plugins`）和契约（`packages/contracts`）的改动，要同步到远端 computer 并重建才对 Bot 生效；该操作会打断远端正在运行的 Bot 任务，必须先征得所有者同意（见 `AGENTS.md`）。
 
 ### 8.2 待确认项
 
-已由所有者确认（2026-12-04）：
+已由所有者确认（2026-12-04、2026-12-06）：
 
 - [x] 活动工作区 = DSH 中未隐藏的工作区，自动跟踪，不手工填写（见需求 1）
 - [x] 外部会话的完成放进最后一区"待查看"，不推送，可确认；Bot 发起的完成不进，由 Bot 汇报
 - [x] 被中断的默认显示位置：默认 `review`（"待查看"，不推送），先试用，之后按实际使用再调整；策略 `pluginWork.interruptedZone` 可改为 `ignore` 或 `exception`
 - [x] 外部会话本阶段不推送，只显示在视图里；以后若要推送再单独规划落点（候选：账号设置里增加"通知 Bot"，或走现有的钉钉、飞书通知订阅）
 - [x] Webhook 接收服务地址由所有者在服务设置里自由设置，地址和端口不写死（§3.3）；规格不预设 OutcomeGo 的局域网地址
+- [x] **Bot 发起会话的 `permission_requested`（2026-12-06 确认）**：MCP 创建的会话禁用批准提示并自动拒绝（F17），`origin = bot` 且 `attention = permission` 的状态直接忽略，不进"需要我"、不推送（§3.5.2 规则 12）
+- [x] **孤立 Bot 会话规则（2026-12-06 确认）**：请求结束后仍在运行的 `bot` 会话继续沿用 `bot` 规则（允许通知、走交接窗口、完成不进"待查看"，§3.6），同步修正场景矩阵 B10
+- [x] **“待查看（`review`）”区在桌面端队列的位置（2026-12-06 确认）**：排在“今日待办 / 建议待办”之后（全队列最末，§3.10）
 
 核实与待确认（已全部有结论）：
 
-- [x] **`workspace_list` 是否已排除隐藏的工作区**（F12）：2026-12-05 已实测，**没有排除**。结论：清单的范围块增加可选的隐藏标记，现阶段用账号级排除列表，建议做 DSH-WEB 配套改动（见下一项）
-- [x] **DSH-WEB 配套改动**（2026-12-05 所有者确认同时开始）：已在 DSH-WEB 源码工作区完成，未提交、未发版：(a) `workspace_list` 在读得到设置时每项带 `hidden`；(b) `session_list` 对运行中且有未回答问题的会话带 `waiting: true`、`waitingReason: "question"`。待批准请求的等待标记没有做，原因见 §8.1。DSH-WEB 新版本发布后，`dsh-web` 插件清单才能依赖这两个字段；发布前按降级方案运行
+- [x] **`workspace_list` 是否已排除隐藏的工作区**（F12）：2026-12-05 实测 v0.2.3-beta.7 **没有排除**。结论：清单的范围块增加可选的隐藏标记 `hiddenWhen`，旧版用账号级排除列表兜底，DSH-WEB 已发版补齐（见下一项）
+- [x] **DSH-WEB 配套改动**（任务 0.4，已合入并发布）：已合入 `CodingNS/data/dsh-codingns` 的 `main`（提交 `2e4dfa52`）并随 `v0.2.3-beta.8`（`a2e10a8a`）发布：(a) `workspace_list` 在读得到设置时每项带 `hidden`；(b) `session_list` 对运行中且有未回答问题的会话带 `waiting: true`、`waitingReason: "question"`。待批准请求的等待标记没有做，原因见 §8.1
 - [x] **映射语言的取舍**：采用清单里的声明式映射（本设计）；DSH-WEB 配套改动只增加两个可选字段，不引入统一的会话快照工具
-- [x] **`PluginInvocation.result` 的存储形态**（任务 0.2 已核实）：列为 `Json?`；MCP 返回（`structuredContent` 或 JSON 文本）的解析复用 `apps/server/src/services/plugin/events.ts` 里已有的取值函数，`createdBy.idPath = "sessionId"`（实测 `session_create` 返回顶层带 `sessionId`）
+- [x] **`PluginInvocation.result` 的存储形态**（任务 0.2 已核实）：列为 `Json?`；MCP 返回（`structuredContent` 或 JSON 文本）的解析从 `apps/server/src/services/plugin/events.ts`（约第 51 行 `parsePollResult`）拆出通用解包函数（`parsePollResult` 本身强校验 `body.events` 数组，不可直接调用），`createdBy.idPath = "sessionId"`（实测 `session_create` 返回顶层带 `sessionId`）
 - [x] **请求根解析**（任务 0.2 已核实）：沿用现有做法 `payload.taskContextRunId ?? run.id`（`startup-recovery.ts`）：先取创建调用所在运行的收件箱事件载荷里的 `taskContextRunId`，没有则该运行本身就是根
 - [x] **预认证路由的接入位置**（任务 0.2 已核实）：`apps/server/src/main.ts` 里 `/api/automation-hooks/:id` 在登录校验之前处理，新路由 `/api/plugin-webhooks/:connectionId` 放在它旁边，不经会话认证
 - [x] **订阅匹配函数**（任务 0.2 已核实）：`packages/messaging/src/automation-events.ts` 已有 `matchesAutomationEvent`；另加一个只比较插件、资源、触发方的函数，不改它的行为

@@ -1,6 +1,6 @@
 # 任务清单 - DSH-WEB 会话活动同步与去重（人话版）
 
-状态：Approved（2026-12-05；第二版：按 Webhook 加现有工具重排）
+状态：Approved（2026-12-06 复核修订；补齐代码对接任务与 3 项新增确认，0.4 已随 DSH-WEB v0.2.3-beta.8 发布标为 DONE）
 
 ## 这份文档是干什么的
 
@@ -21,7 +21,7 @@
 
 - 阶段 0 先做：设计里有几处只读源码得出的结论（权限等待的清除、`workspace_list` 是否排除隐藏工作区、Webhook 的真实投递），必须用真实 DSH-WEB 复核，再决定推导规则。
 - 阶段 1 的两个任务可以并行；阶段 2、3 依赖阶段 1；阶段 4 依赖 2.1；阶段 5 依赖阶段 2 至 4；阶段 6 依赖阶段 5；阶段 7 依赖 5.3；阶段 8 可在阶段 3 之后并行；阶段 9（验收）最后做。
-- OutcomeGo 端不要求改 DSH-WEB 后端；任务 0.4 的 DSH-WEB 配套改动已在其源码工作区完成（未提交、未发版），DSH-WEB 新版本发布前按降级方案运行（排除列表、权限等待保留到回合结束）。
+- OutcomeGo 端不要求改 DSH-WEB 后端；任务 0.4 的 DSH-WEB 配套改动已合入 `main` 并随 `v0.2.3-beta.8` 发布，接入旧版 DSH-WEB 时自动按降级方案运行（排除列表、权限等待保留到回合结束）。
 - 数据库测试一律用 `bash scripts/test-db.sh <测试路径>`，不要把测试库指向调试库（见 `AGENTS.md`）。
 
 ---
@@ -70,8 +70,8 @@
   - 对应需求：需求 1、4、7、11
   - 对应设计：§3.3、§3.8、§8.2
 
-- [ ] 0.4 DSH-WEB 配套改动
-  - 状态：IN_REVIEW（2026-12-05 DSH-WEB 源码工作区已改完并通过测试，未提交、未发版；只做了 `hidden` 和提问的 `waiting`，批准等待没有做；提交与发版需所有者单独确认）
+- [x] 0.4 DSH-WEB 配套改动
+  - 状态：DONE（2026-12-06 核实：已合入 `CodingNS/data/dsh-codingns` 的 `main` 提交 `2e4dfa52`，并随 `v0.2.3-beta.8` 提交 `a2e10a8a` 发布；只做了 `hidden` 和提问的 `waiting`，批准等待没有做）
   - 这一步到底做什么：在 Codingns4DSH（所有者自己的项目，本机源码在 `CodingNS/data/dsh-codingns`）里做两处小改动：(a) `workspace_list` 在读得到设置时每项增加 `hidden`，值取自设置 `workspaceSessionEnhancement.hiddenWorkspaceIds`；(b) `session_list` 对运行中且有未回答问题的会话增加 `waiting: true`、`waitingReason: "question"`。待批准请求没有标记（DSH 本体没有可查询的待处理接口）。OutcomeGo 端不依赖它们：清单里的 `scope.hiddenWhen`、`list.waitingWhen` 缺省时按降级方案运行。
   - 做完你能看到什么：被隐藏的工作区自动不被跟踪，不用手工维护排除列表；提问等待在回答后能被下一次同步清掉；批准等待仍按启发式在回合边界清除（已知局限，DSH 本体没有可查询的待批准接口）。
   - 先依赖什么：0.1
@@ -109,22 +109,24 @@
 
 - [ ] 1.2 共享契约：状态归约、展示推导、分区、策略键
   - 状态：TODO
-  - 这一步到底做什么：在 `task-overview.ts` 增加 `reducePluginWork`（R1–R8）、`derivePluginWorkDisplay`（15 条规则）、`PluginWorkActivityItem`、`PluginWorkNeedsMeItem`、`PluginWorkSyncStatus`、`foldedWork`，`NeedsMeZone` 增加 `review`；在 `task-policy.ts` 增加 `pluginWork` 分组和 8 个键（含 `interruptedZone` 枚举）。
-  - 做完你能看到什么：两个纯函数，对设计 §3.5 的每一行规则给出确定结果；策略键有范围校验和默认值。
+  - 这一步到底做什么：在 `task-overview.ts` 增加 `reducePluginWork`（R1–R8、R5'、R5b、R5w）、`derivePluginWorkDisplay`（16 条规则，含规则 12 忽略 `origin = bot` 的权限等待）、`PluginWorkActivityItem`、`PluginWorkNeedsMeItem`、`PluginWorkSyncStatus`、`FoldedPluginWorkSummary`、`ActivityResponse.outcomeFoldedWork`，`NeedsMeZone` 增加 `review`；在 `event-protocol.ts` 导出 `PLUGIN_WORK_CHANGED_TOPIC = "plugin_work.changed"`；在 `task-policy.ts` 增加 `pluginWork` 分组和 8 个键（含 `interruptedZone` 枚举），并**同步在桌面端 `goal-policy-copy.ts` 补齐 8 个新键的文案**（因该文件对 `TaskPolicyKey` 有穷尽 `switch`，不补齐会立刻破坏桌面端类型检查）。
+  - 做完你能看到什么：两个纯函数，对设计 §3.5 的每一行规则给出确定结果；策略键有范围校验、默认值和文案，不破坏工作区类型检查。
   - 先依赖什么：0.1、0.3
-  - 开始前先看：`requirements.md` 需求 2、3、4、5、7；`design.md` §3.5、§3.7、§3.9
+  - 开始前先看：`requirements.md` 需求 2、3、4、5、7；`design.md` §3.5、§3.7、§3.9、§3.10
   - 主要改哪里：
     - `packages/contracts/src/task-overview.ts`
     - `packages/contracts/src/task-policy.ts`
+    - `packages/contracts/src/event-protocol.ts`
+    - `apps/desktop/src/renderer/components/outcomego/settings/goal-policy-copy.ts`（同步补齐穷尽 `switch` 文案）
     - `packages/contracts/test/plugin-work.test.ts`（新）、`needs-me.test.ts`
-  - 这一步先不做什么：不接数据库；不改任何客户端
+  - 这一步先不做什么：不接数据库；不改仪表盘和设置页渲染组件
   - 怎么算完成：
-    1. R1–R8 每条至少一个用例，含边沿乱序、重复、Webhook 丢失后由问题核对自愈，以及终态边沿到达时列表仍显示运行（`updatedAt` 不晚于边沿）应保持终态、`updatedAt` 晚于边沿才被取代（R5'、R5b）
-    2. 15 条推导规则每条至少一个用例，并覆盖"规则 2 优先于其后所有规则"
+    1. R1–R8、R5'、R5b、R5w 每条至少一个用例，含边沿乱序、重复、Webhook 丢失后由问题核对自愈、R2 立即记录基线、以及 `ended`/`idle`/已见空闲终态在列表运行后直接恢复 `working`、`listStatus !== "idle"` 终态边沿须 `listUpdatedAt > edgeOccurredAt` 才被取代
+    2. 16 条推导规则每条至少一个用例，覆盖"规则 2 优先于其后所有规则"与规则 12（`origin = bot` + `permission` 不进"需要我"）
     3. `review` 区排在 `exception`、`blocked` 之后，原有排序用例不变
-    4. 策略键的范围、默认值、`resolveTaskPolicy` 行为有测试
+    4. 策略键的范围、默认值、`resolveTaskPolicy` 行为有测试，桌面端类型检查通过
   - 怎么验证：`cd packages/contracts && bun test test/plugin-work.test.ts test/needs-me.test.ts`
-  - 对应需求：需求 2、3、4、5、6、7
+  - 对应需求：需求 2、需求 3、需求 4、需求 5、需求 6、需求 7
   - 对应设计：§3.5、§3.7、§3.9
 
 ---
@@ -133,44 +135,45 @@
 
 - [ ] 2.1 数据库：会话镜像表与连接同步列
   - 状态：TODO
-  - 这一步到底做什么：新增 `outcomego_plugin_work_item` 表、`PluginConnection` 上的 `workPolledAt`、`workSyncedAt`、`webhookReceivedAt` 三列和 `AutomationWebhookSettings.pluginWebhookBaseUrl` 一列，并写迁移。
+  - 这一步到底做什么：新增 `outcomego_plugin_work_item` 表（`observedAt` 可空，兼容 Webhook 先于列表建行）、`PluginConnection` 上的 `workPolledAt`、`workSyncedAt`、`webhookReceivedAt`、`workAllowedScopeIds` 四列和 `AutomationWebhookSettings.pluginWebhookBaseUrl` 一列，并写迁移。
   - 做完你能看到什么：迁移可以在空库和已有库上执行；`(connectionId, externalId)` 唯一；删除连接时镜像被级联删除。
   - 先依赖什么：1.2
-  - 开始前先看：`design.md` §3.4、§4；`packages/db/prisma/migrations/` 里最近的迁移（例如 `202612010001_add_image_generation`）
+  - 开始前先看：`design.md` §3.4、§4；`packages/db/prisma/migrations/` 里最近的迁移（截至 2026-12-06 最新为 `202612060002_add_utility_and_routine_models`）
   - 主要改哪里：
     - `packages/db/prisma/schema.prisma`
-    - `packages/db/prisma/migrations/202612040001_add_plugin_work_items/`（新，序号按提交时的最新迁移顺延）
+    - `packages/db/prisma/migrations/` 下新增迁移目录（序号紧接当时最新迁移，勿复用已被占用的 `202612040001`）
     - `packages/db/test/`
   - 这一步先不做什么：不写同步逻辑
   - 怎么算完成：
     1. 迁移执行成功，`prisma` 客户端生成通过
     2. 唯一约束、级联删除、索引存在
   - 怎么验证：`bash scripts/test-db.sh packages/db/test`
-  - 对应需求：需求 2、5、非功能需求 2
+  - 对应需求：需求 2、需求 5、非功能需求 2
   - 对应设计：§3.4、§4.1
 
 - [ ] 2.2 映射取值与列表解析
   - 状态：TODO
-  - 这一步到底做什么：写纯函数：按清单的点路径取值；解析 `scope`、`list`、`questions` 的返回（截断标题和摘要、丢弃子代理和空白会话、丢弃范围外会话、数字时间转 ISO）；把排除列表文本解析成集合。
+  - 这一步到底做什么：从 `apps/server/src/services/plugin/events.ts` 拆出通用的 MCP 结果解包函数（`parsePollResult` 强校验 `body.events` 数组，不可直接调用），再写纯函数：按清单的点路径取值；解析 `scope`（含 `hiddenWhen`）、`list`（含 `waitingWhen`）、`questions` 的返回（截断标题和摘要、丢弃子代理和空白会话、丢弃范围外会话、数字时间转 ISO）；把排除列表文本解析成集合。
   - 做完你能看到什么：给定 DSH-WEB 的真实返回形状（F8、F9、F12），得到规整的会话观察；不合法的项被丢弃并给出警告。
   - 先依赖什么：0.1、1.1
-  - 开始前先看：`requirements.md` 需求 1、2、10.2；`design.md` §3.1、§3.2
+  - 开始前先看：`requirements.md` 需求 1、2、10.2；`design.md` §3.1、§3.2；`apps/server/src/services/plugin/events.ts`
   - 主要改哪里：
+    - `apps/server/src/services/plugin/events.ts`（拆出通用 MCP 结果解包函数）
     - `apps/server/src/services/plugin/work-mapping.ts`（新）
     - `apps/server/test/plugin/work-mapping.test.ts`（新）
   - 这一步先不做什么：不调用远端；不写数据库
   - 怎么算完成：
     1. 点路径覆盖缺失、数组下标、类型不符
-    2. 列表解析覆盖子代理、空白、范围外、缺字段、超长
+    2. 列表解析覆盖 `hiddenWhen`、`waitingWhen`、子代理、空白、范围外、缺字段、超长
     3. 结果同时支持 `structuredContent` 和 JSON 文本
   - 怎么验证：`cd apps/server && bun test test/plugin/work-mapping.test.ts`
-  - 对应需求：需求 1、2、10
+  - 对应需求：需求 1、需求 2、需求 10
   - 对应设计：§3.1、§3.2
 
 - [ ] 2.3 `PluginWorkSyncer`：按间隔同步并写镜像
   - 状态：TODO
-  - 这一步到底做什么：新增同步器：每 15 秒找到到期连接，条件占用 `workPolledAt`，取范围、拉会话列表、对运行中和需关注的会话核对问题，在一个事务里归约并 upsert 镜像、标记消失、写 `workSyncedAt`；失败时保留镜像并限频记日志；服务端没有工具时推迟 15 分钟；连接上有需关注会话时把间隔缩短为 `pluginWork.attentionSyncSeconds`。随服务启动，与 `PluginEventPoller` 并列。
-  - 做完你能看到什么：连接成功后，镜像表里出现并持续更新未隐藏工作区的会话；提问被问题核对发现和清除；断开 DSH-WEB 后镜像和同步时间保持不变。
+  - 这一步到底做什么：新增同步器：每 15 秒找到到期连接，条件占用 `workPolledAt`，取范围并把允许工作区 ID 持久化写入 `PluginConnection.workAllowedScopeIds`，拉会话列表、对运行中和需关注的会话核对问题（优先把每轮问题查询配额分配给 `list` 命中 `waitingWhen` 及已有 `question` 状态的会话），在一个事务里归约并 upsert 镜像、标记消失、写 `workSyncedAt`；失败时保留镜像并限频记日志（不落库失败原因）；服务端没有工具时推迟 15 分钟；连接上有需关注会话时把间隔缩短为 `pluginWork.attentionSyncSeconds`。随服务启动，与 `PluginEventPoller` 并列。
+  - 做完你能看到什么：连接成功后，镜像表里出现并持续更新未隐藏工作区的会话，`workAllowedScopeIds` 同步刷新；提问被问题核对发现和清除；断开 DSH-WEB 后镜像和同步时间保持不变。
   - 先依赖什么：2.1、2.2
   - 开始前先看：`requirements.md` 需求 1、2、5.2；`design.md` §2.3.1、§5；`apps/server/src/services/plugin/events.ts`
   - 主要改哪里：
@@ -179,12 +182,12 @@
     - `apps/server/test/plugin/work-sync.integration.test.ts`（新）
   - 这一步先不做什么：不做归属；不做通知；不做 Webhook；不做读取时刷新
   - 怎么算完成：
-    1. 范围跟随 `workspace_list`，排除列表生效；子代理和空白会话不入镜像
-    2. 修订、`stateSince`、`ended`、消失与重现正确
+    1. 范围跟随 `workspace_list`（含 `hiddenWhen`）并写入 `workAllowedScopeIds`，排除列表生效；子代理和空白会话不入镜像
+    2. `waitingWhen` 优先获得问题查询配额；修订、`stateSince`、`ended`、消失与重现正确
     3. 失败、超时、不可解析、unknown tool 的行为符合 §5.2
     4. 两个进程并发同一周期只同步一次；有需关注会话时间隔缩短
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/plugin/work-sync.integration.test.ts`
-  - 对应需求：需求 1、2、5、非功能需求 1、2
+  - 对应需求：需求 1、需求 2、需求 5、非功能需求 1、非功能需求 2
   - 对应设计：§2.3.1、§3.4、§5.2
 
 - [ ] 2.4 读取时刷新与提前同步入口
@@ -223,45 +226,49 @@
 
 - [ ] 3.2 Webhook 接收路由：去重、归约、唤醒 routine
   - 状态：TODO
-  - 这一步到底做什么：新增 `POST /api/plugin-webhooks/:connectionId`（预认证路由）：验签通过后按映射取字段，用 `idempotencyRecord` 去重，范围外丢弃，事务内持久化边沿并归约，返回 200；落库失败返回 503；提交后请求提前同步（延后不少于 2 秒），并把边沿转成 `plugin` 事件交给 `dispatchEventToAll`。`nextActions` 不转发。
+  - 这一步到底做什么：新增 `POST /api/plugin-webhooks/:connectionId`（预认证路由）：验签通过后更新 `webhookReceivedAt`，解析 JSON，未映射事件（含 `webhook.test`）直接返回 200；已映射事件先对照 `PluginConnection.workAllowedScopeIds` 与 `excludedWorkspaceIds` 过滤范围（冷启动 `workSyncedAt` 为空或范围外时丢弃并返 200，冷启动顺带安排一次同步，绝不读/落库范围外文字），再按 `idempotencyRecord` 去重，事务内持久化边沿并归约，随后在返回 200 之前同步执行 `dispatchEventToAll`（失败返回 503，不标记去重完成），全部成功后标记去重完成并返回 200，异步安排延后不少于 2 秒的提前同步。`nextActions` 不转发。同时在 `PluginEventPoller`（`events.ts`）中跳过已配置 `workTracking.webhook.secretConfigKey` 的连接，避免与未来 `session_events` 重复唤醒（设计 §8.1）。
   - 做完你能看到什么：在 DSH-WEB 配置目的地后，会话提问、完成、出错的边沿在秒级进入镜像，订阅了该会话的 Bot routine 同时被唤醒。
   - 先依赖什么：0.2、2.3、2.4、3.1
-  - 开始前先看：`requirements.md` 需求 8.1、10.5、11；`design.md` §2.3.2、§3.3
+  - 开始前先看：`requirements.md` 需求 8.1、10.5、11；`design.md` §2.3.2、§3.3、§8.1
   - 主要改哪里：
     - `apps/server/src/services/plugin/work-webhook.ts`（新）
+    - `apps/server/src/services/plugin/events.ts`（已配 Webhook 密钥的连接跳过 `events` 轮询）
     - `apps/server/src/main.ts`（路由接入）
     - `apps/server/test/plugin/work-webhook.integration.test.ts`（新）
-  - 这一步先不做什么：不做归属；不做通知；不改 `PluginEventPoller`
+  - 这一步先不做什么：不做归属；不做通知
   - 怎么算完成：
-    1. 404、401、413、400、200（重复与未映射）、503 各有用例
+    1. 404、401、413、400、200（重复、未映射、范围外、冷启动）、503（落库或派发失败）各有用例
     2. 签名未通过时不读载荷、不写表、不触发 routine
-    3. 一次边沿只唤醒匹配的 routine 一次，重放不再唤醒
+    3. 一次边沿只唤醒匹配的 routine 一次，重放不再唤醒；派发失败返回 503 后重试可补上唤醒
     4. 响应不回显载荷内容
     5. 通过验签的 `webhook.test` 返回 200，只更新 `webhookReceivedAt`，不进镜像、不唤醒 routine；未通过验签的不更新
+    6. 已配置 Webhook 密钥的连接不再被 `PluginEventPoller` 轮询 `events.pollTool`
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/plugin/work-webhook.integration.test.ts apps/server/test/plugin-events.integration.test.ts`
-  - 对应需求：需求 8、10、11
-  - 对应设计：§2.3.2、§3.3
+  - 对应需求：需求 8、需求 10、需求 11
+  - 对应设计：§2.3.2、§3.3、§8.1
 
-- [ ] 3.3 Webhook 接收服务地址设置
+- [ ] 3.3 Webhook 接收服务地址设置与账号视图暴露
   - 状态：TODO
-  - 这一步到底做什么：在服务设置里新增可自由编辑的"Webhook 接收服务地址"：`AutomationWebhookSettings` 单例行上的一列，`GET`、`PUT /api/server-settings/plugin-webhook-base-url` 路由，初始值可取环境变量 `OUTCOMEGO_PLUGIN_WEBHOOK_BASE_URL`，持久化的值优先（与公网地址设置同样的优先级）。校验只要求是不含用户名密码、查询串、片段的 `http` 或 `https` 地址，可带端口和路径前缀；`http` 配非内网、非本机主机时返回不阻塞的提示。提供按连接 ID 拼出完整接收地址的函数。
-  - 做完你能看到什么：服务地址可以填写、修改、清空，保存后所有连接显示的接收地址立即变化；代码里没有任何写死的地址或端口，未设置时只显示路径。
+  - 这一步到底做什么：(a) 在服务设置里新增可自由编辑的"Webhook 接收服务地址"：`AutomationWebhookSettings` 单例行上的一列，`GET`、`PUT /api/server-settings/plugin-webhook-base-url` 路由，初始值可取环境变量 `OUTCOMEGO_PLUGIN_WEBHOOK_BASE_URL`，持久化的值优先（与公网地址设置同样的优先级）。校验只要求是不含用户名密码、查询串、片段的 `http` 或 `https` 地址，可带端口和路径前缀；`http` 配非内网、非本机主机时返回不阻塞的提示。提供按连接 ID 拼出完整接收地址的函数。(b) 修改 `PluginConfiguration.save()`（`configuration.ts`），仅修改 `workTracking` 引用的字段（如 `webhookSecret`、`excludedWorkspaceIds`）且未改动传输/端点/认证凭据时不强制 `stop()` 和断开 `ready` 连接。(c) 在 `PluginConfigurationView`（`configuration.ts`、`packages/contracts/src/plugin-management.ts`）和 `PluginConnectionView`（`values.ts`、`queries.ts`、`packages/contracts/src/index.ts`）暴露 `webhookReceivedAt`、固定路径及拼接后的完整接收地址。
+  - 做完你能看到什么：服务地址可以填写、修改、清空，保存后所有连接显示的接收地址立即变化；在已连接账号上填完 Webhook 密钥不会断联，可立即点 DSH-WEB "发送测试"验通；账号设置接口返回 `webhookReceivedAt` 与完整地址。
   - 先依赖什么：2.1
-  - 开始前先看：`requirements.md` 需求 11.8 至 11.10；`design.md` §3.3；`apps/server/src/services/automation-webhooks.ts`（公网地址设置的现有做法）、`apps/server/src/routes/settings.ts`
+  - 开始前先看：`requirements.md` 需求 11.8 至 11.11；`design.md` §3.1、§3.3；`apps/server/src/services/automation-webhooks.ts`、`apps/server/src/routes/settings.ts`、`apps/server/src/services/plugin/configuration.ts`、`values.ts`、`queries.ts`
   - 主要改哪里：
     - `apps/server/src/services/plugin/work-webhook-url.ts`（新）
+    - `apps/server/src/services/plugin/configuration.ts`、`values.ts`、`queries.ts`
     - `apps/server/src/routes/settings.ts`
-    - `packages/contracts/src/`（新增视图类型）
+    - `packages/contracts/src/plugin-management.ts`、`index.ts`（新增视图字段与服务设置类型）
     - `apps/server/test/plugin/work-webhook-url.test.ts`（新）
   - 这一步先不做什么：不改路由级 Webhook 的公网地址设置及其 HTTPS 校验；不复用 `plugin-service.ts` 里回退到 `127.0.0.1` 的 `publicUrl`
   - 怎么算完成：
     1. 填写、修改、清空、持久化值优先于环境变量各有用例
     2. 内网 IP、主机名、公网域名、带端口、带路径前缀均通过；含用户名密码、查询串、片段、非 `http`/`https` 的被拒绝
-    3. 未设置时不生成完整地址
-    4. `http` 配公网主机时返回提示但不拒绝
+    3. 未设置时不生成完整地址；`http` 配公网主机时返回提示但不拒绝
+    4. 仅保存 `webhookSecret` 或 `excludedWorkspaceIds` 时 `ready` 连接保持 `ready`；修改端点或 API Key 仍按原逻辑断开重连
+    5. `PluginConfiguration.get()` 与连接视图返回 `webhookReceivedAt` 和接收地址
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/plugin/work-webhook-url.test.ts`
   - 对应需求：需求 11
-  - 对应设计：§3.3
+  - 对应设计：§3.1、§3.3
 
 ---
 
@@ -309,7 +316,7 @@
 
 - [ ] 5.1 活动列表：外部会话与折叠计数
   - 状态：TODO
-  - 这一步到底做什么：`ActivityService.list` 读取镜像，调用 `derivePluginWorkDisplay`，返回 `pluginWork`（外部会话和孤立会话）、请求与目标任务上的 `foldedWork`，以及 `pluginWorkSync`；`needsOwner` 为真的不重复渲染。
+  - 这一步到底做什么：`ActivityService.list` 读取镜像，调用 `derivePluginWorkDisplay`，返回 `pluginWork`（外部会话和孤立会话）、请求上的 `foldedWork`、目标维度的 `outcomeFoldedWork`（按 `outcomeId` 汇总，避免挂在多条 `goal_task` 上重复计数或无 `goal_task` 时丢失），以及 `pluginWorkSync`；`needsOwner` 为真的不重复渲染。
   - 做完你能看到什么：`GET /api/activity` 多出新增字段；Bot 发起的会话不再单独出现，而是折叠计数；不识别新字段的旧客户端照常工作。
   - 先依赖什么：1.2、4.1、4.2
   - 开始前先看：`requirements.md` 需求 3、6；`design.md` §3.5.2、§3.6、§3.7
@@ -318,16 +325,16 @@
     - `apps/server/test/activity-service.test.ts`、`activity-service.integration.test.ts`
   - 这一步先不做什么：不做"需要我"；不动现有活动项的字段含义
   - 怎么算完成：
-    1. 外部会话进入 `pluginWork`，`bot` 会话只出现在 `foldedWork` 或孤立会话
+    1. 外部会话进入 `pluginWork`，`bot` 会话优先折入请求 `foldedWork`，其次折入 `outcomeFoldedWork`，找不到折叠目标时作为孤立会话进入 `pluginWork`
     2. 近期完成窗口、`ended`、`interrupted`、同步中断降级正确
     3. 原有活动项的测试不变
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/activity-service.integration.test.ts`；`cd apps/server && bun test test/activity-service.test.ts`
-  - 对应需求：需求 3、5、6
+  - 对应需求：需求 3、需求 5、需求 6
   - 对应设计：§3.5.2、§3.6、§3.7
 
 - [ ] 5.2 "需要我"：会话条目
   - 状态：TODO
-  - 这一步到底做什么：`ActivityService.needsMe` 返回 `pluginWork` 条目（`exception`、`blocked`、`review` 三区），应用交接窗口、确认、合并进请求、中断策略、同步中断降级；响应带 `pluginWorkSync`。
+  - 这一步到底做什么：`ActivityService.needsMe` 返回 `pluginWork` 条目（`exception`、`blocked`、`review` 三区），应用交接窗口、确认、忽略 `bot` 权限等待（规则 12）、合并进请求（规则 14）、中断策略、同步中断降级；响应带 `pluginWorkSync`。
   - 做完你能看到什么：会话在 DSH-WEB 里等回答，`GET /api/needs-me` 就返回对应条目；你在 DSH-WEB 回答后，下一次同步后它消失；所属请求已在"需要我"时，会话条目不再单独出现。
   - 先依赖什么：5.1
   - 开始前先看：`requirements.md` 需求 4、5、6；`design.md` §3.5.2、§3.7
@@ -336,51 +343,52 @@
     - `apps/server/test/activity-service.integration.test.ts`、`activity-routes.test.ts`
   - 这一步先不做什么：不做确认接口；不发通知
   - 怎么算完成：
-    1. 三个分区、排序、规则 6 至 15 各有用例
+    1. 三个分区、排序、规则 6 至 16 各有用例
     2. 场景 1（处理后消失、同步中断后退出、恢复后回来）通过
     3. 原有请求和待办条目不变
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/activity-service.integration.test.ts apps/server/test/activity-routes.test.ts`
-  - 对应需求：需求 4、5、6
+  - 对应需求：需求 4、需求 5、需求 6
   - 对应设计：§3.5.2、§3.7
 
 - [ ] 5.3 确认接口、折叠列表接口与实时信号
   - 状态：TODO
-  - 这一步到底做什么：新增 `POST /api/plugin-work/:id/acknowledge`（修订不符返回 409，重复确认幂等，不调用远端）、`GET /api/plugin-work?requestRunId=&outcomeId=`，以及实时事件 `plugin_work.changed`；活动与"需要我"读取时触发限时后台刷新。
-  - 做完你能看到什么：确认后该修订不再显示，修订前进后重新出现；同步有变化时客户端收到信号。
+  - 这一步到底做什么：新增 `POST /api/plugin-work/:id/acknowledge`（修订不符返回 409，重复确认幂等，不调用远端）、`GET /api/plugin-work?requestRunId=&outcomeId=`，以及实时事件 `PLUGIN_WORK_CHANGED_TOPIC`（`plugin_work.changed`）；把 `PLUGIN_WORK_CHANGED_TOPIC` 加入 `packages/client-core/src/sync.ts` 的 `shouldRefreshForEvent` 跳过列表，避免触发全量聊天快照重载；活动与"需要我"读取时触发限时后台刷新。
+  - 做完你能看到什么：确认后该修订不再显示，修订前进后重新出现；同步有变化时客户端收到信号，且不触发无关的聊天快照重载。
   - 先依赖什么：5.2、2.4
-  - 开始前先看：`requirements.md` 需求 4.8、4.9、5.3、10.1；`design.md` §3.7
+  - 开始前先看：`requirements.md` 需求 4.8、4.9、5.3、10.1；`design.md` §3.7；`packages/client-core/src/sync.ts`
   - 主要改哪里：
     - `apps/server/src/routes/activity.ts`
     - `apps/server/src/services/activity-service.ts`
     - `apps/server/src/services/plugin/work-sync.ts`（发信号）
-    - `apps/server/test/activity-routes.test.ts`
-  - 这一步先不做什么：不做客户端；不对 Bot 暴露任何新工具
+    - `packages/client-core/src/sync.ts`（跳过全量聊天快照刷新）
+    - `apps/server/test/activity-routes.test.ts`、`packages/client-core/test/goal-event-refresh.test.ts`
+  - 这一步先不做什么：不做桌面端界面；不对 Bot 暴露任何新工具
   - 怎么算完成：
     1. 200、409、幂等、未登录 401 各有用例
     2. 确认过程中没有对 DSH-WEB 的调用（用模拟服务断言）
-    3. 路由只在所有者认证下可用
-  - 怎么验证：`bash scripts/test-db.sh apps/server/test/activity-routes.test.ts`
-  - 对应需求：需求 4、5、10
+    3. 路由只在所有者认证下可用；`shouldRefreshForEvent` 对 `plugin_work.changed` 返回 `false`
+  - 怎么验证：`bash scripts/test-db.sh apps/server/test/activity-routes.test.ts`；`cd packages/client-core && bun test test/goal-event-refresh.test.ts`
+  - 对应需求：需求 4、需求 5、需求 10
   - 对应设计：§3.7
 
 ---
 
 ## 阶段 6：通知
 
-- [ ] 6.1 通知载荷与渲染
+- [ ] 6.1 通知载荷、可投递校验与渲染
   - 状态：TODO
-  - 这一步到底做什么：把 `plugin_work` 通知类型并入 `messaging` 和 `contracts/notification-content.ts` 的联合类型，在 `plugin-notifications/render.ts` 与推送渲染里增加这一类的固定模板文字（不含摘要原文、标题受限长度）。
-  - 做完你能看到什么：给定载荷，得到统一的通知标题和正文；其他通知类型的渲染不变。
+  - 这一步到底做什么：把 `plugin_work` 通知类型（含 `notificationSequence`）并入 `messaging` 和 `contracts/notification-content.ts` 的联合类型；在 `packages/messaging/src/notification-delivery.ts` 的 `notificationFactIsCurrent` 新增 `"plugin_work"` 分支（校验 `revoked`、已读与静音位点）；在 `plugin-notifications/render.ts` 与推送渲染里增加这一类的固定模板文字（不含摘要原文、标题受限长度）。
+  - 做完你能看到什么：给定载荷，得到统一的通知标题和正文，且推送和钉钉/飞书分派器均能正确校验其可投递性；其他通知类型的渲染不变。
   - 先依赖什么：1.2
-  - 开始前先看：`requirements.md` 需求 7.7；`design.md` §3.8
+  - 开始前先看：`requirements.md` 需求 7.7；`design.md` §3.8；`packages/messaging/src/notification-delivery.ts`
   - 主要改哪里：
     - `packages/contracts/src/notification-content.ts`
-    - `packages/messaging/src/notifications.ts` 及相关类型
+    - `packages/messaging/src/notifications.ts`、`plugin-notifications.ts`、`notification-delivery.ts`
     - `apps/server/src/services/plugin-notifications/render.ts`
     - 对应测试
   - 这一步先不做什么：不决定何时通知
   - 怎么算完成：
-    1. 单个与多个会话的文字、标题截断有测试
+    1. 单个与多个会话的文字、标题截断、`notificationFactIsCurrent`（未读可投递 / 已撤销不可投递 / 已读不可投递）有测试
     2. 钉钉、飞书等现有通知渲染的测试不变
   - 怎么验证：`cd packages/messaging && bun test`；`cd apps/server && bun test test/plugin-notifications`（以实际目录为准）
   - 对应需求：需求 7
@@ -388,7 +396,7 @@
 
 - [ ] 6.2 `PluginWorkNotifier`：确认窗口、合并和按修订去重
   - 状态：TODO
-  - 这一步到底做什么：同步成功和接受 Webhook 后评估候选：开关、需关注、未通知该修订、已过确认窗口且仍确认未处理、不在交接窗口、归属已定；按目标渠道合并成一条；在同一事务里写 `ChannelNotification`、`notifiedRevision`、`notifiedFactKey` 并入队推送。外部会话本阶段不推送（已确认）。
+  - 这一步到底做什么：同步成功和接受 Webhook 后评估候选：开关、需关注（已过滤规则 12 的 `bot` 权限等待）、未通知该修订、已过确认窗口且仍确认未处理、不在交接窗口、归属已定；按目标渠道合并成一条；在同一事务里写 `ChannelNotification`、`notifiedRevision`、`notifiedFactKey` 并入队 `push.notification` 与 `plugin.notification`（载荷带 `notificationSequence`）。外部会话本阶段不推送（已确认）。
   - 做完你能看到什么：默认关闭时一条通知也没有；开启后，需关注状态持续超过确认窗口才推送；同一修订不会推送第二次，重启后也不会。
   - 先依赖什么：6.1、5.2、4.1、0.3
   - 开始前先看：`requirements.md` 需求 7；`design.md` §2.3.6、§3.8；`packages/messaging/src/request-notifications.ts`
@@ -398,7 +406,7 @@
     - `apps/server/test/plugin/work-notify.integration.test.ts`（新）
   - 这一步先不做什么：不做撤销；外部会话本阶段不推送（已确认），不为它设计通知落点
   - 怎么算完成：
-    1. 关闭、`completed`/`interrupted`/`ended`、交接窗口内、归属未定、确认窗口内、确认时已处理、外部会话七种不通知的情况各有用例
+    1. 关闭、`completed`/`interrupted`/`ended`、`bot` 权限等待（规则 12）、交接窗口内、归属未定、确认窗口内、确认时已处理、外部会话八种不通知的情况各有用例
     2. 同一修订重放、并发、重启后均至多一条
     3. 一次同步里多个会话合并为一条
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/plugin/work-notify.integration.test.ts`
@@ -407,8 +415,8 @@
 
 - [ ] 6.3 撤销已清除状态的通知
   - 状态：TODO
-  - 这一步到底做什么：同步后找出已通知但不再需要关注的行；合并通知里的会话全部清除且通知未读时，置 `revoked = true` 并取消尚未发出的推送；已读的不动。
-  - 做完你能看到什么：你在 DSH-WEB 处理完之后，还没来得及看的那条通知从列表里撤回；已经看过的保持原样。
+  - 这一步到底做什么：同步后找出已通知但不再需要关注的行；合并通知里的会话全部清除且通知未读时，置 `revoked = true` 并**同时取消 `push.notification` 和 `plugin.notification` 两种 outbox 中尚未发出的投递**；已读的不动。
+  - 做完你能看到什么：你在 DSH-WEB 处理完之后，还没来得及看的那条通知从列表里撤回，未发出的推送和钉钉/飞书通知均被取消；已经看过的保持原样。
   - 先依赖什么：6.2
   - 开始前先看：`requirements.md` 需求 5.6；`design.md` §3.8；`packages/messaging/src/outcome-decisions.ts`
   - 主要改哪里：
@@ -417,7 +425,7 @@
   - 这一步先不做什么：不改其他类型通知的撤销逻辑
   - 怎么算完成：
     1. 未读撤销、已读不动、合并通知部分清除保留、全部清除撤销四种情况各有用例
-    2. 已入队未发出的推送被取消
+    2. 已入队未发出的 `push.notification` 和 `plugin.notification` 均被取消
   - 怎么验证：`bash scripts/test-db.sh apps/server/test/plugin/work-notify.integration.test.ts`
   - 对应需求：需求 5
   - 对应设计：§3.8
@@ -428,7 +436,7 @@
 
 - [ ] 7.1 客户端 API 与队列状态
   - 状态：TODO
-  - 这一步到底做什么：`outcome-api.ts` 增加类型和 `acknowledgePluginWork`；`dashboard-state.ts` 的 `QueueEntry` 增加 `plugin_work`，`needsMeQueue` 支持 `review` 区排序和按键去重；字段不存在视为服务端不支持。
+  - 这一步到底做什么：`outcome-api.ts` 增加类型和 `acknowledgePluginWork`；`dashboard-state.ts` 的 `QueueEntry` 增加 `plugin_work`，`needsMeQueue` 按全队列顺序混排（逾期待办 → 异常区 → 阻塞区 → 非逾期待办 → `review` 区在全队列最末）并按键去重；字段不存在视为服务端不支持。
   - 做完你能看到什么：状态层能把会话条目与步骤、请求、待办混排，排序符合分区；旧服务端不报错。
   - 先依赖什么：5.3
   - 开始前先看：`requirements.md` 需求 4、9；`design.md` §3.10
@@ -438,16 +446,16 @@
     - `apps/desktop/test/outcome-dashboard-state.test.ts`
   - 这一步先不做什么：不改界面组件
   - 怎么算完成：
-    1. 混排、去重、`review` 区在最后各有用例
+    1. 混排、去重、`review` 区排在非逾期待办之后的最末位置各有用例
     2. 缺少新字段时与现状一致
   - 怎么验证：`cd apps/desktop && bun test test/outcome-dashboard-state.test.ts`
-  - 对应需求：需求 4、9
+  - 对应需求：需求 4、需求 9
   - 对应设计：§3.10
 
 - [ ] 7.2 活动区：外部会话分组与折叠汇总
   - 状态：TODO
-  - 这一步到底做什么：活动区把外部会话按"DSH-WEB · 工作区名"分组；请求和目标任务卡片在有 `foldedWork` 时显示汇总行并可展开；同步中断时分组标题显示"状态未知，最后同步 N 分钟前"；文字按纯文本显示并标注来源。
-  - 做完你能看到什么：活动里能看到未隐藏工作区里正在跑的会话；Bot 发起的会话只在对应请求卡片里以汇总出现。
+  - 这一步到底做什么：活动区把外部会话按"DSH-WEB · 工作区名"分组；请求卡片在有 `foldedWork` 时、目标卡片在有 `outcomeFoldedWork[outcomeId]` 时显示汇总行并可展开；同步中断时分组标题显示"状态未知，最后同步 N 分钟前"；文字按纯文本显示并标注来源。
+  - 做完你能看到什么：活动里能看到未隐藏工作区里正在跑的会话；Bot 发起的会话只在对应请求或目标卡片里以汇总出现。
   - 先依赖什么：7.1
   - 开始前先看：`requirements.md` 需求 3、5.4、10.2；`design.md` §3.10
   - 主要改哪里：
@@ -458,57 +466,58 @@
     - `apps/desktop/test/`
   - 这一步先不做什么：不改现有 Bot 分组和群任务的展示
   - 怎么算完成：
-    1. 外部会话分组、折叠汇总、同步中断三种展示各有组件测试
+    1. 外部会话分组、请求/目标折叠汇总、同步中断三种展示各有组件测试
     2. 文字以纯文本渲染，带来源标注
     3. 原有活动区测试不变
   - 怎么验证：`cd apps/desktop && bun test test/outcome-dashboard-state.test.ts`；在桌面端人工查看（见 9.3）
-  - 对应需求：需求 3、5、6、10
+  - 对应需求：需求 3、需求 5、需求 6、需求 10
   - 对应设计：§3.10
 
 - [ ] 7.3 "需要我"：会话行与"确认已处理"
   - 状态：TODO
-  - 这一步到底做什么：在"需要我"队列里渲染会话行（来源标签、原因类别、摘要、状态起点、归属、"确认已处理"）；被中断的只写"会话已被中断"；顶部显示"DSH-WEB 同步中断"和"仅轮询模式"的非打断提示；监听 `plugin_work.changed` 刷新。
+  - 这一步到底做什么：在"需要我"队列里渲染会话行（来源标签、原因类别、摘要、状态起点、归属、"确认已处理"）；被中断的只写"会话已被中断"；顶部显示"DSH-WEB 同步中断"和"仅轮询模式"的非打断提示；在 `apps/desktop/src/renderer/lib/outcome-events.ts` 监听 `PLUGIN_WORK_CHANGED_TOPIC` 调用 `notifyList(false)` 刷新（仿照 `GROUP_TASK_CHANGED_TOPIC`）。
   - 做完你能看到什么：会话在等你回答时，"需要我"里出现一行；点"确认已处理"后消失；同步中断时只显示一行提示。
   - 先依赖什么：7.1
-  - 开始前先看：`requirements.md` 需求 4、5；`design.md` §3.10
+  - 开始前先看：`requirements.md` 需求 4、5；`design.md` §3.10；`apps/desktop/src/renderer/lib/outcome-events.ts`
   - 主要改哪里：
     - `apps/desktop/src/renderer/components/outcomego/outcomes/dashboard/outcome-dashboard.tsx`
+    - `apps/desktop/src/renderer/lib/outcome-events.ts`
     - 桌面端 i18n 目录
-    - `apps/desktop/test/outcome-dashboard-needs-me.test.tsx`
+    - `apps/desktop/test/outcome-dashboard-needs-me.test.tsx`、`outcome-events.test.ts`
   - 这一步先不做什么：不做"让 Bot 接手"；不在 OutcomeGo 里回答问题
   - 怎么算完成：
-    1. 三个分区的行、确认成功、确认遇到 409 重新读取各有组件测试
+    1. 三个分区的行、确认成功、确认遇到 409 重新读取、`PLUGIN_WORK_CHANGED_TOPIC` 刷新各有测试
     2. 中断行不显示原因，不出现"谁中断"的字样
-  - 怎么验证：`cd apps/desktop && bun test test/outcome-dashboard-needs-me.test.tsx`
-  - 对应需求：需求 4、5
+  - 怎么验证：`cd apps/desktop && bun test test/outcome-dashboard-needs-me.test.tsx test/outcome-events.test.ts`
+  - 对应需求：需求 4、需求 5
   - 对应设计：§3.10
 
 - [ ] 7.4 设置页：Webhook 接收地址、密钥与连通确认
   - 状态：TODO
-  - 这一步到底做什么：(a) DSH-WEB 插件的账号设置里显示该连接的 Webhook 接收地址（服务地址加固定路径，可复制）、配置步骤（在 DSH-WEB 创建目的地、勾选 4 个事件、复制密钥、点"发送测试"）、"Webhook 密钥"和"不跟踪的工作区"两个输入框，以及"最近一次收到 Webhook：N 分钟前"；服务地址未设置时提示先去填写并提供跳转。(b) Settings > Server 里新增"Webhook 接收服务地址"输入框（做法同 Public webhook URL），`http` 配公网主机时显示不阻塞的提示。
-  - 做完你能看到什么：所有者按页面指引即可在 DSH-WEB 里配好 Webhook，并在 OutcomeGo 里填入密钥。
+  - 这一步到底做什么：(a) DSH-WEB 插件的账号设置里显示该连接的 Webhook 接收地址（服务地址加固定路径，可复制）、配置步骤（按正确顺序：设接收地址 → 在 DSH-WEB 创建目的地勾选 4 个事件并复制密钥 → 在 OutcomeGo 填密钥保存 → 在 DSH-WEB 点"发送测试"）、"Webhook 密钥"和"不跟踪的工作区"两个输入框，以及"最近一次收到 Webhook：N 分钟前"；服务地址未设置时提示先去填写并提供跳转。(b) Settings > Server 里新增"Webhook 接收服务地址"输入框（做法同 Public webhook URL），`http` 配公网主机时显示不阻塞的提示。
+  - 做完你能看到什么：所有者按页面指引即可在 DSH-WEB 里配好 Webhook，并在 OutcomeGo 里填入密钥且不断联。
   - 先依赖什么：3.2、3.3
   - 开始前先看：`requirements.md` 需求 11.8；`design.md` §3.3、§3.10
-  - 主要改哪里：桌面端插件账号设置组件；`apps/desktop/src/renderer/components/outcomego/settings/server.tsx` 与新增的接收服务地址设置组件（参照 `automation-webhook-url.tsx`）；`apps/desktop/src/renderer/client/outcomego-api.ts`；i18n 目录
+  - 主要改哪里：`apps/desktop/src/renderer/components/outcomego/plugin-settings-detail.tsx`、`apps/desktop/src/renderer/components/outcomego/plugins/plugin-accounts.tsx`；`apps/desktop/src/renderer/components/outcomego/settings/server.tsx` 与新增的接收服务地址设置组件（参照 `automation-webhook-url.tsx`）；`apps/desktop/src/renderer/client/outcomego-api.ts`；i18n 目录
   - 这一步先不做什么：不在 OutcomeGo 里创建 DSH-WEB 的目的地（密钥由 DSH-WEB 生成）
-  - 怎么算完成：接收地址随连接 ID 显示且可复制；服务地址可在设置里保存并立即反映到账号设置页；未设置时提示先填写；"最近一次收到 Webhook"随测试事件更新；两个新字段可保存
+  - 怎么算完成：接收地址随连接 ID 显示且可复制；服务地址可在设置里保存并立即反映到账号设置页；未设置时提示先填写；"最近一次收到 Webhook"随测试事件更新；两个新字段可保存且不断开已连接账号
   - 怎么验证：桌面端相关测试；人工检查
   - 对应需求：需求 11
   - 对应设计：§3.3、§3.10
 
 - [ ] 7.5 设置页："DSH-WEB 会话"一节
   - 状态：TODO
-  - 这一步到底做什么：在桌面端"目标管理"设置页增加一节，按策略元数据渲染 `pluginWork.*` 的 8 个选项。
+  - 这一步到底做什么：在桌面端"目标管理"设置页（`goal-policy-fields.ts`、`goals-view.tsx`）增加一节，按策略元数据渲染 `pluginWork.*` 的 8 个选项（`goal-policy-copy.ts` 文案已在任务 1.2 补齐，此处补齐 i18n 译文与分组入口）。
   - 做完你能看到什么：所有者能在设置里调整窗口、阈值、被中断的显示位置和推送开关，立即生效。
   - 先依赖什么：1.2
   - 开始前先看：`requirements.md` 需求 4.4、7.1、非功能需求 3.2；`design.md` §3.9
   - 主要改哪里：
-    - 桌面端"目标管理"设置页相关组件和 i18n 目录
+    - `apps/desktop/src/renderer/components/outcomego/settings/goal-policy-fields.ts`、`goals-view.tsx` 和 i18n 目录
     - `apps/desktop/test/`
   - 这一步先不做什么：不新增设置入口
   - 怎么算完成：8 个选项显示单位和范围，修改保存后读取到新值；恢复默认值有效
   - 怎么验证：`cd apps/desktop && bun test`（相关设置页测试）；人工检查
-  - 对应需求：需求 4、7、非功能需求 3
+  - 对应需求：需求 4、需求 7、非功能需求 3
   - 对应设计：§3.9
 
 ---
@@ -533,7 +542,7 @@
     2. Bot 可见工具仍是 22 个
     3. 技能文档包含新增一节，原有契约测试仍通过
   - 怎么验证：`cd packages/plugins && bun test test/dsh-web.test.ts`；`bash scripts/test-db.sh apps/server/test/plugin/dsh-web.integration.test.ts`
-  - 对应需求：需求 8、9
+  - 对应需求：需求 8、需求 9
   - 对应设计：§3.1、§3.11
 
 - [ ] 8.2 Webhook 配置指南与现状核实记录
