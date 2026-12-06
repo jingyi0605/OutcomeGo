@@ -174,7 +174,7 @@ export class PushNotificationDispatcher {
         if (
           !device ||
           payload.schemaVersion !== 1 ||
-          !(payload.kind === "badge-sync" || payload.kind === "outcome" || payload.kind === "request" || payload.kind === "todo" || isAgentNotificationKind(payload.kind))
+          !(payload.kind === "badge-sync" || payload.kind === "outcome" || payload.kind === "request" || payload.kind === "todo" || payload.kind === "plugin_work" || isAgentNotificationKind(payload.kind))
         ) {
           return [];
         }
@@ -320,7 +320,7 @@ export class PushNotificationDispatcher {
     tx: Prisma.TransactionClient,
     payload: PushNotificationPayload
   ): Promise<boolean> {
-    if (payload.kind === "badge-sync" || payload.kind === "outcome" || payload.kind === "request" || payload.kind === "todo" || !payload.messageSequence) return true;
+    if (!("messageSequence" in payload) || !payload.messageSequence) return true;
     return notificationMessageIsSettlement(tx, payload.channelId, payload.messageSequence);
   }
 
@@ -329,7 +329,7 @@ export class PushNotificationDispatcher {
     payload: PushNotificationPayload
   ): Promise<boolean> {
     if (payload.kind === "todo" && !(await notificationRouting(tx, this.authMode)).smartEnabled) return false;
-    if (payload.kind === "outcome" || payload.kind === "request") {
+    if (payload.kind === "outcome" || payload.kind === "request" || payload.kind === "plugin_work") {
       const preferences = await tx.notificationPreferences.findUnique({ where: { id: "global" } });
       if (preferences?.smartEnabled === false) return false;
     }

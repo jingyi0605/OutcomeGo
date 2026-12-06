@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { parseHTML } from "linkedom";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import type { Root } from "react-dom/client";
-import { TASK_POLICY_FIELDS } from "@outcomego/contracts/task-policy";
+import { TASK_POLICY_FIELDS, type TaskPolicyOverrides } from "@outcomego/contracts/task-policy";
 
 // Specs/004.10 task 2.9, requirement E3: each change is saved on its own, a refused one restores the old value, and an
 // out-of-range one is stopped in the page. The settings call is replaced, so no request leaves the test.
@@ -53,7 +53,7 @@ afterAll(() => {
 });
 
 type Update = (input: { taskPolicy?: Record<string, unknown> }) => Promise<unknown>;
-async function mount(update: Update, taskPolicy: Record<string, number> = {}, groupId: "goal-schedule" | "goal-todo" = "goal-schedule") {
+async function mount(update: Update, taskPolicy: TaskPolicyOverrides = {}, groupId: "goal-schedule" | "goal-todo" | "goal-plugin-work" = "goal-schedule") {
   const { I18nProvider } = await import("../src/renderer/lib/i18n");
   const { PolicyFields } = await import("../src/renderer/components/outcomego/settings/goals-view");
   const { GOAL_SETTINGS_GROUPS } = await import("../src/renderer/components/outcomego/settings/goal-policy-fields");
@@ -63,11 +63,24 @@ async function mount(update: Update, taskPolicy: Record<string, number> = {}, gr
   host = dom.document.createElement("div");
   dom.document.body.append(host);
   root = createRoot(host);
-  const features = {
-    outcomesEnabled: true, streamBotReplies: false, plannerBotId: null, reviewerBotId: null, plannerModel: null, reviewerModel: null,
-    environmentNote: null, taskPolicy, updatedAt: null, loaded: true, failed: false, update, retry: () => undefined,
-  };
-  await act(async () => root!.render(createElement(I18nProvider, { children: createElement(PolicyFields, { features: features as never, group: scheduling }) })));
+  function PolicyFixture() {
+    const [stored, setStored] = useState(taskPolicy);
+    const features = {
+      outcomesEnabled: true, streamBotReplies: false, plannerBotId: null, reviewerBotId: null, plannerModel: null, reviewerModel: null,
+      environmentNote: null, taskPolicy: stored, updatedAt: null, loaded: true, failed: false, retry: () => undefined,
+      update: async (patch: Parameters<Update>[0]) => {
+        await update(patch);
+        const next = { ...stored };
+        for (const [key, value] of Object.entries(patch.taskPolicy ?? {})) {
+          if (value === null) delete next[key as keyof TaskPolicyOverrides];
+          else Object.assign(next, { [key]: value });
+        }
+        setStored(next);
+      },
+    };
+    return createElement(PolicyFields, { features: features as never, group: scheduling });
+  }
+  await act(async () => root!.render(createElement(I18nProvider, { children: createElement(PolicyFixture) })));
 }
 const input = () => host.querySelector<HTMLInputElement>(`[data-policy-input="${KEY}"]`)!;
 const restore = () => Array.from(host.querySelectorAll<HTMLButtonElement>(`[data-policy-key="${KEY}"] button`)).find((b) => b.textContent === "Restore initial value")!;
@@ -146,6 +159,24 @@ test("restore is not offered while nothing is stored", async () => {
   expect(restore().disabled).toBe(true);
   await act(async () => void restore().dispatchEvent(new dom.window.Event("click", { bubbles: true })));
   expect(calls).toEqual([]);
+});
+
+test("DSH-WEB policy saves show the accepted value and restore the metadata default", async () => {
+  const entry = TASK_POLICY_FIELDS.find((field) => field.key === "pluginWork.notifyConfirmSeconds")!;
+  const calls: unknown[] = [];
+  await mount(async (patch) => void calls.push(patch), {}, "goal-plugin-work");
+  const box = host.querySelector<HTMLInputElement>(`[data-policy-input="${entry.key}"]`)!;
+  expect(box.value).toBe(String(entry.initial));
+  await typeInto(box, String(entry.max));
+  await leave(box);
+  expect(box.value).toBe(String(entry.max));
+  const restoreButton = [...host.querySelectorAll<HTMLButtonElement>(`[data-policy-key="${entry.key}"] button`)]
+    .find((button) => button.textContent === "Restore initial value")!;
+  expect(restoreButton.disabled).toBe(false);
+  await act(async () => restoreButton.click());
+  expect(box.value).toBe(String(entry.initial));
+  expect(restoreButton.disabled).toBe(true);
+  expect(calls).toEqual([{ taskPolicy: { [entry.key]: entry.max } }, { taskPolicy: { [entry.key]: null } }]);
 });
 
 test("a field that starts unlimited shows 'No limit', and clearing a stored value restores it", async () => {

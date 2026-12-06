@@ -29,6 +29,7 @@ import {
   connectionSetupPhase,
   connectionCallbackMode,
   connectionView,
+  connectionWorkWebhookView,
   oauthAuthorizationExpiry,
   definitionFromManifest,
   jsonObject,
@@ -36,6 +37,7 @@ import {
   publicTools,
   toolSnapshot,
 } from "./values";
+import { readPluginWebhookBaseUrl, resolvePluginWebhookBaseUrl } from "./work-webhook-url";
 import { pluginSecretOwner } from "../process-secrets";
 
 export class PluginQueries {
@@ -66,16 +68,21 @@ export class PluginQueries {
         }),
       ]);
       const installedKeys = new Set(installs.map((install) => install.pluginKey));
+      const installed = installs.map((install) => ({ install, definition: definitionFromManifest(install.manifest) }));
+      const hasWorkWebhook = installed.some(({ install, definition }) =>
+        install.connections.some((connection) => definition?.connections.some(
+          (connector) => connector.key === connection.connectorKey && connector.workTracking?.webhook
+        ))
+      );
+      const webhookBaseUrl = hasWorkWebhook ? (await readPluginWebhookBaseUrl(this.prisma)).baseUrl : null;
       return {
         catalog: catalog.map((plugin) => catalogView(plugin, installedKeys.has(plugin.key))),
-        installs: installs.map(
-          (install): PluginInstallView => ({
+        installs: installed.map(
+          ({ install, definition }): PluginInstallView => ({
             packageDigest: createHash("sha256")
               .update(canonicalJson(install.manifest))
               .digest("hex"),
-            catalog: definitionFromManifest(install.manifest)
-              ? catalogView(definitionFromManifest(install.manifest)!, true)
-              : undefined,
+            catalog: definition ? catalogView(definition, true) : undefined,
             id: install.id,
             pluginKey: install.pluginKey,
             version: install.version,
@@ -84,12 +91,12 @@ export class PluginQueries {
             publisher: install.publisher,
             status: install.status,
             installedAt: install.installedAt.toISOString(),
-            hasSkills: Boolean(definitionFromManifest(install.manifest)?.components.some(kind=>kind!=="mcp")),
+            hasSkills: Boolean(definition?.components.some((kind) => kind !== "mcp")),
             configuredEnvironment: pluginSecrets
               .filter((secret) => secret.ownerKey === pluginSecretOwner(install.pluginKey))
               .map((secret) => secret.name),
             connections: install.connections.map((connection) =>
-              connectionView(this.publicUrl, install.pluginKey, connection, definitionFromManifest(install.manifest))
+              connectionView(this.publicUrl, install.pluginKey, connection, definition, webhookBaseUrl)
             ),
           })
         ),
@@ -132,42 +139,55 @@ export class PluginQueries {
             credentials: Prisma.JsonValue;
             toolSnapshot: Prisma.JsonValue;
             updatedAt: Date;
+            webhookReceivedAt: Date | null;
+            pluginWebhookBaseUrl: string | null;
             manifest: Prisma.JsonValue;
           }>>(Prisma.sql`
             SELECT c."id", c."authType", c."connectorKey", c."status", c."statusMessage",
               c."configuration", c."credentials", c."toolSnapshot", c."updatedAt",
+              c."webhookReceivedAt", s."pluginWebhookBaseUrl",
               jsonb_build_object(
                 'key', i."pluginKey", 'name', i."name", 'skills', '[]'::jsonb,
                 'setup', i."manifest"->'setup', 'setupFields', i."manifest"->'setupFields',
                 'connections', COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                  'key', connector->'key', 'oauth', connector->'oauth', 'setup', connector->'setup', 'deviceLink', connector->'deviceLink'
+                  'key', connector->'key', 'oauth', connector->'oauth', 'setup', connector->'setup', 'deviceLink', connector->'deviceLink',
+                  'workTracking', jsonb_build_object('webhook', connector->'workTracking'->'webhook')
                 )) FROM jsonb_array_elements(i."manifest"->'connections') connector
                   WHERE connector->>'key' = c."connectorKey"), '[]'::jsonb)
               ) AS "manifest"
             FROM "outcomego_plugin_connection" c JOIN "outcomego_plugin_installation" i ON i."id" = c."installationId"
-            WHERE c."id" IN (${Prisma.join(ids)}) ORDER BY c."id"
+            LEFT JOIN "outcomego_automation_webhook_settings" s ON s."id" = 'global'
+            WHERE c."id" = ANY(ARRAY(
+              SELECT candidate::uuid FROM unnest(ARRAY[${Prisma.join(ids)}]::text[]) AS requested(candidate)
+              WHERE pg_input_is_valid(candidate, 'uuid')
+            )) ORDER BY c."id"
           `)
-        ).map((connection) => ({
-          id: connection.id,
-          revision: connection.updatedAt.toISOString(),
-          status: connection.status,
-          statusMessage: connection.statusMessage,
-          authorizationUrl:
-            typeof jsonObject(jsonObject(connection.credentials).oauth).authorizationUrl ===
-            "string"
-              ? String(jsonObject(jsonObject(connection.credentials).oauth).authorizationUrl)
-              : null,
-          authorizationExpiresAt: oauthAuthorizationExpiry(connection.credentials),
-            ...(definitionFromManifest(connection.manifest)?.connections.find(
-              (c) => c.key === connection.connectorKey
-            )?.deviceLink
-              ? { deviceLink: publicDeviceLink(connection.credentials) }
-              : {}),
-          oauthCallbackMode: connectionCallbackMode(this.publicUrl, connection),
-          setupPhase: connectionSetupPhase(connection, definitionFromManifest(connection.manifest)),
-          configured: connectionConfigured(connection, definitionFromManifest(connection.manifest)),
-          tools: publicTools(connection.toolSnapshot),
-        })),
+        ).map((connection) => {
+          const plugin = definitionFromManifest(connection.manifest);
+          const connector = plugin?.connections.find((entry) => entry.key === connection.connectorKey);
+          const webhook = connector?.workTracking?.webhook;
+          return {
+            id: connection.id,
+            revision: connection.updatedAt.toISOString(),
+            status: connection.status,
+            statusMessage: connection.statusMessage,
+            authorizationUrl:
+              typeof jsonObject(jsonObject(connection.credentials).oauth).authorizationUrl === "string"
+                ? String(jsonObject(jsonObject(connection.credentials).oauth).authorizationUrl)
+                : null,
+            authorizationExpiresAt: oauthAuthorizationExpiry(connection.credentials),
+            ...(connector?.deviceLink ? { deviceLink: publicDeviceLink(connection.credentials) } : {}),
+            ...connectionWorkWebhookView(
+              connection,
+              webhook,
+              webhook ? resolvePluginWebhookBaseUrl(connection.pluginWebhookBaseUrl).baseUrl : null
+            ),
+            oauthCallbackMode: connectionCallbackMode(this.publicUrl, connection),
+            setupPhase: connectionSetupPhase(connection, plugin),
+            configured: connectionConfigured(connection, plugin),
+            tools: publicTools(connection.toolSnapshot),
+          };
+        }),
       };
     });
 

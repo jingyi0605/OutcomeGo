@@ -9,10 +9,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { OUTCOME_LIMITS } from "@outcomego/contracts/outcome-state";
+import { OutcomeGoClientError } from "@outcomego/client-core";
 import type { OutcomeInboxCategory, OutcomeInboxItemView } from "@outcomego/contracts/outcome-inbox";
 import type { OutcomeSummary } from "@outcomego/contracts/outcomes";
 import { resolveTaskPolicy } from "@outcomego/contracts/task-policy";
-import type { ActivityItem, NeedsMeItem, OutcomeTodoAttentionItem, OutcomeTodoDigest, OutcomeTodoUpcomingItem } from "@outcomego/contracts/task-overview";
+import type { ActivityItem, ActivityResponse, NeedsMeItem, OutcomeTodoAttentionItem, OutcomeTodoDigest, OutcomeTodoUpcomingItem, PluginWorkActivityItem, PluginWorkNeedsMeItem, PluginWorkSyncStatus } from "@outcomego/contracts/task-overview";
 import type { OutcomeDetail } from "@outcomego/contracts/outcomes";
 import type { OutcomeClient } from "../../../../client/outcome-api";
 import { subscribeOutcomeListRefresh } from "../../../../lib/outcome-events";
@@ -36,7 +37,7 @@ import {
   type AttentionRow,
 } from "./dashboard-state";
 import { ActivitySection } from "./activity-section";
-import { completedActivityItems, estimateInProgressRows, mergeInProgressItems, styleForActivity } from "./activity-state";
+import { completedActivityItems, estimateInProgressRows, groupActivityByPlugin, isCompletedPluginWork, mergeInProgressItems, pluginWorkName, pluginWorkWorkspace, styleForActivity, visibleActivity } from "./activity-state";
 import { GoalFocusDetail, type GoalFocusClient } from "./goal-focus";
 import { QuickDecision } from "./quick-decision";
 import { actOnTodoItem, TodoRow, todoAttentionLabels, updateTodoFollowUp, type TodoActionRequest } from "./todo-panel";
@@ -50,8 +51,13 @@ interface Loaded {
   moreSteps: boolean;
   /** Null when the area is not wanted or this server has no activity call: the area is then left out. */
   activity: ActivityItem[] | null;
-  outcomeDigests: NonNullable<import("@outcomego/contracts/task-overview").ActivityResponse["outcomeDigests"]>;
-  upcoming: NonNullable<import("@outcomego/contracts/task-overview").ActivityResponse["upcoming"]>;
+  outcomeDigests: NonNullable<ActivityResponse["outcomeDigests"]>;
+  upcoming: NonNullable<ActivityResponse["upcoming"]>;
+  pluginActivity: PluginWorkActivityItem[];
+  outcomeFoldedWork: ActivityResponse["outcomeFoldedWork"];
+  activitySync: ActivityResponse["pluginWorkSync"];
+  pluginQueue: PluginWorkNeedsMeItem[];
+  queueSync: PluginWorkSyncStatus[];
   /** Requests waiting on the owner. Empty when this server has no such call or it failed: the steps still show. */
   requests: NeedsMeItem[];
   todos: OutcomeTodoAttentionItem[];
@@ -216,6 +222,56 @@ function RequestRow({
   );
 }
 
+function PluginWorkRow({ item, onAcknowledge, acknowledging }: {
+  item: PluginWorkNeedsMeItem;
+  onAcknowledge?: (() => void) | undefined;
+  acknowledging: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const source = pluginWorkName(item.plugin);
+  const interrupted = item.state === "interrupted";
+  const reason = interrupted ? "Session was interrupted" : item.state === "failed" ? "Session error"
+    : item.state === "completed" ? "Completed" : item.attention === "permission" ? "Waiting for permission"
+    : item.attention === "question" ? "Waiting for an answer" : "Needs you";
+  const since = new Date(item.since).toLocaleString(locale);
+  return (
+    <li data-needs-me-plugin-work={item.key} data-zone={item.zone}>
+      <div className="outcome-row outcome-dash-step">
+        <span className="min-w-0 flex-1">
+          <span className="outcome-row-title">{item.title}</span>
+          <span className="outcome-row-meta">
+            {item.zone === "review" && <span className="outcome-dash-tag" data-zone={item.zone}>{t("To review")}</span>}{" "}
+            <span className="outcome-dash-tag" data-zone={item.zone}>{t(reason)}</span>
+            {` · ${source} · ${pluginWorkWorkspace(item)}`}
+            {` · ${t(item.origin === "bot" ? "Started by a bot" : "Started outside OutcomeGo")}`}
+          </span>
+          {!interrupted && item.reason && <span className="outcome-row-meta break-words">
+            {item.reason}{` (${t("From {source}", { source })})`}
+          </span>}
+          <time className="outcome-row-meta" dateTime={item.since}>{t("State since {time}", { time: since })}</time>
+        </span>
+        {onAcknowledge && <OutcomeButton variant="ghost" onClick={onAcknowledge} disabled={acknowledging}>
+          {t("Confirm as handled")}
+        </OutcomeButton>}
+      </div>
+    </li>
+  );
+}
+
+function PluginWorkNotices({ statuses }: { statuses: readonly PluginWorkSyncStatus[] }) {
+  const { t } = useI18n();
+  const interrupted = new Set(statuses.filter((status) => status.stale).map((status) => pluginWorkName(status.plugin)));
+  const pollOnly = new Set(statuses.filter((status) => !status.webhook).map((status) => pluginWorkName(status.plugin)));
+  return <>
+    {[...interrupted].map((source) => <p key={`stale:${source}`} className="outcome-activity-description" role="status">
+      {t("{source} sync interrupted", { source })}
+    </p>)}
+    {[...pollOnly].map((source) => <p key={`poll:${source}`} className="outcome-activity-description" role="status">
+      {t("{source} has no webhook configured; only in-progress sessions and questions are visible.", { source })}
+    </p>)}
+  </>;
+}
+
 function CategoryTag({ category }: { category: OutcomeInboxCategory }) {
   const { t } = useI18n();
   const Icon = categoryIcons[category];
@@ -305,7 +361,7 @@ export function OutcomeDashboard({
   refreshVersion = 0,
   onBusyChange,
 }: {
-  outcomes: Pick<OutcomeClient, "list" | "activity" | "stopRequest" | "needsMe" | "act" | "update" | "convert"> & GoalFocusClient;
+  outcomes: Pick<OutcomeClient, "list" | "activity" | "stopRequest" | "needsMe" | "acknowledgePluginWork" | "foldedPluginWork" | "act" | "update" | "convert"> & GoalFocusClient;
   inbox: Pick<InboxClient, "list" | "decision" | "resolve">;
   bots: readonly OutcomeExecutionBot[];
   onSelectOutcome: (id: string) => void;
@@ -336,6 +392,8 @@ export function OutcomeDashboard({
   const [todoError, setTodoError] = useState(false);
   const [removingIds, setRemovingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [removeError, setRemoveError] = useState(false);
+  const [acknowledgingIds, setAcknowledgingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [acknowledgeError, setAcknowledgeError] = useState(false);
   const inProgressRef = useRef<HTMLElement>(null);
   const generation = useRef(0);
   async function load() {
@@ -358,7 +416,11 @@ export function OutcomeDashboard({
       setData({ outcomes: goals.items, steps: steps.items, moreSteps: steps.nextCursor !== null,
         activity: activity?.items ?? null, upcoming: activity?.upcoming ?? [],
         outcomeDigests: activity?.outcomeDigests ?? {},
-        requests: needsMe?.items ?? [], todos: needsMe?.todos ?? [], upcomingTodos: needsMe?.upcomingTodos ?? [], todoDigest: needsMe?.todoDigest ?? null });
+        pluginActivity: activity?.pluginWork ?? [], outcomeFoldedWork: activity?.outcomeFoldedWork, activitySync: activity?.pluginWorkSync,
+        requests: needsMe?.items ?? [], todos: needsMe?.todos ?? [],
+        pluginQueue: needsMe?.pluginWork ?? [], queueSync: needsMe?.pluginWorkSync ?? activity?.pluginWorkSync ?? [],
+        upcomingTodos: needsMe?.upcomingTodos ?? [],
+        todoDigest: needsMe?.todoDigest ?? null });
     } catch {
       if (generation.current === request) setError(true);
     } finally {
@@ -390,7 +452,7 @@ export function OutcomeDashboard({
   const goals = data?.outcomes ?? [];
   const stats = summarizeOutcomes(goals);
   const attention = attentionRows(data?.steps ?? [], goals);
-  const entries = needsMeQueue(attention, data?.requests ?? [], data?.todos);
+  const entries = needsMeQueue(attention, data?.requests ?? [], data?.todos, data?.pluginQueue);
   const first = entries[0];
   const focus = first?.kind === "step" ? first.row : undefined;
   const queue = focus ? entries.slice(1) : entries;
@@ -399,8 +461,15 @@ export function OutcomeDashboard({
   const upcomingTodos = data?.upcomingTodos ?? [];
   const visibleUpcomingTodos = allUpcomingTodos ? upcomingTodos : upcomingTodos.slice(0, DASHBOARD_ROW_LIMIT);
   const inProgressItems = mergeInProgressItems(data?.activity, goals, attention, data?.outcomeDigests);
-  const inProgressDense = estimateInProgressRows(inProgressItems, cardMaxItems) > 2;
   const completedItems = completedActivityItems(data?.activity);
+  const queuedWorkKeys = new Set(data?.pluginQueue.map((item) => item.key));
+  const pluginActivity = visibleActivity(data?.pluginActivity ?? []).filter((item) => !queuedWorkKeys.has(item.id));
+  const activePluginWork = pluginActivity.filter((item) => !isCompletedPluginWork(item));
+  const completedPluginWork = pluginActivity.filter(isCompletedPluginWork);
+  const inProgressCount = inProgressItems.length + activePluginWork.length;
+  const completedCount = completedItems.length + completedPluginWork.length;
+  const pluginGroupSizes = groupActivityByPlugin(activePluginWork, data?.activitySync).map((group) => group.items.length);
+  const inProgressDense = estimateInProgressRows(inProgressItems, cardMaxItems, pluginGroupSizes) > 2;
   const toggleShowAll = () => {
     const next = !showAll;
     setShowAll(next);
@@ -434,6 +503,30 @@ export function OutcomeDashboard({
   }
   const actOnTodo = (item: TodoOutcome, request: TodoActionRequest) => mutateTodo(() => actOnTodoItem(outcomes, item, request));
   const todoHandoff = { bots, client: outcomes, change: mutateTodo, onSelectOutcome };
+  async function acknowledgeWork(item: PluginWorkNeedsMeItem) {
+    if (!outcomes.acknowledgePluginWork || !item.key.startsWith("plugin_work:") || acknowledgingIds.has(item.key)) return;
+    const id = item.key.slice("plugin_work:".length);
+    if (!id) return;
+    setAcknowledgeError(false);
+    setAcknowledgingIds((previous) => new Set(previous).add(item.key));
+    try {
+      await outcomes.acknowledgePluginWork(id, item.revision);
+      setData((current) => current && {
+        ...current,
+        pluginQueue: current.pluginQueue.filter((entry) => entry.key !== item.key || entry.revision !== item.revision),
+      });
+      await load();
+    } catch (error) {
+      if (error instanceof OutcomeGoClientError && error.status === 409) await load();
+      else setAcknowledgeError(true);
+    } finally {
+      setAcknowledgingIds((previous) => {
+        const next = new Set(previous);
+        next.delete(item.key);
+        return next;
+      });
+    }
+  }
   async function removeRequest(itemKey: string) {
     if (!outcomes.stopRequest || !itemKey.startsWith("request:") || removingIds.has(itemKey)) return;
     const runId = itemKey.slice("request:".length);
@@ -473,7 +566,7 @@ export function OutcomeDashboard({
   };
   const botAvatar = (botId: string) => <ExecutionAvatar bot={bots.find((bot) => bot.id === botId)} />;
   const jumpToInProgress = () => {
-    if (inProgressItems.length > 0 && inProgressRef.current?.scrollIntoView) {
+    if (inProgressCount > 0 && inProgressRef.current?.scrollIntoView) {
       inProgressRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
     } else {
       onShowGoals();
@@ -491,7 +584,7 @@ export function OutcomeDashboard({
           />
           <Metric
             label={t("In progress")}
-            value={value(inProgressItems.length)}
+            value={value(inProgressCount)}
             onClick={jumpToInProgress}
           />
           <Metric
@@ -520,16 +613,18 @@ export function OutcomeDashboard({
           title={t("Needs your action")}
           count={entries.length > 0 ? attentionCount : undefined}
           action={
-            !allQueue && queue.length > rowLimit && entries.some((entry) => entry.kind === "todo")
+            !allQueue && queue.length > rowLimit && entries.some((entry) => entry.kind === "todo" || entry.kind === "plugin_work")
               ? { label: t("View all"), onClick: () => setAllQueue(true) }
               : (!allQueue && queue.length > rowLimit) || data?.moreSteps
               ? { label: t("View all"), onClick: onShowSteps }
               : undefined
           }
         />
+        {data && <PluginWorkNotices statuses={data.queueSync} />}
         {data?.todoDigest && <TodoDigestCard digest={data.todoDigest} />}
         {todoError && <p role="alert" className="text-xs text-destructive">{t("Could not update the to-do. Try again.")}</p>}
         {removeError && <p role="alert" className="text-xs text-destructive">{t("Could not remove the record. Try again.")}</p>}
+        {acknowledgeError && <p role="alert" className="text-xs text-destructive">{t("Could not confirm the session. Try again.")}</p>}
         {data && entries.length === 0 && (
           <p className="outcome-dash-empty" role="status">
             <CheckCheck aria-hidden="true" className="size-4" strokeWidth={1.6} />
@@ -560,6 +655,9 @@ export function OutcomeDashboard({
                   onRemove={outcomes.stopRequest ? () => void removeRequest(entry.item.key) : undefined}
                   removing={removingIds.has(entry.item.key)}
                 />
+              ) : entry.kind === "plugin_work" ? (
+                <PluginWorkRow key={entry.key} item={entry.item} acknowledging={acknowledgingIds.has(entry.key)}
+                  onAcknowledge={outcomes.acknowledgePluginWork ? () => void acknowledgeWork(entry.item) : undefined} />
               ) : entry.kind === "todo" ? (
                 isTodoOutcome(entry.item.outcome) && <TodoRow key={entry.key} item={entry.item.outcome} attention={entry.item.attention}
                   disabled={todoActing} act={actOnTodo} handoff={todoHandoff} onSelectOutcome={onSelectOutcome}
@@ -602,6 +700,10 @@ export function OutcomeDashboard({
           description={null}
           emptyLabel="No goals in progress."
           items={inProgressItems}
+          pluginWork={activePluginWork}
+          pluginWorkSync={data?.activitySync}
+          outcomeFoldedWork={data?.outcomeFoldedWork}
+          foldedPluginWork={outcomes.foldedPluginWork}
           botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
           botAvatar={botAvatar}
           cardMaxItems={cardMaxItems}
@@ -728,12 +830,14 @@ export function OutcomeDashboard({
         </section>
       )}
 
-      {(data?.activity != null || completedItems.length > 0) && (
+      {(data?.activity != null || completedCount > 0) && (
         <ActivitySection
           title="Recently completed"
           description={null}
           emptyLabel={showAll ? "No completed history yet." : "No recently completed items."}
           items={completedItems}
+          pluginWork={completedPluginWork}
+          foldedPluginWork={outcomes.foldedPluginWork}
           botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
           botAvatar={botAvatar}
           cardMaxItems={cardMaxItems}
@@ -742,7 +846,7 @@ export function OutcomeDashboard({
           showNextCheck={false}
           onToggleAll={toggleShowAll}
           collapsed={!completedExpanded}
-          onToggleCollapsed={completedItems.length > 0 || completedExpanded ? () => setCompletedExpanded((previous) => !previous) : undefined}
+          onToggleCollapsed={completedCount > 0 || completedExpanded ? () => setCompletedExpanded((previous) => !previous) : undefined}
           onOpen={openActivity}
           canOpen={canOpenActivity}
           onRemove={outcomes.stopRequest ? (item) => void removeRequest(item.id) : undefined}

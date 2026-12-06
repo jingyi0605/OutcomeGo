@@ -2,8 +2,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { parseHTML } from "linkedom";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
-import type { NeedsMeItem } from "@outcomego/contracts/task-overview";
+import type { NeedsMeItem, PluginWorkNeedsMeItem } from "@outcomego/contracts/task-overview";
 import type { OutcomeSummary } from "@outcomego/contracts/outcomes";
+import { OutcomeGoClientError } from "@outcomego/client-core";
+import type { OutcomeClient } from "../src/renderer/client/outcome-api";
 
 // Specs/004.10 task 4.4 (requirement A4): the owner's queue on the dashboard, with the requests nobody else can move.
 // The clients are replaced, so no request leaves the test. Fixtures are scenario-neutral placeholders.
@@ -62,6 +64,7 @@ interface Options {
   /** Replaces the call; null models a server that has no such call. */
   needsMe?: (() => Promise<unknown>) | null;
   stopRequest?: (id: string) => Promise<{ stopped: true; requestRunId: string }>;
+  acknowledgePluginWork?: OutcomeClient["acknowledgePluginWork"];
 }
 async function mount(options: Options = {}) {
   const { OutcomeDashboard } = await import("../src/renderer/components/outcomego/outcomes/dashboard/outcome-dashboard");
@@ -71,6 +74,7 @@ async function mount(options: Options = {}) {
     list: async () => ({ items: [], nextCursor: null }),
     ...(options.needsMe === null ? {} : { needsMe: options.needsMe ?? (async () => ({ items: options.requests ?? [] })) }),
     ...(options.stopRequest ? { stopRequest: options.stopRequest } : {}),
+    ...(options.acknowledgePluginWork ? { acknowledgePluginWork: options.acknowledgePluginWork } : {}),
   };
   const inbox = { list: async () => ({ items: options.steps ?? [], nextCursor: null }), decision: async () => null, resolve: async () => null };
   host = dom.document.createElement("div");
@@ -95,6 +99,90 @@ const text = () => host.textContent ?? "";
 const queue = () => host.querySelector('section[aria-label="Needs your action"]')!;
 const rows = () => [...queue().querySelectorAll("[data-needs-me-request]")].map((row) => row.getAttribute("data-needs-me-request"));
 const click = (el: Element) => act(async () => void el.dispatchEvent(new dom.window.Event("click", { bubbles: true })));
+
+const session = (overrides: Partial<PluginWorkNeedsMeItem> = {}): PluginWorkNeedsMeItem => ({
+  key: "plugin_work:11111111-1111-4111-8111-111111111111", source: "plugin_work", origin: "external", zone: "blocked",
+  state: "waiting_owner", attention: "question", title: "An external session", reason: null, revision: 3,
+  since: "2026-11-25T07:00:00.000Z", plugin: "dsh-web", account: "local", workspaceId: "repo", workspaceName: "Workbench", ...overrides,
+});
+const workRows = () => [...queue().querySelectorAll("[data-needs-me-plugin-work]")];
+
+describe("plugin work in the owner's queue", () => {
+  test("shows exceptions, blocked sessions and reviews with source, state and origin, without parsing or attributing interruption", async () => {
+    const failed = session({ key: "plugin_work:error", zone: "exception", state: "failed", title: "<b>Session title</b>", attention: "error", reason: "CODE: <img src=x>", origin: "bot" });
+    const question = session({ reason: "**Choose one**" });
+    const permission = session({ key: "plugin_work:permission", attention: "permission" });
+    const interrupted = session({ key: "plugin_work:review", zone: "review", state: "interrupted", reason: "Specific actor and cause" });
+    await mount({ needsMe: async () => ({ items: [], pluginWork: [interrupted, permission, question, failed] }) });
+    const [errorRow, questionRow, permissionRow, reviewRow] = workRows();
+    expect(workRows().map((row) => row.getAttribute("data-zone"))).toEqual(["exception", "blocked", "blocked", "review"]);
+    expect(errorRow!.textContent).toContain("Session error");
+    expect(errorRow!.textContent).toContain("<b>Session title</b>");
+    expect(errorRow!.textContent).toContain("CODE: <img src=x> (From DSH-WEB)");
+    expect(errorRow!.textContent).toContain("Started by a bot");
+    expect(errorRow!.querySelector("img,b")).toBeNull();
+    expect(questionRow!.textContent).toContain("Waiting for an answer · DSH-WEB · Workbench · Started outside OutcomeGo");
+    expect(questionRow!.textContent).toContain("**Choose one** (From DSH-WEB)");
+    const start = questionRow!.querySelector("time")!;
+    expect(start.getAttribute("datetime") ?? start.getAttribute("dateTime")).toBe(question.since);
+    expect(permissionRow!.textContent).toContain("Waiting for permission");
+    expect(reviewRow!.textContent).toContain("To review");
+    expect(reviewRow!.textContent).toContain("Session was interrupted");
+    expect(reviewRow!.textContent).not.toContain("Specific actor and cause");
+  });
+
+  test("stale and polling-only notices are nonblocking and shown once per plugin", async () => {
+    await mount({ needsMe: async () => ({ items: [], pluginWork: [], pluginWorkSync: [
+      { plugin: "dsh-web", account: "a", stale: true, webhook: false, syncedAt: null },
+      { plugin: "dsh-web", account: "b", stale: true, webhook: false, syncedAt: null },
+    ] }) });
+    const notices = [...queue().querySelectorAll('[role="status"]')].map((node) => node.textContent);
+    expect(notices.filter((message) => message === "DSH-WEB sync interrupted")).toHaveLength(1);
+    expect(notices).toContain("DSH-WEB has no webhook configured; only in-progress sessions and questions are visible.");
+    expect(queue().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  test("successful acknowledgment submits the mirror ID and exact revision and rereads the queue", async () => {
+    const item = session({ state: "completed", zone: "review" });
+    let pluginWork = [item];
+    let reads = 0;
+    const writes: Array<[string, number]> = [];
+    await mount({
+      needsMe: async () => { reads++; return { items: [], pluginWork }; },
+      acknowledgePluginWork: async (id, revision) => {
+        writes.push([id, revision]);
+        pluginWork = [];
+        return { acknowledged: true, revision };
+      },
+    });
+    expect(workRows()[0]!.textContent).toContain("Completed");
+    expect(workRows()[0]!.querySelector("button")!.textContent).toContain("Confirm as handled");
+    await click(workRows()[0]!.querySelector("button")!);
+    expect(writes).toEqual([["11111111-1111-4111-8111-111111111111", item.revision]]);
+    expect(reads).toBe(2);
+    expect(workRows()).toEqual([]);
+  });
+
+  test("a 409 rereads without removing or acknowledging the new revision", async () => {
+    let item = session();
+    let reads = 0;
+    const revisions: number[] = [];
+    await mount({
+      needsMe: async () => { reads++; return { items: [], pluginWork: [item] }; },
+      acknowledgePluginWork: async (_id, revision) => {
+        revisions.push(revision);
+        item = { ...item, revision: 4, title: "Updated session", attention: "permission" };
+        throw new OutcomeGoClientError("Conflict", "revision_changed", 409);
+      },
+    });
+    await click(workRows()[0]!.querySelector("button")!);
+    expect(revisions).toEqual([3]);
+    expect(reads).toBe(2);
+    expect(workRows()[0]!.textContent).toContain("Updated session");
+    expect(workRows()[0]!.textContent).toContain("Waiting for permission");
+    expect(queue().querySelector('[role="alert"]')).toBeNull();
+  });
+});
 
 describe("requests in the owner's queue", () => {
   for (const [name, title, bot, reason] of [

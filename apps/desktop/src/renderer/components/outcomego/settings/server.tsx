@@ -7,6 +7,7 @@ import { AdvancedComputerSettings, MachineSettings } from "./machines";
 import { TailscaleSettings } from "./tailscale";
 import { ServerActivity } from "./server-activity";
 import { AutomationWebhookPublicUrlSettings } from "./automation-webhook-url";
+import { PluginWebhookBaseUrlSettings } from "./plugin-webhook-base-url";
 import { IconActionButton } from "./local-service/icon-action-button";
 import { SectionLabel, SettingsGroup, SettingsLink, SettingsRow } from "./ui";
 import { useI18n } from "../../../lib/i18n";
@@ -60,6 +61,7 @@ export default function ServerSettings() {
       </section>
       <ServerActivity />
       <AutomationWebhookPublicUrlSettings />
+      <PluginWebhookBaseUrlSettings />
       <TailscaleSettings />
       <MachineSettings />
       <AdvancedComputerSettings />

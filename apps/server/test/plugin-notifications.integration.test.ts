@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import type { Prisma } from "@outcomego/db";
 import type { PluginNotificationSubscriptionUpdate } from "@outcomego/contracts";
+import { pluginWorkNotificationPayload } from "@outcomego/contracts/notification-content";
 import type { AppService } from "../src/app-service";
 import { pluginMutationRoutes } from "../src/routes/plugin-mutation";
 import { pluginQueryRoutes } from "../src/routes/plugin-query";
-import { HELD_NOT_FINAL, markSettlementMessage, PLUGIN_NOTIFICATION_TOPIC, publishMessageNotification } from "@outcomego/messaging";
+import { HELD_NOT_FINAL, markSettlementMessage, PLUGIN_NOTIFICATION_TOPIC, publishMessageNotification, publishPluginWorkNotification } from "@outcomego/messaging";
 import { PluginNotificationDispatcher } from "../src/services/plugin-notifications/dispatcher";
 import type { NotificationHostCall } from "../src/services/plugin-notifications/send";
 import { PluginNotificationSubscriptionService } from "../src/services/plugin-notifications/subscriptions";
@@ -94,6 +95,44 @@ async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean, ma
   } while (performance.now() < deadline);
   throw new Error("Expected notification state did not arrive in time");
 }
+
+test.skipIf(!databaseUrl)("dispatches the same plain-text plugin work alert to DingTalk and Feishu and drops read facts", async () => {
+  const calls: Array<{ connection: string; notification: unknown }> = [];
+  const h = await fixture(async (connection, tool, args) => {
+    expect(tool).toBe("host_deliver");
+    calls.push({ connection: connection.id, notification: args.notification });
+    return structured({ status: "sent" });
+  });
+  try {
+    const connections = [await h.connection(undefined, true, "dingtalk"), await h.connection(undefined, true, "feishu")];
+    const targets = await Promise.all(connections.map(connection => h.subscribe(connection)));
+    const input = pluginWorkNotificationPayload({
+      factKey: `plugin_work:${h.channelId}:unread`, botId: h.homeBot.id, channelId: h.channelId, plugin: "Example Work",
+      items: [{ id: "session", state: "waiting_owner", attention: "question", title: "Review <draft>" }],
+    });
+    const earlier = { ...input, factKey: `plugin_work:${h.channelId}:read` };
+    await h.prisma.$transaction(async (tx) => {
+      await publishPluginWorkNotification(tx, earlier);
+      await publishPluginWorkNotification(tx, input);
+      const read = await tx.channelNotification.findUniqueOrThrow({ where: { key: earlier.factKey } });
+      await tx.channelReadState.create({ data: { channelId: h.channelId, lastReadNotificationSequence: read.sequence } });
+      await tx.outboxDelivery.updateMany({ where: { target: { in: targets } }, data: { availableAt: new Date() } });
+    });
+
+    h.dispatcher.start();
+    const rows = await until(() => h.prisma.outboxDelivery.findMany({ where: { target: { in: targets } } }),
+      deliveries => deliveries.length === 4 && deliveries.every(row => row.status === "delivered"), 8_000);
+    expect(rows.filter(row => row.error !== null).map(row => row.error)).toEqual([
+      { code: "fact_no_longer_current" }, { code: "fact_no_longer_current" },
+    ]);
+    expect(calls.map(call => call.connection).sort()).toEqual(connections.sort());
+    for (const call of calls) expect(call.notification).toMatchObject({
+      category: "action", title: "Example Work has 1 session that needs your attention", body: "Review <draft>\n请打开 OutcomeGo 处理",
+    });
+  } finally {
+    await h.cleanup();
+  }
+}, 12_000);
 
 test.skipIf(!databaseUrl)("notification dispatch recovers claims, applies retries, expires old rows and skips unready connections", async () => {
   let calls = 0;

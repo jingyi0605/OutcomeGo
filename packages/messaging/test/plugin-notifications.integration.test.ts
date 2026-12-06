@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { outcomeNotificationPayload, requestNotificationPayload } from "@outcomego/contracts/notification-content";
+import { outcomeNotificationPayload, pluginWorkNotificationPayload, requestNotificationPayload } from "@outcomego/contracts/notification-content";
 import type { Prisma } from "@outcomego/db";
 import {
   dispatchTodoDigest,
@@ -12,6 +12,7 @@ import {
   publishChannelNotification,
   publishMessageNotification,
   publishOutcomeNotification,
+  publishPluginWorkNotification,
   publishRequestNotification,
   type PluginNotificationPayload,
 } from "../src";
@@ -62,6 +63,62 @@ async function fixture() {
   }
   return { ...h, subscribe, message, request, deliveries, cleanup };
 }
+
+test.skipIf(!url)("plugin work persists its assigned sequence and fans out once to eligible devices and action subscriptions", async () => {
+  const h = await fixture();
+  const { db, bot, channel } = h;
+  const local = process.env.OUTCOMEGO_AUTH_MODE?.trim().toLowerCase() === "disabled";
+  const userId = crypto.randomUUID();
+  const deviceIds: string[] = [];
+  const targets = await Promise.all([h.subscribe(["action"]), h.subscribe(["message"])]);
+  function publish(suffix: string) {
+    const input = pluginWorkNotificationPayload({
+      factKey: `plugin_work:${channel.id}:${suffix}`, channelId: channel.id, botId: bot.id, plugin: "Example Work",
+      items: [{ id: "session", state: "waiting_owner", attention: "question", title: "Review" }],
+    });
+    return { input, send: () => db.$transaction(tx => publishPluginWorkNotification(tx, input)) };
+  }
+  try {
+    const user = await db.user.create({ data: {
+      id: userId, name: "Fixture", email: `${userId}@test.invalid`,
+      sessions: { create: { id: userId, token: crypto.randomUUID(), expiresAt: new Date(Date.now() + 60_000) } },
+    } });
+    const devices = await db.pushDevice.createManyAndReturn({ data: ["ios", "android"].map(platform => ({
+      platform: platform === "ios" ? "ios" : "android", installationId: crypto.randomUUID(), pushToken: crypto.randomUUID(),
+      authRequired: !local, ...(local ? {} : { authSessionId: user.id }),
+    })) });
+    deviceIds.push(...devices.map(({ id }) => id));
+
+    const first = publish("first");
+    expect((await Promise.all([first.send(), first.send()])).sort()).toEqual([false, true]);
+    const stored = await db.channelNotification.findUniqueOrThrow({ where: { key: first.input.factKey } });
+    const payload = { ...first.input, notificationSequence: stored.sequence.toString() };
+    expect(stored.payload).toEqual(payload);
+    expect(await db.event.findMany({ where: { entityId: channel.id, topic: "notification.created" } }))
+      .toEqual([expect.objectContaining({ payload })]);
+    const deliveryRows = (factKey: string) => db.outboxDelivery.findMany({ where: { payload: { path: ["factKey"], equals: factKey } } });
+    const deliveries = await deliveryRows(first.input.factKey);
+    expect(deliveries.map(({ topic, target }) => [topic, target]).sort()).toEqual([
+      [PLUGIN_NOTIFICATION_TOPIC, targets[0]!], ...deviceIds.map(id => ["push.notification", id]),
+    ].sort());
+    for (const delivery of deliveries) expect(delivery.payload).toMatchObject(payload);
+
+    await db.notificationPreferences.upsert({ where: { id: "global" }, create: { smartEnabled: false }, update: { smartEnabled: false } });
+    const smartDisabled = publish("smart-disabled");
+    expect(await smartDisabled.send()).toBe(true);
+    expect((await deliveryRows(smartDisabled.input.factKey)).map(({ topic }) => topic)).toEqual([PLUGIN_NOTIFICATION_TOPIC]);
+
+    await db.channel.update({ where: { id: channel.id }, data: { notificationsMuted: true } });
+    const muted = publish("muted");
+    expect(await muted.send()).toBe(true);
+    expect(await deliveryRows(muted.input.factKey)).toHaveLength(0);
+  } finally {
+    await db.notificationPreferences.deleteMany({ where: { id: "global" } });
+    await db.pushDevice.deleteMany({ where: { id: { in: deviceIds } } });
+    await db.user.deleteMany({ where: { id: userId } });
+    await h.cleanup();
+  }
+});
 
 test.skipIf(!url)("all four categories enqueue atomically without devices or smart notifications, and the digest queues once", async () => {
   const h = await fixture();

@@ -1,17 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import {
   applySecretEdits,
+  connectorHostTools,
   discoverAllTools,
   environmentFields,
   exportPackage,
   fieldsForConnector,
   importPackage,
   parsePluginDefinition,
+  PLUGIN_WORK_POLL_DEFAULT_SECONDS,
   pluginIconUrl,
   scopedProcessEnvironment,
   skillIsForAgent,
   substituteConfiguration,
   validateValues,
+  type PluginSetup,
+  type PluginWorkTracking,
 } from "../src";
 import { exportPackageArchive, importPackageArchive } from "../src/archive";
 
@@ -42,6 +46,175 @@ const files = {
     "---\nname: review\ndescription: Review the result\n---\nRead references/style.md first.",
   "skills/review/references/style.md": "Preserve evidence.",
 };
+
+describe("work tracking manifests", () => {
+  const definition = importPackage(files).definition;
+  const connector = definition.connections.find((connection) => connection.transport === "http")!;
+  const setup = {
+    kind: "none",
+    connectionKey: connector.key,
+    title: "Connect",
+    description: "Set up work tracking",
+    documentationUrl: null,
+    steps: [],
+    requiredScopes: [],
+    fields: [
+      { key: "excludedIds", label: "Excluded IDs", required: false, secret: false },
+      { key: "signingKey", label: "Signing key", required: false, secret: true },
+    ],
+  } satisfies PluginSetup;
+  const workTracking = {
+    scope: {
+      tool: "list_projects", itemsPath: "projects", idPath: "id", namePath: "name",
+      hiddenWhen: { path: "hidden", equals: true }, excludeConfigKey: "excludedIds",
+    },
+    list: {
+      tool: "list_jobs", itemsPath: "jobs", idPath: "id", workspacePath: "project.id",
+      titlePath: "title", updatedAtPath: "updatedAt", actorPath: "worker",
+      running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
+      waitingWhen: { path: "pending", equals: true },
+      skipWhen: [{ path: "parent.kind", equals: "child" }, { path: "messageCount", equals: 0 }],
+      intervalSeconds: 120,
+    },
+    questions: {
+      tool: "list_questions", idArg: "jobId", itemsPath: "questions",
+      refPath: "id", openWhen: { path: "state", equals: "open" },
+    },
+    createdBy: { tool: "create_job", idPath: "job.id" },
+    webhook: {
+      secretConfigKey: "signingKey",
+      signature: {
+        scheme: "hmac-sha256-timestamp-dot-body", signatureHeader: "X-Signature",
+        timestampHeader: "X-Event-Timestamp",
+      },
+      eventIdPath: "id", typePath: "type", occurredAtPath: "timestamp", sessionIdPath: "job.id",
+      sessionTitlePath: "job.title", workspaceIdPath: "project.id", workspaceNamePath: "project.name",
+      actorPath: "worker",
+      events: {
+        "job.finished": { state: "completed", summaryPath: "data.outputs.0.text" },
+        "job.failed": {
+          state: "failed", attention: "error", refPath: "data.code",
+          stateWhenRef: { CANCELLED: "interrupted" },
+        },
+        "job.blocked": { state: "waiting_owner", attention: "permission", refPath: "data.requestId" },
+      },
+    },
+  } satisfies PluginWorkTracking;
+  const parse = (tracking: unknown, connectionSetup: PluginSetup | null = setup) =>
+    parsePluginDefinition({
+      ...definition,
+      connections: [{ ...connector, setup: connectionSetup ?? undefined, workTracking: tracking }],
+    }).connections[0]!;
+
+  test("accepts generic work tracking without hiding its tools or changing event polling", () => {
+    const events = { pollTool: "poll_events", source: "plugin" } as const;
+    const parsed = parsePluginDefinition({
+      ...definition,
+      connections: [{ ...connector, events, setup, workTracking }],
+    }).connections[0]!;
+    expect(parsed.workTracking).toEqual(workTracking);
+    expect(parsed.events).toEqual(events);
+    expect(connectorHostTools(parsed)).toEqual(["poll_events"]);
+  });
+
+  test("accepts polling without optional blocks, marks, or an interval override", () => {
+    const minimal = {
+      scope: { tool: "list_projects", itemsPath: "projects", idPath: "id", namePath: "name" },
+      list: {
+        tool: "list_jobs", itemsPath: "jobs", idPath: "id", workspacePath: "project.id",
+        titlePath: "title", updatedAtPath: "updatedAt",
+        running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
+      },
+    };
+    expect(parse(minimal, null).workTracking).toEqual(minimal);
+    expect(PLUGIN_WORK_POLL_DEFAULT_SECONDS).toBe(60);
+  });
+
+  test("requires referenced setup fields on the connector, including a secret for webhook signing", () => {
+    expect(() => parse(workTracking, null)).toThrow("workTracking.scope.excludeConfigKey");
+    expect(() => parse({
+      ...workTracking, scope: { ...workTracking.scope, excludeConfigKey: "API_TOKEN" },
+    })).toThrow("workTracking.scope.excludeConfigKey");
+    for (const secretConfigKey of ["missing", "excludedIds"])
+      expect(() => parse({ ...workTracking, webhook: { ...workTracking.webhook, secretConfigKey } }))
+        .toThrow("workTracking.webhook.secretConfigKey");
+    const withPluginSetup = parsePluginDefinition({
+      ...definition, setup, connections: [{ ...connector, workTracking }],
+    });
+    expect(withPluginSetup.connections[0]!.workTracking).toEqual(workTracking);
+  });
+
+  test("rejects unknown keys in fixed-shape objects at every level", () => {
+    const { scope, list, questions, createdBy, webhook } = workTracking;
+    const unknownKey = { unexpected: true };
+    for (const additions of [
+      unknownKey,
+      { scope: { ...scope, ...unknownKey } },
+      { scope: { ...scope, hiddenWhen: { ...scope.hiddenWhen, ...unknownKey } } },
+      { list: { ...list, ...unknownKey } },
+      { list: { ...list, skipWhen: [{ ...list.skipWhen[0], ...unknownKey }] } },
+      { questions: { ...questions, ...unknownKey } },
+      { createdBy: { ...createdBy, ...unknownKey } },
+      { webhook: { ...webhook, ...unknownKey } },
+      { webhook: { ...webhook, signature: { ...webhook.signature, ...unknownKey } } },
+      { webhook: { ...webhook, events: { other: { state: "idle", ...unknownKey } } } },
+    ]) expect(() => parse({ ...workTracking, ...additions })).toThrow("unexpected");
+  });
+
+  test("enforces dot paths, tool name bounds, scalar equality, and integer intervals", () => {
+    const { list, scope } = workTracking;
+    for (const value of ["", " ", "a".repeat(201), null]) {
+      expect(() => parse({ ...workTracking, scope: { ...scope, tool: value } }))
+        .toThrow("workTracking.scope.tool");
+      expect(() => parse({ ...workTracking, list: { ...list, waitingWhen: { path: value, equals: true } } }))
+        .toThrow("workTracking.list.waitingWhen.path");
+    }
+    for (const path of [".id", "job.", "job..id", "jobs[0].id", "jobs.*.id", "job.id\n"])
+      expect(() => parse({ ...workTracking, list: { ...list, idPath: path } }))
+        .toThrow("workTracking.list.idPath");
+    for (const equals of [undefined, null, {}, [], Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => parse({ ...workTracking, list: { ...list, running: { path: "status", equals } } }))
+        .toThrow("workTracking.list.running.equals");
+    for (const intervalSeconds of [29, 3601, 30.5, "60", null])
+      expect(() => parse({ ...workTracking, list: { ...list, intervalSeconds } }))
+        .toThrow("workTracking.list.intervalSeconds");
+    for (const intervalSeconds of [30, 3600]) {
+      expect(parse({
+        ...workTracking,
+        scope: { ...scope, tool: "a".repeat(200), idPath: "a".repeat(200) },
+        list: { ...list, intervalSeconds },
+      }).workTracking?.list.intervalSeconds).toBe(intervalSeconds);
+    }
+  });
+
+  test("rejects invalid block shapes and malformed webhook declarations", () => {
+    const { list, webhook } = workTracking;
+    for (const tracking of [null, [], {}, { ...workTracking, scope: null },
+      { ...workTracking, list: { ...list, skipWhen: {} } }, { ...workTracking, questions: [] },
+      { ...workTracking, createdBy: { tool: "create_job" } }, { ...workTracking, webhook: [] },
+    ]) expect(() => parse(tracking)).toThrow("workTracking");
+    const parseWebhook = (additions: object) => parse({
+      ...workTracking, webhook: { ...webhook, ...additions },
+    });
+    expect(() => parseWebhook({ signature: { ...webhook.signature, scheme: "none" } })).toThrow("signature.scheme");
+    expect(() => parseWebhook({ signature: { ...webhook.signature, timestampHeader: "Bad header" } }))
+      .toThrow("signature.timestampHeader");
+    expect(() => parseWebhook({ events: [] })).toThrow("webhook.events");
+    expect(() => parseWebhook({ events: { done: { state: "unknown" } } })).toThrow("done.state");
+    expect(() => parseWebhook({ events: { done: { state: "idle", attention: "warning" } } }))
+      .toThrow("done.attention");
+    expect(() => parseWebhook({
+      events: { done: { state: "failed", refPath: "code", stateWhenRef: { CANCELLED: "unknown" } } },
+    })).toThrow("done.stateWhenRef");
+    expect(() => parseWebhook({ events: { done: { state: "failed", stateWhenRef: { CANCELLED: "interrupted" } } } }))
+      .toThrow("done.refPath");
+    const events = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [
+      `event.${index}`, { state: "completed" } as const,
+    ]));
+    expect(parseWebhook({ events }).workTracking?.webhook?.events).toEqual(events);
+    expect(() => parseWebhook({ events: { ...events, extra: { state: "completed" } } })).toThrow("webhook.events");
+  });
+});
 
 describe("portable plugin packages", () => {
   test("imports hidden MCP files and preserves Granola-shaped workflow components through ZIP", () => {

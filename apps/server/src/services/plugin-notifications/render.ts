@@ -167,6 +167,8 @@ export async function renderPluginNotification(
     case "request":
     case "request_backfill":
       return renderRequest(db, payload, maxTextChars);
+    case "plugin_work":
+      return notification(payload, payload.title, payload.body, maxTextChars);
     case "todo": {
       if (payload.type === "digest") return notification(payload, payload.title, payload.body, maxTextChars);
       const todo = await db.outcome.findUnique({

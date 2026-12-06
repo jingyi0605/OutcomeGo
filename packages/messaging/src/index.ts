@@ -18,6 +18,7 @@ export { INDEPENDENT_RUN_ORIGINS, OPEN_REQUEST_WORKER_STATUSES, ACTIVE_REQUEST_W
 import { continueRequest, requestProgressSnapshot } from "./request-progress";
 export { publishRequestNotification, notifyRequestsNeedingOwner } from "./request-notifications";
 export { PLUGIN_NOTIFICATION_TOPIC, type PluginNotificationPayload } from "./plugin-notifications";
+export { publishPluginWorkNotification } from "./notifications";
 export { pluginNotificationIsDeliverable, pushNotificationFactIsCurrent } from "./notification-delivery";
 export { assertBackgroundRequestDeliveryAllowed } from "./background-request-delivery";
 import { assertBackgroundRequestDeliveryAllowed } from "./background-request-delivery";
@@ -57,7 +58,14 @@ import { attachedFilesContext } from "./attachment-context";
 import { listSiblingThreads, renderOtherActiveConversations } from "./sibling-threads";
 import { nextMessageAddress, resolveMessageAddress } from "./message-address";
 export { nextMessageAddress, resolveMessageAddress } from "./message-address";
-export { parseAutomationEvent, matchesAutomationEvent, type AutomationEvent } from "./automation-events";
+export {
+  hasPluginWorkSubscription,
+  matchesAutomationEvent,
+  parseAutomationEvent,
+  type AutomationEvent,
+  type PluginWorkSubscriptionRoutine,
+  type PluginWorkSubscriptionTarget,
+} from "./automation-events";
 export { wakeAutomationParent, saveSilentAutomationResult, automationBackgroundWorkRunning, automationContinuationRoute, automationContextRunId, reconcileRoutineExecution } from "./automation-results";
 import { outcomeRunContext, outcomeThreadContext } from "./outcome-threads";
 import { hasActivePlannerRole } from "./outcome-roles";

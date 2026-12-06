@@ -19,6 +19,8 @@ import type {
   PluginField,
   PluginSkillAgent,
   PluginSkillDefinition,
+  PluginWorkTrackingAttention,
+  PluginWorkTrackingState,
 } from "./types";
 
 export const objectValue = (value: unknown): Record<string, unknown> =>
@@ -99,6 +101,7 @@ export const PLUGIN_EVENT_SOURCES: readonly PluginEventSource[] = ["email", "plu
 /** Sources that only a packaged (stdio) connector may declare. */
 const PACKAGED_ONLY_EVENT_SOURCES: readonly PluginEventSource[] = ["email"];
 export const PLUGIN_EVENT_POLL_DEFAULT_SECONDS = 60;
+export const PLUGIN_WORK_POLL_DEFAULT_SECONDS = 60;
 
 /** Tools a connector declares for the host (event polls, reviewed sends); Bots never call them. */
 export const connectorHostTools = (connector?: {
@@ -142,6 +145,137 @@ const requireText = (value: unknown, label: string, limit = 20_000): void => {
   if (typeof value !== "string" || !value.trim() || value.length > limit)
     throw new Error(`Invalid ${label}`);
 };
+type WorkTrackingValidator = (value: unknown, label: string) => void;
+
+const workTrackingObject = (value: unknown, label: string): Record<string, unknown> => {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error(`Invalid ${label}: expected an object`);
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null)
+    throw new Error(`Invalid ${label}: expected a plain object`);
+  return value as Record<string, unknown>;
+};
+
+const validateWorkTrackingShape = (
+  value: unknown,
+  label: string,
+  required: Record<string, WorkTrackingValidator>,
+  optional: Record<string, WorkTrackingValidator> = {}
+): Record<string, unknown> => {
+  const fields = workTrackingObject(value, label);
+  for (const key of Object.keys(fields)) {
+    if (!Object.hasOwn(required, key) && !Object.hasOwn(optional, key))
+      throw new Error(`Unknown ${label} key: ${key}`);
+  }
+  for (const [key, validate] of Object.entries(required))
+    validate(Object.hasOwn(fields, key) ? fields[key] : undefined, `${label}.${key}`);
+  for (const [key, validate] of Object.entries(optional))
+    if (Object.hasOwn(fields, key) && fields[key] !== undefined)
+      validate(fields[key], `${label}.${key}`);
+  return fields;
+};
+
+const validateWorkTrackingText: WorkTrackingValidator = (value, label) => requireText(value, label, 200);
+const validateWorkTrackingPath: WorkTrackingValidator = (value, label) => {
+  if (typeof value !== "string" || value.length > 200 ||
+      value.split(".").some((segment) => !segment || /[\s\[\]*\\\x00-\x1f\x7f]/u.test(segment)))
+    throw new Error(`Invalid ${label}: expected a dot path of at most 200 characters`);
+};
+const validateWorkTrackingCondition: WorkTrackingValidator = (value, label) => {
+  validateWorkTrackingShape(value, label, {
+    path: validateWorkTrackingPath,
+    equals: (scalar, field) => {
+      if (typeof scalar !== "string" && typeof scalar !== "boolean" && !Number.isFinite(scalar))
+        throw new Error(`Invalid ${field}: expected a string, number, or boolean`);
+    },
+  });
+};
+
+const workTrackingStates: readonly PluginWorkTrackingState[] = [
+  "working", "waiting_owner", "failed", "interrupted", "completed", "ended", "idle",
+];
+const workTrackingAttention: readonly PluginWorkTrackingAttention[] = ["question", "permission", "error"];
+const validateWorkTrackingState: WorkTrackingValidator = (state, label) => {
+  if (!workTrackingStates.includes(state as PluginWorkTrackingState))
+    throw new Error(`Invalid ${label}: unknown work state`);
+};
+const validateWorkTrackingHeader: WorkTrackingValidator = (header, label) => {
+  if (typeof header !== "string" || !header || /[^!#$%&'*+.^_`|~0-9A-Za-z-]/.test(header))
+    throw new Error(`Invalid ${label}: expected an HTTP header name`);
+};
+
+const validateWorkTracking = (value: unknown, setupFields: readonly PluginField[]): void => {
+  const path = validateWorkTrackingPath;
+  const condition = validateWorkTrackingCondition;
+  const text = validateWorkTrackingText;
+  const setupKey = (secret: boolean): WorkTrackingValidator => (key, label) => {
+    if (!setupFields.some((field) => field.key === key && (!secret || field.secret === true)))
+      throw new Error(`Invalid ${label}: expected a ${secret ? "secret " : ""}setup.fields reference`);
+  };
+  validateWorkTrackingShape(value, "workTracking", {
+    scope: (scope, label) => validateWorkTrackingShape(scope, label, {
+      tool: text, itemsPath: path, idPath: path, namePath: path,
+    }, { hiddenWhen: condition, excludeConfigKey: setupKey(false) }),
+    list: (list, label) => validateWorkTrackingShape(list, label, {
+      tool: text, itemsPath: path, idPath: path, workspacePath: path, titlePath: path,
+      updatedAtPath: path, running: condition, idle: condition,
+    }, {
+      actorPath: path,
+      waitingWhen: condition,
+      skipWhen: (conditions, field) => {
+        if (!Array.isArray(conditions)) throw new Error(`Invalid ${field}: expected an array`);
+        for (let index = 0; index < conditions.length; index++)
+          condition(conditions[index], `${field}.${index}`);
+      },
+      intervalSeconds: (interval, field) => {
+        if (typeof interval !== "number" || !Number.isInteger(interval) || interval < 30 || interval > 3600)
+          throw new Error(`Invalid ${field}: expected an integer from 30 to 3600`);
+      },
+    }),
+  }, {
+    questions: (questions, label) => validateWorkTrackingShape(questions, label, {
+      tool: text, idArg: text, itemsPath: path, refPath: path, openWhen: condition,
+    }),
+    createdBy: (createdBy, label) => validateWorkTrackingShape(createdBy, label, {
+      tool: text, idPath: path,
+    }),
+    webhook: (webhook, label) => validateWorkTrackingShape(webhook, label, {
+      secretConfigKey: setupKey(true),
+      signature: (signature, field) => validateWorkTrackingShape(signature, field, {
+        scheme: (scheme, name) => {
+          if (scheme !== "hmac-sha256-timestamp-dot-body") throw new Error(`Invalid ${name}`);
+        },
+        signatureHeader: validateWorkTrackingHeader,
+        timestampHeader: validateWorkTrackingHeader,
+      }),
+      eventIdPath: path, typePath: path, occurredAtPath: path, sessionIdPath: path,
+      sessionTitlePath: path, workspaceIdPath: path, workspaceNamePath: path,
+      events: (events, field) => {
+        const entries = Object.entries(workTrackingObject(events, field));
+        if (entries.length > 20) throw new Error(`Invalid ${field}: at most 20 event mappings`);
+        for (const [eventType, event] of entries) {
+          if (!eventType.trim()) throw new Error(`Invalid ${field}: empty event type`);
+          const eventLabel = `${field}.${eventType}`;
+          const mapping = validateWorkTrackingShape(event, eventLabel, { state: validateWorkTrackingState }, {
+            attention: (attention, name) => {
+              if (!workTrackingAttention.includes(attention as PluginWorkTrackingAttention))
+                throw new Error(`Invalid ${name}: unknown attention reason`);
+            },
+            refPath: path,
+            summaryPath: path,
+            stateWhenRef: (overrides, name) => {
+              for (const [ref, state] of Object.entries(workTrackingObject(overrides, name)))
+                validateWorkTrackingState(state, `${name}.${ref}`);
+            },
+          });
+          if (mapping.stateWhenRef !== undefined && mapping.refPath === undefined)
+            throw new Error(`Invalid ${eventLabel}.refPath: required with stateWhenRef`);
+        }
+      },
+    }, { actorPath: path }),
+  });
+};
+
 const validateFields = (fields: readonly PluginField[], allowEnvironment = false): void => {
   const keys = new Set<string>();
   const environment = new Set<string>();
@@ -484,6 +618,11 @@ export function parsePluginDefinition(value: unknown): PluginDefinition {
       throw new Error(`Token setup must declare a token field: ${plugin.key}`);
     if (setup.kind === "oauth_client" && !setup.fields.some((field) => field.key === "clientId"))
       throw new Error(`OAuth client setup must declare a client ID field: ${plugin.key}`);
+  }
+  for (const connector of plugin.connections) {
+    if (connector.workTracking === undefined) continue;
+    const setup = connector.setup ?? (plugin.setup?.connectionKey === connector.key ? plugin.setup : null);
+    validateWorkTracking(connector.workTracking, setup?.fields ?? []);
   }
   let total = new TextEncoder().encode(
     JSON.stringify({ ...plugin, files: undefined, binaryFiles: undefined })

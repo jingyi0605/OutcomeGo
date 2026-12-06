@@ -15,6 +15,7 @@ describe("ActivityService and ScheduleService request filtering & owner stop", (
     };
     const prisma = {
       featureSettings: { findUnique: async () => null },
+      pluginConnection: { findMany: async () => [] },
       run: { findMany: async () => [] },
       routine: { findMany: async () => [] },
       outcomeWorkItem: { findMany: async () => [] },
@@ -59,6 +60,7 @@ describe("ActivityService and ScheduleService request filtering & owner stop", (
     };
     const prisma = {
       featureSettings: { findUnique: async () => null },
+      pluginConnection: { findMany: async () => [] },
       run: {
         findMany: async ({ where }: { where: unknown }) => {
           runQueries.push(where);

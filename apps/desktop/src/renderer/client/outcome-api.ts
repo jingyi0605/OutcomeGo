@@ -1,4 +1,4 @@
-import type { ActivityResponse, NeedsMeResponse, ScheduleQuery, ScheduleResponse } from "@outcomego/contracts/task-overview";
+import type { ActivityResponse, NeedsMeResponse, PluginWorkActivityItem, ScheduleQuery, ScheduleResponse } from "@outcomego/contracts/task-overview";
 import type {
   ActOnOutcomeInput,
   ConvertOutcomeInput,
@@ -46,6 +46,8 @@ export interface OutcomeAutoAcceptRulesClient {
   remove(id: string): Promise<void>;
 }
 
+export type PluginWorkTarget = { requestRunId: string; outcomeId?: never } | { outcomeId: string; requestRunId?: never };
+
 export interface OutcomeClient {
   /** A new Outcome of any kind; a standard goal is also handed to its planner. */
   create(input: CreateOutcomeInput): Promise<OutcomePlanned>;
@@ -90,6 +92,8 @@ export interface OutcomeClient {
   stopRequest?(requestRunId: string): Promise<{ stopped: true; requestRunId: string; stoppedWorkers?: number }>;
   /** The requests that wait on the owner (specs/004.10). Absent on a server that has no such call. */
   needsMe?(): Promise<NeedsMeResponse>;
+  acknowledgePluginWork?(workId: string, revision: number): Promise<{ acknowledged: true; revision: number }>;
+  foldedPluginWork?(target: PluginWorkTarget, query?: { includeAll?: boolean }): Promise<{ items: PluginWorkActivityItem[] }>;
   workThreads?(botId: string, query: { archived?: boolean; cursor?: string; signal?: AbortSignal }): Promise<OutcomeWorkThreadPage>;
   transcript(id: string, itemId: string, query?: { before?: number }): Promise<unknown>;
 }
@@ -143,6 +147,15 @@ export function createOutcomeApi(
       outcomePut(`${outcomePath(id)}/work-items/${encodeURIComponent(workItemId)}/schedule`, input),
     setDue: (id, input) => outcomePut(`${outcomePath(id)}/due`, input),
     needsMe: () => request("/api/needs-me"),
+    acknowledgePluginWork: (workId, revision) =>
+      outcomePost(`/api/plugin-work/${encodeURIComponent(workId)}/acknowledge`, { revision }),
+    foldedPluginWork: (target, query) => {
+      const params = target.requestRunId !== undefined
+        ? new URLSearchParams({ requestRunId: target.requestRunId })
+        : new URLSearchParams({ outcomeId: target.outcomeId });
+      if (query?.includeAll) params.set("includeAll", "true");
+      return request(`/api/plugin-work?${params}`);
+    },
     stopRequest: (requestRunId) =>
       request(`/api/activity/requests/${encodeURIComponent(requestRunId)}/stop`, { method: "POST" }),
     activity: (query = {}) => {

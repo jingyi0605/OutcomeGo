@@ -3,7 +3,16 @@ import { PLUGIN_EVENT_POLL_DEFAULT_SECONDS, type PluginEventPolling } from "@out
 import { Prisma, type PrismaClient } from "@outcomego/db";
 import { parseAutomationEvent, type AutomationEvent } from "@outcomego/messaging";
 import { toJson } from "../service-utils";
+import { isUnsupportedPollTool, unpackMcpResult } from "./mcp-result";
 import { definitionFromManifest, jsonObject } from "./values";
+
+export { isUnsupportedPollTool };
+
+export function readWorkWebhookSecret(credentials: Prisma.JsonValue, key: string | undefined): string | undefined {
+  if (!key) return undefined;
+  const secret = jsonObject(jsonObject(credentials).values)[key];
+  return typeof secret === "string" && secret.trim() ? secret : undefined;
+}
 
 /** The fields a connector call needs; see PluginTransport.callHostTool. A remote MCP
  * connection also names its transport, connector, endpoint and authentication. */
@@ -38,36 +47,12 @@ const LONG_POLL_TIMEOUT_MS = 30_000;
 const LONG_POLL_LEASE_MS = 60_000;
 const FAILURE_LOG_INTERVAL_MS = 10 * 60_000;
 
-/**
- * The server answered that it has no such tool, as a server does before the version that adds
- * it is deployed. JSON-RPC `-32601`, or the same wording in a tool error.
- */
-export const isUnsupportedPollTool = (error: unknown): boolean => {
-  if ((error as { code?: unknown } | null)?.code === -32601) return true;
-  const message = error instanceof Error ? error.message : String(error);
-  return /\b(unknown tool|tool not found|no such tool|method not found)\b/i.test(message);
-};
-
 /** A connector tool result is MCP content: JSON text, or structuredContent. */
 export const parsePollResult = (raw: unknown): { events: unknown[]; cursor: unknown } => {
-  const result = jsonObject(raw);
-  const text = Array.isArray(result.content)
-    ? result.content
-        .map((part) => jsonObject(part))
-        .filter((part) => part.type === "text" && typeof part.text === "string")
-        .map((part) => String(part.text))
-        .join("\n")
-    : "";
-  if (result.isError === true) throw new Error(text.slice(0, 500) || "The event poll failed");
-  let value: unknown = result.structuredContent;
-  if (value === undefined) {
-    try {
-      value = JSON.parse(text);
-    } catch {
-      throw new Error("The event poll returned unreadable output");
-    }
-  }
-  const body = jsonObject(value);
+  const result = unpackMcpResult(raw);
+  if (result.kind === "tool_error") throw new Error(result.message.slice(0, 500) || "The event poll failed");
+  if (result.kind === "unreadable") throw new Error("The event poll returned unreadable output");
+  const body = jsonObject(result.value);
   if (!Array.isArray(body.events)) throw new Error("The event poll returned no events list");
   return { events: body.events, cursor: body.cursor ?? null };
 };
@@ -168,10 +153,11 @@ export class PluginEventPoller {
     const live = new Set<string>();
     const periodic: Array<() => Promise<void>> = [];
     for (const connection of connections) {
-      const events = definitionFromManifest(connection.installation.manifest)?.connections.find(
+      const connector = definitionFromManifest(connection.installation.manifest)?.connections.find(
         (connector) => connector.key === connection.connectorKey
-      )?.events;
-      if (!events) continue;
+      );
+      const events = connector?.events;
+      if (!events || readWorkWebhookSecret(connection.credentials, connector.workTracking?.webhook?.secretConfigKey)) continue;
       const identity = { pluginKey: connection.installation.pluginKey, alias: connection.alias };
       const label = `${identity.pluginKey}/${identity.alias}`;
       if (events.longPoll && this.timer) {

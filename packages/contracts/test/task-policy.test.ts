@@ -12,6 +12,54 @@ import {
 // the metadata instead of repeating its numbers, so changing an initial value never needs a test edit.
 const field = (key: TaskPolicyKey) => TASK_POLICY_FIELDS.find((entry) => entry.key === key)!;
 
+describe("plugin work policies", () => {
+  const numericFields = [
+    ["pluginWork.staleAfterMinutes", "minutes", 1, 1440, 5],
+    ["pluginWork.attentionSyncSeconds", "seconds", 5, 3600, 20],
+    ["pluginWork.readRefreshSeconds", "seconds", 5, 3600, 30],
+    ["pluginWork.completedReviewHours", "hours", 1, 720, 24],
+    ["pluginWork.botHandoffMinutes", "minutes", 0, 1440, 10],
+    ["pluginWork.notifyConfirmSeconds", "seconds", 0, 3600, 90],
+  ] as const;
+
+  for (const [key, unit, min, max, initial] of numericFields) {
+    test(`${key} checks both ends of its range and resolves its default`, () => {
+      expect(field(key)).toEqual({ key, group: "pluginWork", type: "integer", unit, min, max, initial });
+      expect(resolveTaskPolicy(null)[key]).toBe(initial);
+      for (const value of [min, max]) {
+        expect(validateTaskPolicyUpdate({ [key]: value })).toEqual({ ok: true });
+        expect(resolveTaskPolicy({ [key]: value })[key]).toBe(value);
+      }
+      for (const value of [min - 1, max + 1, min + 0.5]) {
+        expect(validateTaskPolicyUpdate({ [key]: value }).ok).toBe(false);
+        expect(resolveTaskPolicy({ [key]: value })[key]).toBe(initial);
+      }
+    });
+  }
+
+  test("interruption placement accepts only the named choices and defaults to review", () => {
+    const key = "pluginWork.interruptedZone";
+    const options = ["ignore", "review", "exception"];
+    expect(field(key)).toEqual({ key, group: "pluginWork", type: "enum", options, initial: "review" });
+    for (const value of options) {
+      expect(validateTaskPolicyUpdate({ [key]: value })).toEqual({ ok: true });
+      expect(resolveTaskPolicy({ [key]: value })[key]).toBe(value);
+    }
+    expect(validateTaskPolicyUpdate({ [key]: "blocked" }).ok).toBe(false);
+    expect(resolveTaskPolicy({ [key]: "blocked" })[key]).toBe("review");
+  });
+
+  test("notifications are disabled by default and only accept booleans", () => {
+    const key = "pluginWork.notifyEnabled";
+    expect(field(key)).toEqual({ key, group: "pluginWork", type: "boolean", initial: false });
+    expect(resolveTaskPolicy(null)[key]).toBe(false);
+    expect(validateTaskPolicyUpdate({ [key]: true })).toEqual({ ok: true });
+    expect(resolveTaskPolicy({ [key]: true })[key]).toBe(true);
+    expect(validateTaskPolicyUpdate({ [key]: 1 }).ok).toBe(false);
+    expect(resolveTaskPolicy({ [key]: 1 })[key]).toBe(false);
+  });
+});
+
 describe("task policy metadata", () => {
   test("every key is defined once and every field says where it shows", () => {
     expect(new Set(TASK_POLICY_KEYS).size).toBe(TASK_POLICY_KEYS.length);

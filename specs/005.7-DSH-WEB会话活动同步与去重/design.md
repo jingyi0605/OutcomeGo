@@ -1,6 +1,6 @@
 # 设计文档 - DSH-WEB 会话活动同步与去重
 
-状态：Approved（2026-12-06 复核修订；基于 2026-12-05 第二版补齐闭环缺口、代码对接与 3 项新增确认）
+状态：Completed（2026-12-06 已完成实现、验收、联调与 3 处缺陷修复并收口；详见 `tasks.md` 与 `docs/20261206-联调记录.md`）
 
 ## 1. 概述
 
@@ -357,7 +357,7 @@ PluginWorkItem（会话镜像：外部事实的缓存）◄───────
 
 #### 3.5.1 状态归约（写时）
 
-`reducePluginWork(row, observation) → row'`。观察有四种：`edge`（Webhook 边沿）、`list`（列表项）、`questions`（问题核对结果）、`absent`（列表里没有）。每次归约只在 `(state, attention, attentionRef)` 变化时把 `revision` 加一并更新 `stateSince`。
+`reducePluginWork(row, observation) → row'`。观察有四种：`edge`（Webhook 边沿）、`list`（列表项）、`questions`（问题核对结果）、`absent`（列表里没有）。每次归约在 `(state, attention, attentionRef)` 变化时，或收到发生时间严格晚于 `edgeOccurredAt` 的终态/出错边沿（`completed`、`failed`、`interrupted`，用于 60 秒轮询间隔内快速连续完成或连续失败的新一轮刷新）时，把 `revision` 加一并更新 `stateSince`；同时若原 `listStatus === "idle"`，清零为 `null` 以重新启用新一轮的 R5b（F15 竞态保护）。
 
 | # | 观察 | 条件 | 结果 |
 | --- | --- | --- | --- |
@@ -475,6 +475,8 @@ pluginWorkSync?: PluginWorkSyncStatus[];
 | `origin`、`botId` | `"bot" \| "external"`、`string?` | 孤立会话的 Bot 标注用 |
 | `lastActivityAt`、`syncedAt` | `string` | ISO 时间 |
 | `needsOwner` | `boolean` | 已在"需要我"显示，活动区不重复渲染 |
+
+「需要我」中的会话不作为独立活动行重复展示。Bot 发起且有折叠目标的会话仍计入请求或目标的数量和状态汇总，展开后可查看（需求 6.2，场景 B5，任务 5.1、9.1）。
 
 **`PluginWorkNeedsMeItem`：** `key`（`plugin_work:<id>`）、`source: "plugin_work"`、`zone`（`exception`、`blocked`、`review`）、`state`、`attention`、`title`、`reason`（摘要）、`since`、`plugin`、`account`、`workspaceId`、`workspaceName`、`origin`、`botId`、`revision`（确认操作用）。
 
@@ -719,7 +721,8 @@ DSH-WEB 的会话地址：列表和 Webhook 都不提供会话的打开地址，
 - **DSH-WEB 版本差异**（已消除）：本机源码与所有者安装的同为 v0.2.3-beta.7（F19），源码结论即安装版本的行为。DSH-WEB 日后升级仍可能改变行为，任务 9.3 联调时复核一次。
 - **隐藏的工作区仍会被跟踪**：旧版 DSH-WEB（v0.2.3-beta.7）的 `workspace_list`、`session_list`、Webhook 都不区分隐藏（F12、F13、F20）。缓解：DSH-WEB 配套改动（任务 0.4）已合入 `main` 并随 `v0.2.3-beta.8` 发布，让 `workspace_list` 带 `hidden`，清单声明 `hiddenWhen` 后自动跟随；未升级的旧版 DSH-WEB 仍由账号级排除列表兜底。
 - **竞态：Webhook 先于列表**（F15）：已由 R5'、R5b 和提前同步延后覆盖，任务 1.2 要有专门用例。
-- **提问与中断只有源码依据**：F18 的提问生命周期和被中断的 Webhook 规则（F6）没能现场验证，联调（任务 9.3）要用所有者在界面里发起的会话补测。
+- **提问的阻塞模式兼容（2026-12-06 核实并已在 `dsh-codingns` 修复）**：DSH `0.2.3-alpha.4` 内置预设中 `@deepseek-ai/dsh-tool-ask-user` 默认运行在阻塞 `legacy` 模式，不写入 `@deepseek-ai/dsh-user-questions` 的 `userQuestions.active` 投影（仅追踪 `mode: timed`），且 `user-questions/request` 通过带作用域的 Cordis `waterfall` 派发。已在 `dsh-codingns` 侧新增 `live-questions.ts`（通过 `{ global: true, prepend: true }` 观测并透传 `next()`，兼容阻塞与定时双模式、跳过 `approval` 意图与子代理）并修复 `webhook-events.ts` / `lan-access-dsh.ts` 的 `waterfall` 订阅；重启 `dsh-stage0` 后已在 `TEST` 工作区实测打通 A2（提问进入阻塞区、同步不误清）与 A4（回合中途 R7 清除与完成切换）。未包含该修复的旧版 `dsh-codingns`（`v0.2.3-beta.8` 及以前）在默认阻塞预设下仍无法上报提问。
+- **联调工作区与剩余实测项**：`dsh-stage0` 恢复并完成 3 处联调修复后，已完成 `TEST` 工作区下 A（含 A2 / A4 / A10 / A12 / A15）、B、C 类可编程场景以及 F8 子代理过滤与 F9 提问生命周期的真机实测；剩余 D1 / D2 界面主动中断与源码版桌面端视觉核对记录在 [联调记录](docs/20261206-联调记录.md)。
 - **接收地址的可达性**：DSH-WEB 所在机器必须能访问到所有者填写的接收服务地址。OutcomeGo 单方无法验证可达性，只能通过测试事件和"最近一次收到 Webhook"间接确认。现有的路由级 Webhook 设置只接受 HTTPS 公网地址，所以本规格另设可自由设置的接收服务地址（§3.3），地址和端口不写死。
 - **公网暴露面**：接收地址在预认证路径上。缓解：验签先于一切、请求体上限、不存在的连接统一 404、响应不回显内容；局域网部署时不需要对公网开放。
 - **Webhook 与未来的 `session_events` 重复**：两者的事件标识不同，若将来 `session_events` 上线且与 Webhook 同时启用，同一事件可能唤醒 routine 两次。缓解：在 `PluginEventPoller` 中跳过已配置 `workTracking.webhook.secretConfigKey` 的连接（任务 3.2）。

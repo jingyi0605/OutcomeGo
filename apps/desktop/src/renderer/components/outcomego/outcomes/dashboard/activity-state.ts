@@ -1,5 +1,5 @@
 import type { OutcomeSummary } from "@outcomego/contracts/outcomes";
-import type { ActivityCardText, ActivityItem } from "@outcomego/contracts/task-overview";
+import type { ActivityCardText, ActivityItem, PluginWorkActivityItem, PluginWorkSyncStatus } from "@outcomego/contracts/task-overview";
 import type { TimelineTone } from "../timeline/timeline-status";
 import { BOT_OUTCOME_STATUSES, STUCK_OUTCOME_STATUSES, type AttentionRow } from "./dashboard-state";
 
@@ -40,6 +40,10 @@ export const ACTIVITY_STATE_STYLE: Record<string, ActivityStateStyle> = {
   scheduled: { label: "Scheduled", icon: "◷", tone: "plan", animated: false },
   preparing: { label: "Preparing", icon: "◷", tone: "plan", animated: false },
   deferred: { label: "Deferred", icon: "⏸", tone: "plan", animated: false },
+  waiting_owner: { label: "Needs you", icon: "?", tone: "action", animated: false },
+  interrupted: { label: "Session was interrupted", icon: "–", tone: "muted", animated: false },
+  ended: { label: "Session ended", icon: "–", tone: "muted", animated: false },
+  unknown: { label: "Status unknown", icon: "·", tone: "muted", animated: false },
 };
 
 /** A state this version does not know (a newer server) still shows, as itself, without pretending to mean anything. */
@@ -58,10 +62,12 @@ const BUCKETS: Record<string, ActivityBucket> = {
 export const activityBucket = (state: string): ActivityBucket => BUCKETS[state] ?? "other";
 
 /** What is drawn here: everything not already on the owner's "needs me" list, so nothing shows twice. */
-export const visibleActivity = (items: readonly ActivityItem[]): ActivityItem[] => items.filter((item) => !item.needsOwner);
+export const visibleActivity = <T extends { needsOwner: boolean }>(items: readonly T[]): T[] => items.filter((item) => !item.needsOwner);
 
 /** Finished work that belongs in "Recently completed" rather than "In progress". */
 export const isCompletedActivity = (item: ActivityItem): boolean => item.state === "completed" || item.state === "accepted";
+export const isCompletedPluginWork = ({ display }: PluginWorkActivityItem): boolean =>
+  display === "completed" || display === "interrupted" || display === "ended";
 
 const compareActivityByRecency = (a: ActivityItem, b: ActivityItem): number =>
   a.lastActivityAt < b.lastActivityAt ? 1 : a.lastActivityAt > b.lastActivityAt ? -1 : a.id < b.id ? -1 : 1;
@@ -71,6 +77,44 @@ export interface ActivityGroup {
   name: string;
   items: ActivityItem[];
   summary: { working: number; waiting: number; blocked: number };
+}
+
+export interface PluginActivityGroup {
+  key: string;
+  plugin: string;
+  account: string;
+  workspace?: string;
+  items: PluginWorkActivityItem[];
+  stale?: PluginWorkSyncStatus | undefined;
+}
+
+export const pluginWorkName = (plugin: string): string => plugin === "dsh-web" ? "DSH-WEB" : plugin;
+export const pluginWorkWorkspace = (item: Pick<PluginWorkActivityItem, "workspaceName" | "workspaceId">): string =>
+  item.workspaceName?.trim() || item.workspaceId;
+
+export function groupActivityByPlugin(
+  items: readonly PluginWorkActivityItem[], statuses: readonly PluginWorkSyncStatus[] = [],
+): PluginActivityGroup[] {
+  const accountKey = ({ plugin, account }: { plugin: string; account: string }) => JSON.stringify([plugin, account]);
+  const stale = new Map(statuses.filter((status) => status.stale).map((status) => [accountKey(status), status]));
+  const represented = new Set<string>();
+  const groups = new Map<string, PluginActivityGroup>();
+  for (const item of visibleActivity(items)) {
+    const { plugin, account, workspaceId } = item;
+    const key = JSON.stringify([plugin, account, workspaceId]);
+    const accountId = accountKey(item);
+    represented.add(accountId);
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, plugin, account, workspace: pluginWorkWorkspace(item), items: [], stale: stale.get(accountId) };
+      groups.set(key, group);
+    }
+    group.items.push(item);
+  }
+  for (const [key, status] of stale) {
+    if (!represented.has(key)) groups.set(key, { key, plugin: status.plugin, account: status.account, items: [], stale: status });
+  }
+  return [...groups.values()];
 }
 
 /**

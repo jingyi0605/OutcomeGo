@@ -37,10 +37,19 @@ async function notificationFactIsCurrent(
     tx.channelReadState.findUnique({ where: { channelId: payload.channelId } }),
   ]);
   if (!bot?.notificationsEnabled) return false;
-  const channel = pluginNow || payload.kind === "message" || payload.kind === "reaction"
+  const needsChannel = pluginNow || payload.kind === "message" || payload.kind === "reaction" || payload.kind === "plugin_work";
+  const channel = needsChannel
     ? await tx.channel.findUnique({ where: { id: payload.channelId } }) : null;
-  if ((pluginNow || payload.kind === "message" || payload.kind === "reaction") &&
-    !notificationChannelAllows(bot, channel)) return false;
+  if (needsChannel && !notificationChannelAllows(bot, channel)) return false;
+
+  if (payload.kind === "plugin_work") {
+    const activity = await tx.channelNotification.findUnique({ where: { key: payload.factKey } });
+    return !!channel && !!activity && activity.kind === payload.kind && !activity.revoked &&
+      activity.channelId === payload.channelId && activity.botId === payload.botId &&
+      activity.sequence.toString() === payload.notificationSequence &&
+      activity.sequence > (state?.lastReadNotificationSequence ?? 0n) &&
+      activity.sequence > channel.mutedThroughNotificationSequence;
+  }
 
   if (payload.kind === "request_backfill") {
     const message = await tx.channelMessage.findUnique({

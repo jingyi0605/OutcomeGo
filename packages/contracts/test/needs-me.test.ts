@@ -15,6 +15,11 @@ describe("which states need the owner", () => {
 });
 
 describe("the order of the queue", () => {
+  test("reviews come after exceptions and blocked work, whatever the waiting time", () => {
+    const sorted = [item("r", "review", "2010-01-01T00:00:00Z"), item("b", "blocked", "2020-01-01T00:00:00Z"), item("e", "exception", "2030-01-01T00:00:00Z")].sort(compareNeedsMe);
+    expect(sorted.map((entry) => entry.key)).toEqual(["e", "b", "r"]);
+  });
+
   test("exceptions come before blocked work, whatever the waiting time", () => {
     const sorted = [item("b", "blocked", "2020-01-01T00:00:00Z"), item("e", "exception", "2030-01-01T00:00:00Z")].sort(compareNeedsMe);
     expect(sorted.map((entry) => entry.key)).toEqual(["e", "b"]);

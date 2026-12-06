@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { OutcomeSummary } from "@outcomego/contracts/outcomes";
+import type { OutcomeTodoAttentionItem, PluginWorkNeedsMeItem } from "@outcomego/contracts/task-overview";
 import { translate } from "../src/renderer/lib/i18n-catalog";
 import {
   activeOutcomes,
@@ -195,6 +196,25 @@ test("the Inbox steps keep the order the server gave them, even when it is not b
 test("an entry that arrives from two sources is there once", () => {
   const queue = needsMeQueue([row("same", "2026-11-01T00:00:00Z")], [asked("same", "blocked", "2026-11-01T00:00:00Z"), asked("same", "blocked", "2026-11-01T00:00:00Z")]);
   expect(keys(queue)).toEqual(["same"]);
+});
+
+test("plugin work mixes into exceptions and blocked work, and reviews go last without duplicates", () => {
+  const on = (day: string) => `2026-11-${day}T00:00:00Z`;
+  const session = (key: string, zone: PluginWorkNeedsMeItem["zone"], since: string): PluginWorkNeedsMeItem => ({
+    key, source: "plugin_work", zone, since, title: key, reason: null, attention: null,
+    state: zone === "review" ? "completed" : zone === "blocked" ? "waiting_owner" : "failed",
+    plugin: "dsh-web", account: "local", workspaceId: "main", origin: "external", revision: 1,
+  });
+  const todo = (id: string, attention: OutcomeTodoAttentionItem["attention"]): OutcomeTodoAttentionItem => ({
+    outcome: { ...goal(id, "draft", on("03")), kind: "todo", kindMeta: {} }, key: `todo:${id}`, attention, urgency: "normal", since: on("03"),
+  });
+  const failed = session("plugin_work:error", "exception", on("02"));
+  const review = session("plugin_work:review", "review", on("01"));
+  expect(keys(needsMeQueue(
+    [row("step", on("06")), row("earlier-step", on("03"))], [asked("exception", "exception", on("03")), asked("request", "blocked", on("04"))],
+    [todo("today", "today"), todo("overdue", "overdue")],
+    [review, failed, failed, session("plugin_work:blocked", "blocked", on("05")), session("plugin_work:later", "review", on("02"))],
+  ))).toEqual(["todo:overdue", failed.key, "exception", "earlier-step", "request", "plugin_work:blocked", "step", "todo:today", review.key, "plugin_work:later"]);
 });
 
 test("every fixed Inbox and system decision sentence from the server has a Chinese translation", async () => {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "key": "dsh-web",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "name": "Codingns4DSH",
   "icon": "assets/icon.png",
   "description": "在 DSH-WEB 工作区中管理会话、查看文件与 Git 状态，并跟踪消息队列。",
@@ -38,6 +38,24 @@
         "required": true,
         "secret": true,
         "helpText": "按服务端约定作为 Bearer Token 发送。"
+      },
+      {
+        "key": "webhookSecret",
+        "label": "Webhook 密钥",
+        "type": "string",
+        "required": false,
+        "secret": true,
+        "placeholder": "粘贴 DSH-WEB 创建 Webhook 时显示的密钥",
+        "helpText": "用于校验 DSH-WEB 发来的 Webhook。留空时仅通过轮询同步会话状态。"
+      },
+      {
+        "key": "excludedWorkspaceIds",
+        "label": "不跟踪的工作区",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "placeholder": "ws-1, ws-2",
+        "helpText": "填写不想跟踪的 DSH-WEB 工作区 ID，逗号分隔。默认跟踪所有未隐藏的工作区。"
       }
     ],
     "requiredScopes": []
@@ -61,6 +79,78 @@
         "pollTool": "session_events",
         "source": "plugin",
         "intervalSeconds": 60
+      },
+      "workTracking": {
+        "scope": {
+          "tool": "workspace_list",
+          "itemsPath": "workspaces",
+          "idPath": "workspaceId",
+          "namePath": "name",
+          "hiddenWhen": { "path": "hidden", "equals": true },
+          "excludeConfigKey": "excludedWorkspaceIds"
+        },
+        "list": {
+          "tool": "session_list",
+          "itemsPath": "sessions",
+          "idPath": "sessionId",
+          "workspacePath": "workspaceId",
+          "titlePath": "title",
+          "updatedAtPath": "updatedAt",
+          "actorPath": "agentId",
+          "running": { "path": "status", "equals": "running" },
+          "idle": { "path": "status", "equals": "idle" },
+          "waitingWhen": { "path": "waiting", "equals": true },
+          "skipWhen": [
+            { "path": "origin", "equals": "subagent" },
+            { "path": "blank", "equals": true }
+          ],
+          "intervalSeconds": 60
+        },
+        "questions": {
+          "tool": "session_questions",
+          "idArg": "sessionId",
+          "itemsPath": "questions",
+          "refPath": "callId",
+          "openWhen": { "path": "state", "equals": "open" }
+        },
+        "createdBy": { "tool": "session_create", "idPath": "sessionId" },
+        "webhook": {
+          "secretConfigKey": "webhookSecret",
+          "signature": {
+            "scheme": "hmac-sha256-timestamp-dot-body",
+            "signatureHeader": "X-CodingNS-Signature",
+            "timestampHeader": "X-CodingNS-Timestamp"
+          },
+          "eventIdPath": "eventId",
+          "typePath": "eventType",
+          "occurredAtPath": "occurredAt",
+          "sessionIdPath": "session.id",
+          "sessionTitlePath": "session.title",
+          "workspaceIdPath": "workspace.id",
+          "workspaceNamePath": "workspace.name",
+          "actorPath": "agentId",
+          "events": {
+            "session.completed": { "state": "completed", "summaryPath": "data.lastMessage" },
+            "session.failed": {
+              "state": "failed",
+              "refPath": "data.errorCode",
+              "summaryPath": "data.errorMessage",
+              "stateWhenRef": { "SESSION_ABORTED": "interrupted" }
+            },
+            "session.question_asked": {
+              "state": "waiting_owner",
+              "attention": "question",
+              "refPath": "data.callId",
+              "summaryPath": "data.questions.0.text"
+            },
+            "session.permission_requested": {
+              "state": "waiting_owner",
+              "attention": "permission",
+              "refPath": "data.requestId",
+              "summaryPath": "data.reason"
+            }
+          }
+        }
       }
     }
   ],

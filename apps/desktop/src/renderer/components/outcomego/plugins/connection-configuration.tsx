@@ -19,6 +19,7 @@ import {
   usePluginOperation,
 } from "./plugin-ui";
 import { PluginAuthorization, openAutomaticPluginSignIn } from "./plugin-authorization";
+import { DshWorkWebhookSettings, isDshWorkField, supportsDshWorkWebhook } from "./dsh-work-webhook";
 import {
   pluginAuthorization,
   pluginProviderSetupSteps,
@@ -71,7 +72,9 @@ export function ConnectionConfiguration({
   const load = useCallback(async () => {
     const next = await api.pluginConfiguration(connection.id);
     setConfig(next);
-    setValues(next.values);
+    setValues(supportsDshWorkWebhook({ pluginKey: connection.pluginKey, supportsWorkWebhook: next.supportsWorkWebhook })
+      ? Object.fromEntries(Object.entries(next.values).filter(([key]) => !isDshWorkField(key)))
+      : next.values);
     setSecrets({});
     setHeaders("");
     setEnv("");
@@ -84,7 +87,7 @@ export function ConnectionConfiguration({
     setAuthMethod(
       next.tokenEndpointAuthMethod as PluginConfigurationInput["tokenEndpointAuthMethod"]
     );
-  }, [connection.id]);
+  }, [connection.id, connection.pluginKey]);
   const operation = usePluginOperation(async () => {
     await refresh();
     await load();
@@ -129,7 +132,8 @@ export function ConnectionConfiguration({
     );
   const displayConnection = localizePluginConnection(connection, locale, t);
   const displaySetup = localizePluginSetup(connection.pluginKey, locale, config.setup, t);
-  const displayFields = config.fields.map((field) =>
+  const showWorkWebhook = supportsDshWorkWebhook({ pluginKey: connection.pluginKey, supportsWorkWebhook: config.supportsWorkWebhook });
+  const displayFields = config.fields.filter((field) => !showWorkWebhook || !isDshWorkField(field.key)).map((field) =>
     localizePluginField(connection.pluginKey, locale, field, t)
   );
   return (
@@ -164,6 +168,7 @@ export function ConnectionConfiguration({
         </p>
         {connection.statusMessage && <p className="mt-2 text-[12px]">{connection.statusMessage}</p>}
       </div>
+      {showWorkWebhook && <DshWorkWebhookSettings connection={connection} busy={operation.busy} />}
       {displaySetup && connection.status !== "ready" && (
         <section className="rounded-xl bg-black/5 p-4 dark:bg-white/5">
           <h4 className="text-[13px] font-medium">{displaySetup.title}</h4>

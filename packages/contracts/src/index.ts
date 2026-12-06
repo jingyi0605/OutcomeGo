@@ -296,7 +296,7 @@ export interface BadgeSyncNotificationPayload {
   mutedChannelId?: string;
 }
 
-export type PushNotificationPayload = AgentNotificationPayload | BadgeSyncNotificationPayload | import("./notification-content").OutcomeNotificationPayload | import("./notification-content").RequestNotificationPayload | import("./notification-content").TodoNotificationPayload;
+export type PushNotificationPayload = AgentNotificationPayload | BadgeSyncNotificationPayload | import("./notification-content").OutcomeNotificationPayload | import("./notification-content").RequestNotificationPayload | import("./notification-content").TodoNotificationPayload | import("./notification-content").PluginWorkNotificationPayload;
 
 /** Transient multimodal payload used only between trusted OutcomeGo services. */
 export const RuntimeInlineImage = Schema.Struct({
@@ -910,6 +910,7 @@ import type {
   PluginField as PluginSetupFieldView,
   PluginSetup as PluginSetupView,
 } from "@outcomego/plugin-sdk";
+import type { PluginWorkWebhookView } from "./plugin-management";
 export * from "./plugin-management";
 
 export interface PluginDeviceLinkView {
@@ -943,7 +944,7 @@ export interface PluginCatalogItemView {
   setup: PluginSetupView | null;
 }
 
-export interface PluginConnectionView {
+export interface PluginConnectionView extends PluginWorkWebhookView {
   deviceLink?: PluginDeviceLinkView | null;
   id: string;
   revision: string;
@@ -1009,7 +1010,7 @@ export interface PluginSettingsView {
   activity: PluginActivityView[];
 }
 
-export interface PluginConnectionStatusView {
+export interface PluginConnectionStatusView extends PluginWorkWebhookView {
   deviceLink?: PluginDeviceLinkView | null;
   oauthCallbackMode?: PluginConnectionView["oauthCallbackMode"];
   setupPhase?: PluginConnectionView["setupPhase"];

@@ -38,6 +38,7 @@ const PluginAuthSelect = lazy(() =>
 );
 
 import { AddPluginAccount, PluginAccountRow } from "./plugins/plugin-accounts";
+import { isDshWorkField, supportsDshWorkWebhook } from "./plugins/dsh-work-webhook";
 import { DeviceLinkPanel } from "./plugins/device-link-panel";
 import { ExternalBotChoice, useExternalBotChoice } from "./plugins/external-bot-choice";
 import { PluginMark } from "./plugins/plugin-mark";
@@ -456,7 +457,9 @@ function PluginSetupCard({
   onDismiss: () => void;
 }) {
   const { t } = useI18n();
-  const setup = plugin.setup;
+  const setup = supportsDshWorkWebhook(connection) && plugin.setup
+    ? { ...plugin.setup, fields: plugin.setup.fields.filter((field) => !isDshWorkField(field.key)) }
+    : plugin.setup;
   const [values, setValues] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState<string | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -804,6 +807,7 @@ function ConnectionSettingsRow({
   const [token, setToken] = useState("");
   const [setupFieldValues, setSetupFieldValues] = useState<Record<string, string>>({});
   const [configuredFields, setConfiguredFields] = useState<string[]>([]);
+  const setupFields = supportsDshWorkWebhook(connection) ? setup?.fields.filter((field) => !isDshWorkField(field.key)) : setup?.fields;
   const [oauthClientId, setOauthClientId] = useState("");
   const [oauthClientSecret, setOauthClientSecret] = useState("");
   const [oauthScope, setOauthScope] = useState("");
@@ -896,13 +900,13 @@ function ConnectionSettingsRow({
           </button>
         </div>
       </div>
-      {setup?.kind === "none" && setup.fields.length && onConfigureValues ? (
+      {setup?.kind === "none" && setupFields?.length && onConfigureValues ? (
         <form
           className="mt-3 rounded-[9px] bg-black/[0.035] p-3 dark:bg-black/20"
           onSubmit={(event) => {
             event.preventDefault();
             const submitted = Object.fromEntries(
-              setup.fields
+              setupFields
                 .filter((field) =>
                   field.preserveWhitespace
                     ? Boolean(setupFieldValues[field.key])
@@ -921,7 +925,7 @@ function ConnectionSettingsRow({
           }}
         >
           <div className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
-            {setup.fields.map((fieldItem) => {
+            {setupFields.map((fieldItem) => {
               const saved = configuredFields.includes(fieldItem.key);
               return (
                 <label className="space-y-1" key={fieldItem.key}>
@@ -956,7 +960,7 @@ function ConnectionSettingsRow({
             className={cn(secondaryButton, "mt-2")}
             disabled={
               busy ||
-              !setup.fields.some((fieldItem) =>
+              !setupFields.some((fieldItem) =>
                 fieldItem.preserveWhitespace
                   ? Boolean(setupFieldValues[fieldItem.key])
                   : Boolean(setupFieldValues[fieldItem.key]?.trim())

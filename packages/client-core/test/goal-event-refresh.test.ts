@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ProductEvent } from "@outcomego/contracts";
+import { PLUGIN_WORK_CHANGED_TOPIC } from "@outcomego/contracts/event-protocol";
 import { shouldRefreshForEvent } from "../src/sync";
 
 // Specs/004.10 task 3.2: goal-level signals tell an open goal to reload itself. They must not also make every client
@@ -14,5 +15,9 @@ describe("which events trigger a full refresh", () => {
 
   test("an unknown topic still does, so a new kind of change is never silently missed", () => {
     expect(shouldRefreshForEvent(event("something.new.happened"))).toBe(true);
+  });
+
+  test("a plugin work change does not refresh the chat snapshot", () => {
+    expect(shouldRefreshForEvent(event(PLUGIN_WORK_CHANGED_TOPIC))).toBe(false);
   });
 });

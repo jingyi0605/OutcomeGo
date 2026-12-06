@@ -1,11 +1,12 @@
 import { publicDeviceLink } from "./device-link";
 import { oauthCallbackMode, MANUAL_OAUTH_REDIRECT } from "../../plugins/oauth-callback";
 import { createToolValidator } from "@outcomego/plugin-sdk/json-schema";
-import type { PluginConnectionView } from "@outcomego/contracts";
+import type { PluginConnectionView, PluginWorkWebhookView } from "@outcomego/contracts";
 import { ApiError } from "@outcomego/contracts";
 import type { Prisma } from "@outcomego/db";
 import { toJson } from "../service-utils";
-import { pluginIconUrl, substituteConfiguration, fieldsForConnector, validateValues, type ConfigValue, type PluginDefinition, type PluginToolDefinition } from "@outcomego/plugin-sdk";
+import { pluginIconUrl, substituteConfiguration, fieldsForConnector, validateValues, type ConfigValue, type PluginDefinition, type PluginToolDefinition, type PluginWorkTracking } from "@outcomego/plugin-sdk";
+import { workWebhookPath } from "./work-webhook-url";
 
 export function runtimeConfiguration(connection: {
   configuration: Prisma.JsonValue;
@@ -493,6 +494,21 @@ export function oauthRedirectUrl(publicUrl: string, _connectionId: string): stri
   return `${publicUrl.replace(/\/$/, "")}/api/v0/plugin-oauth/callback`;
 }
 
+export function connectionWorkWebhookView(
+  connection: { id: string; webhookReceivedAt?: Date | null },
+  webhook: PluginWorkTracking["webhook"],
+  baseUrl: string | null
+): PluginWorkWebhookView {
+  if (!webhook) return {};
+  const webhookPath = workWebhookPath(connection.id);
+  return {
+    supportsWorkWebhook: true,
+    webhookPath,
+    webhookUrl: baseUrl ? `${baseUrl}${webhookPath}` : null,
+    webhookReceivedAt: connection.webhookReceivedAt?.toISOString() ?? null,
+  };
+}
+
 export function connectionView(
   publicUrl: string,
   pluginKey: string,
@@ -510,8 +526,10 @@ export function connectionView(
     credentials: Prisma.JsonValue;
     toolSnapshot: Prisma.JsonValue;
     updatedAt: Date;
+    webhookReceivedAt?: Date | null;
   },
-  plugin?: PluginDefinition
+  plugin?: PluginDefinition,
+  webhookBaseUrl: string | null = null
 ): PluginConnectionView {
   return {
     id: connection.id,
@@ -533,6 +551,11 @@ export function connectionView(
     ...(plugin?.connections.find((c) => c.key === connection.connectorKey)?.deviceLink
       ? { deviceLink: publicDeviceLink(connection.credentials) }
       : {}),
+    ...connectionWorkWebhookView(
+      connection,
+      plugin?.connections.find((entry) => entry.key === connection.connectorKey)?.workTracking?.webhook,
+      webhookBaseUrl
+    ),
     oauthRedirectUrl:
       connection.authType === "oauth" ? oauthCallbackMode(publicUrl, jsonObject(connection.configuration)) === "manual" ? MANUAL_OAUTH_REDIRECT : oauthRedirectUrl(publicUrl, connection.id) : null,
     oauthCallbackMode: connectionCallbackMode(publicUrl, connection),

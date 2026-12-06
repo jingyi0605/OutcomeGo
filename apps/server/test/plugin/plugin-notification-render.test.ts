@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { outcomeNotificationPayload, requestNotificationPayload } from "@outcomego/contracts/notification-content";
+import { outcomeNotificationPayload, pluginWorkNotificationPayload, requestNotificationPayload } from "@outcomego/contracts/notification-content";
 import type { Prisma } from "@outcomego/db";
 import type { PluginNotificationPayload } from "@outcomego/messaging";
 import { renderPluginNotification, renderPluginNotificationTest } from "../../src/services/plugin-notifications/render";
@@ -46,6 +46,16 @@ const urgent = {
 } satisfies PluginNotificationPayload;
 
 describe("renderPluginNotification", () => {
+  test("renders plugin work from its fixed text and bounded titles without querying session content", async () => {
+    const session = { id: "session", state: "waiting_owner", attention: "permission", title: "x".repeat(250), summary: "private content" } as const;
+    const payload = pluginWorkNotificationPayload({ ...scope, plugin: "Example Work", factKey: "plugin_work:connection:batch", items: [session] });
+    const full = await renderPluginNotification(database(), { ...payload, occurredAt }, 600);
+    expect(full).toEqual({ category: "action", occurredAt, title: payload.title, body: `${"x".repeat(31)}…\n${footer}` });
+    const limited = await renderPluginNotification(database(), { ...payload, occurredAt }, 80);
+    expect(limited?.body).toEndWith(footer);
+    expect(`${limited?.title}\n${limited?.body}`.length).toBeLessThanOrEqual(80);
+  });
+
   test.each([
     ["outcome.review.required", "【待验收】", "action"],
     ["outcome.human_action.required", "【待现场操作】", "action"],

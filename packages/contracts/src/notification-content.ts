@@ -1,6 +1,7 @@
 import { OUTCOME_INBOX_CATEGORIES } from "./outcome-inbox-categories";
 import { outcomeDeepLink, outcomeDecisionDeepLink } from "./app-deep-links";
 import type { BotMessageNotifyLevel } from "./notification-presence";
+import type { PluginWorkAttention, PluginWorkState } from "./task-overview";
 /** Cross-process PostgreSQL advisory lock protecting the final push authorization/send boundary. */
 export const PUSH_DELIVERY_ADVISORY_LOCK = {
   namespace: 0x4f50424f,
@@ -273,3 +274,69 @@ export const requestNotificationPayload = (input: {
   title: "An Outcome needs your attention",
   body: input.state === "needs_owner" ? "Open OutcomeGo to see what it is waiting for." : "Open OutcomeGo to see a request nobody is following up.",
 });
+
+type PluginWorkNotificationItem = {
+  id: string;
+  state: PluginWorkState;
+  attention: PluginWorkAttention | null;
+};
+
+export type PluginWorkNotificationPayload = {
+  schemaVersion: 1;
+  kind: "plugin_work";
+  category: "action";
+  factKey: string;
+  notificationSequence: string;
+  botId: string;
+  channelId: string;
+  plugin: string;
+  count: number;
+  items: PluginWorkNotificationItem[];
+  titles: string[];
+  badgeCount: number;
+  title: string;
+  body: string;
+};
+
+const PLUGIN_WORK_TITLE_COUNT = 3;
+const PLUGIN_WORK_TITLE_LENGTH = 32;
+
+function boundedPluginWorkText(value: string, limit: number): string {
+  const normalized = normalizeNotificationText(value);
+  if (normalized.length <= limit) return normalized;
+  const segments = notificationSegmenter()?.segment(normalized) ?? normalized;
+  let prefix = "";
+  for (const part of segments) {
+    const segment = typeof part === "string" ? part : part.segment;
+    if (prefix.length + segment.length >= limit) break;
+    prefix += segment;
+  }
+  return `${prefix}…`;
+}
+
+export function pluginWorkNotificationPayload(input: {
+  factKey: string;
+  botId: string;
+  channelId: string;
+  plugin: string;
+  items: readonly (PluginWorkNotificationItem & { title: string | null })[];
+}): PluginWorkNotificationPayload {
+  const { factKey, botId, channelId } = input;
+  const plugin = boundedPluginWorkText(input.plugin, 40) || "Plugin";
+  const count = input.items.length;
+  const titles: string[] = [];
+  for (const { title } of input.items) {
+    const preview = boundedPluginWorkText(title ?? "", PLUGIN_WORK_TITLE_LENGTH);
+    if (preview) titles.push(preview);
+    if (titles.length === PLUGIN_WORK_TITLE_COUNT) break;
+  }
+  const session = count === 1 ? "session that needs" : "sessions that need";
+  return {
+    schemaVersion: 1, kind: "plugin_work", category: "action", factKey, botId, channelId, plugin,
+    notificationSequence: "0", badgeCount: 0, count,
+    items: input.items.map(({ id, state, attention }) => ({ id, state, attention })),
+    titles,
+    title: `${plugin} has ${count} ${session} your attention`,
+    body: titles.join(" · ") || (count === 1 ? "Open OutcomeGo to view the session." : "Open OutcomeGo to view the sessions."),
+  };
+}

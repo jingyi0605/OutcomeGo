@@ -1,4 +1,5 @@
 import { oauthCallbackMode, MANUAL_OAUTH_REDIRECT } from "../../plugins/oauth-callback";
+import { isDeepStrictEqual } from "node:util";
 import {
   ApiError,
   type PluginConfigurationInput,
@@ -21,14 +22,17 @@ import {
   definitionFromManifest,
   connectionConfigured,
   connectionSetupPhase,
+  connectionWorkWebhookView,
   isBitwardenConnection,
   jsonObject,
   oauthRedirectUrl,
   stringArray,
   stringRecord,
+  runtimeConfiguration,
   runtimeEndpoint,
   hasPlaceholder,
 } from "./values";
+import { readPluginWebhookBaseUrl } from "./work-webhook-url";
 
 const authenticationFields = (auth: string): PluginField[] =>
   auth === "token"
@@ -43,6 +47,12 @@ const authenticationFields = (auth: string): PluginField[] =>
 
 const usesUrlField = (endpoint: string | undefined, fields: readonly PluginField[]): boolean =>
   fields.some(field => field.format === "mcp-url" && endpoint === `\${${field.key}}`);
+
+function withoutWorkValues(source: Record<string, unknown>, keys: ReadonlySet<string>) {
+  const { values, ...rest } = source;
+  const remaining = Object.fromEntries(Object.entries(jsonObject(values)).filter(([key]) => !keys.has(key)));
+  return Object.keys(remaining).length ? { ...rest, values: remaining } : rest;
+}
 
 export class PluginConfiguration {
   constructor(
@@ -100,9 +110,15 @@ export class PluginConfiguration {
           ...configuredSecrets,
         ]),
       ];
+      const webhook = connector?.workTracking?.webhook;
+      const [namespaces, webhookSettings] = await Promise.all([
+        loadConnectionNamespaces(this.prisma),
+        webhook ? readPluginWebhookBaseUrl(this.prisma) : null,
+      ]);
       return {
         connectionId: id,
-        namespace: (await loadConnectionNamespaces(this.prisma)).get(id)!,
+        namespace: namespaces.get(id)!,
+        ...connectionWorkWebhookView(connection, webhook, webhookSettings?.baseUrl ?? null),
         endpoint: usesUrlField(connector?.endpoint, fields) ? runtimeEndpoint(connection) : connection.endpoint,
         command: typeof config.command === "string" ? config.command : null,
         runtime: "computer",
@@ -151,6 +167,7 @@ export class PluginConfiguration {
   save = (id: string, input: PluginConfigurationInput) =>
     serviceEffect(async () => {
       const { connection, fields, plugin, connector } = await this.connection(id);
+      const workTracking = connector?.workTracking;
       const config = { ...jsonObject(connection.configuration) };
       let credentials = { ...jsonObject(connection.credentials) };
       if (credentials.stateRemovalPending === true)
@@ -195,13 +212,13 @@ export class PluginConfiguration {
         credentials.values = applySecretEdits(
           {
             ...stringRecord(credentials.values),
-            ...(typeof credentials.bearerToken === "string"
+            ...((!workTracking || input.secrets.token) && typeof credentials.bearerToken === "string"
               ? { token: credentials.bearerToken }
               : {}),
-            ...(typeof credentials.clientSecret === "string"
+            ...((!workTracking || input.secrets.clientSecret) && typeof credentials.clientSecret === "string"
               ? { clientSecret: credentials.clientSecret }
               : {}),
-            ...(typeof config.clientSecret === "string"
+            ...((!workTracking || input.secrets.clientSecret) && typeof config.clientSecret === "string"
               ? { clientSecret: config.clientSecret }
               : {}),
           },
@@ -262,6 +279,40 @@ export class PluginConfiguration {
         JSON.stringify(credentials) !== JSON.stringify(connection.credentials) ||
         endpoint !== connection.endpoint;
       if (changed) {
+        const workKeys = new Set(
+          [workTracking?.scope?.excludeConfigKey, workTracking?.webhook?.secretConfigKey]
+            .filter((key): key is string => key !== undefined)
+        );
+        const proposed = {
+          endpoint,
+          configuration: toJson(config) as Prisma.JsonObject,
+          credentials: toJson(credentials) as Prisma.JsonObject,
+        };
+        const beforeConfig = jsonObject(connection.configuration);
+        const beforeCredentials = jsonObject(connection.credentials);
+        const keepsRuntime = connection.status === "ready" && workKeys.size > 0 &&
+          endpoint === connection.endpoint &&
+          isDeepStrictEqual(withoutWorkValues(beforeConfig, workKeys), withoutWorkValues(config, workKeys)) &&
+          isDeepStrictEqual(withoutWorkValues(beforeCredentials, workKeys), withoutWorkValues(credentials, workKeys)) &&
+          runtimeEndpoint(connection) === runtimeEndpoint(proposed) &&
+          isDeepStrictEqual(
+            withoutWorkValues(runtimeConfiguration(connection), workKeys),
+            withoutWorkValues(runtimeConfiguration(proposed), workKeys)
+          );
+        if (keepsRuntime) {
+          const updated = await this.prisma.pluginConnection.updateMany({
+            where: {
+              id, status: "ready", runtimeGeneration: connection.runtimeGeneration,
+              installation: { status: "installed" },
+              configuration: { equals: toJson(beforeConfig) },
+              credentials: { equals: toJson(beforeCredentials) },
+            },
+            data: { configuration: proposed.configuration, credentials: proposed.credentials },
+          });
+          if (updated.count !== 1)
+            throw new ApiError(409, "plugin_configuration_stale", "This account changed while saving. Refresh its settings and try again.");
+          return { id, configured: connectionConfigured({ ...connection, ...proposed }, plugin) };
+        }
         credentials = clearDeviceLinkState(credentials);
         delete credentials.oauth;
         await this.stop(id, connection.transport);

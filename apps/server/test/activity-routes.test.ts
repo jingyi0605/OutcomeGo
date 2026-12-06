@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ApiError } from "@outcomego/contracts";
 import { TASK_POLICY_FIELDS } from "@outcomego/contracts/task-policy";
 import { createActivityRoutes } from "../src/routes/activity";
 import type { RouteContext } from "../src/routes/context";
@@ -16,7 +17,7 @@ const context = (path: string, init?: RequestInit, required = false) =>
   }) as RouteContext;
 const recentWindow = TASK_POLICY_FIELDS.find((field) => field.key === "activity.recentCompletedHours")!;
 
-const service = (overrides: Partial<Record<"list" | "requestDetail" | "needsMe" | "stopRequest", (...args: any[]) => unknown>> = {}) =>
+const service = (overrides: Partial<Record<"list" | "requestDetail" | "needsMe" | "stopRequest" | "foldedPluginWork" | "acknowledgePluginWork", (...args: any[]) => unknown>> = {}) =>
   ({
     list: async () => ({ items: [], truncated: false }),
     requestDetail: async () => null,
@@ -137,6 +138,48 @@ describe("activity routes", () => {
     const response = (await route(context("/api/needs-me")))!;
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ items: [], todos: [], upcomingTodos, todoDigest: null });
+  });
+
+  test("plugin work routes require an owner and validate selectors and revisions", async () => {
+    const ackPath = `/api/plugin-work/${id}/acknowledge`;
+    const foldedPath = `/api/plugin-work?requestRunId=${id}`;
+    const post = (body: string) => ({ method: "POST", body });
+    const calls: unknown[][] = [];
+    const route = createActivityRoutes(service({
+      foldedPluginWork: async (...args: Parameters<ActivityService["foldedPluginWork"]>) => { calls.push(args); return { items: [] }; },
+      acknowledgePluginWork: async (...args: Parameters<ActivityService["acknowledgePluginWork"]>) => {
+        calls.push(args);
+        if (args[1] !== 3) throw new ApiError(409, "revision_changed", "The plugin session revision has changed");
+        return { acknowledged: true, revision: 3 };
+      },
+    }), {
+      ownerForSession: async () => "owner-a", attention: async () => [], digest: async () => null,
+    });
+    const ownerContext = (path: string, init?: RequestInit) => ({
+      ...context(path, init, true), authenticatedSessionId: "session-a",
+    });
+
+    await expect(route(context(foldedPath, undefined, true))).rejects.toMatchObject({ status: 401 });
+    await expect(route(context(ackPath, post('{"revision":3}'), true))).rejects.toMatchObject({ status: 401 });
+    expect(await route(ownerContext(ackPath))).toBeUndefined();
+    for (const query of ["", "outcomeId=bad", `outcomeId=${id}&requestRunId=${id}`, `outcomeId=${id}&outcomeId=${id}`]) {
+      await expect(route(ownerContext(`/api/plugin-work?${query}`))).rejects.toMatchObject({ status: 400 });
+    }
+    for (const body of ["{", "{}", '{"revision":"3"}', '{"revision":-1}', '{"revision":3.5}', '{"revision":2147483648}']) {
+      await expect(route(ownerContext(ackPath, post(body)))).rejects.toMatchObject({ status: 400 });
+    }
+    expect(calls).toEqual([]);
+    const folded = await route(ownerContext(foldedPath));
+    expect(folded?.status).toBe(200);
+    expect(folded?.headers.get("cache-control")).toBe("no-store");
+    expect(await folded?.json()).toEqual({ items: [] });
+    expect(calls[0]).toEqual([{ requestRunId: id }, { ownerId: "owner-a" }]);
+    await expect(route(ownerContext(ackPath, post('{"revision":2}')))).rejects.toMatchObject({ status: 409, code: "revision_changed" });
+    const ack = await route(ownerContext(ackPath, post('{"revision":3}')));
+    expect(ack?.status).toBe(200);
+    expect(ack?.headers.get("cache-control")).toBe("no-store");
+    expect(await ack?.json()).toEqual({ acknowledged: true, revision: 3 });
+    expect(calls.at(-1)).toEqual([id, 3, "owner-a"]);
   });
 
   test("stopping a tracked request is owner-only POST, validates UUID, and returns no-store result", async () => {

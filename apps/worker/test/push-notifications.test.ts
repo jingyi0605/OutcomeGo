@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { pluginWorkNotificationPayload } from "@outcomego/contracts";
 import type { ApnsClient } from "../src/apns";
 import {
   claimOutboxDeliveries,
@@ -412,7 +413,7 @@ describe("push notification content", () => {
 });
 
 describe("push alerts for Bot messages", () => {
-  const run = async (options: { level: "every_message" | "final_only"; settled: boolean }) => {
+  const run = async (options: { level: "every_message" | "final_only"; settled: boolean; pluginWork?: { revoked: boolean; smartEnabled: boolean } }) => {
     let sends = 0;
     let settlementQueries = 0;
     const updates: unknown[] = [];
@@ -427,7 +428,7 @@ describe("push alerts for Bot messages", () => {
       },
       pushDevice: { findMany: async () => [device], updateMany: async () => ({ count: 0 }) },
       notificationPreferences: {
-        findUnique: async () => ({ smartEnabled: true, botMessageLevel: options.level }),
+        findUnique: async () => ({ smartEnabled: options.pluginWork?.smartEnabled ?? true, botMessageLevel: options.level }),
       },
       notificationPresence: { findMany: async () => [] },
       channelReadState: { findUnique: async () => null },
@@ -440,7 +441,9 @@ describe("push alerts for Bot messages", () => {
           mutedThroughNotificationSequence: 0n,
         }),
       },
-      channelNotification: { findUnique: async () => ({ revoked: false, sequence: 7n }) },
+      channelNotification: { findUnique: async () => ({
+        revoked: options.pluginWork?.revoked ?? false, sequence: 7n, kind: "plugin_work", channelId: "channel", botId: "bot",
+      }) },
       outboxDelivery: {
         update: async (value: unknown) => {
           updates.push(value);
@@ -461,7 +464,13 @@ describe("push alerts for Bot messages", () => {
                 id: "delivery-1",
                 deliveryKey: "notification:activity:7:level-device",
                 target: device.id,
-                payload: {
+                payload: options.pluginWork ? {
+                  ...pluginWorkNotificationPayload({
+                    factKey: "plugin_work:connection:batch", botId: "bot", channelId: "channel", plugin: "Example Work",
+                    items: [{ id: "session", state: "failed", attention: "error", title: "Review" }],
+                  }),
+                  notificationSequence: "7",
+                } : {
                   schemaVersion: 1,
                   kind: "message",
                   botId: "bot",
@@ -517,5 +526,15 @@ describe("push alerts for Bot messages", () => {
     const result = await run({ level: "every_message", settled: false });
     expect(result.sends).toBe(1);
     expect(result.settlementQueries).toBe(0);
+  });
+
+  test("push dispatch accepts plugin work only while deliverable and bypasses the message settlement check", async () => {
+    const options = { level: "final_only", settled: false } as const;
+    expect(await run({ ...options, pluginWork: { revoked: false, smartEnabled: true } }))
+      .toMatchObject({ sends: 1, settlementQueries: 0 });
+    expect(await run({ ...options, pluginWork: { revoked: true, smartEnabled: true } }))
+      .toMatchObject({ sends: 0, settlementQueries: 0 });
+    expect(await run({ ...options, pluginWork: { revoked: false, smartEnabled: false } }))
+      .toMatchObject({ sends: 0, settlementQueries: 0 });
   });
 });

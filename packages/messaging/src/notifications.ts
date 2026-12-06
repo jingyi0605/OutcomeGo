@@ -4,6 +4,7 @@ import {
   type AgentNotificationPayload,
   type ChannelNotificationState,
   type ChannelNotificationView,
+  type PluginWorkNotificationPayload,
   agentNotificationPresentation,
   truncateNotificationText,
   outcomeNotificationPayload,
@@ -387,6 +388,49 @@ export const channelNotificationStates = async (
 };
 
 /** Outcome activity uses the Bot's existing channel but never creates a chat message. */
+export async function publishPluginWorkNotification(
+  tx: Prisma.TransactionClient,
+  input: PluginWorkNotificationPayload,
+): Promise<boolean> {
+  await tx.$executeRaw`SELECT 1 FROM "outcomego_channel" WHERE id = ${input.channelId}::uuid FOR NO KEY UPDATE`;
+  const [activity] = await tx.channelNotification.createManyAndReturn({
+    data: { key: input.factKey, channelId: input.channelId, botId: input.botId, kind: input.kind, payload: input },
+    skipDuplicates: true,
+    select: { sequence: true, createdAt: true },
+  });
+  if (!activity) return false;
+
+  const payload = { ...input, notificationSequence: activity.sequence.toString() };
+  await tx.channelNotification.update({ where: { sequence: activity.sequence }, data: { payload } });
+  await tx.event.create({ data: { topic: "notification.created", entityId: input.channelId, payload } });
+
+  const [bot, channel] = await Promise.all([
+    tx.bot.findUnique({ where: { id: input.botId } }),
+    tx.channel.findUnique({ where: { id: input.channelId } }),
+  ]);
+  if (!notificationChannelAllows(bot, channel)) return true;
+
+  await enqueuePluginNotification(tx, payload, activity.createdAt);
+  const disabledAuth = process.env.OUTCOMEGO_AUTH_MODE?.trim().toLowerCase() === "disabled";
+  const { notificationRouting } = await import("./notification-presence");
+  if (!(await notificationRouting(tx, disabledAuth ? "disabled" : "required")).smartEnabled) return true;
+
+  const devices = await tx.pushDevice.findMany({
+    where: disabledAuth
+      ? { enabled: true, authRequired: false }
+      : { enabled: true, authRequired: true, authSession: { is: { expiresAt: { gt: new Date() } } } },
+    select: { id: true },
+  });
+  if (devices.length) await tx.outboxDelivery.createMany({
+    data: devices.map(({ id }) => ({
+      deliveryKey: `notification:plugin_work:${activity.sequence}:${id}`, topic: "push.notification", target: id,
+      payload, availableAt: new Date(Date.now() + NOTIFICATION_DELAY_MS),
+    })),
+    skipDuplicates: true,
+  });
+  return true;
+}
+
 export async function publishOutcomeNotification(
   tx: Prisma.TransactionClient,
   input: import("@outcomego/contracts/notification-content").OutcomeNotificationPayload

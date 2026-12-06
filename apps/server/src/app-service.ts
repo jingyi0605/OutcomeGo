@@ -76,6 +76,8 @@ import { InternalToolService } from "./services/internal-tool-service";
 import { NotificationService } from "./services/notification-service";
 import { PluginService } from "./services/plugin-service";
 import { PluginEventPoller } from "./services/plugin/events";
+import { PluginWorkNotifier } from "./services/plugin/work-notify";
+import { PluginWorkSyncer } from "./services/plugin/work-sync";
 import {
   ExternalDeliveryService,
   ExternalInboundMessageService,
@@ -175,6 +177,8 @@ export class AppService {
   private deliveryRecoveryTimer: ReturnType<typeof setInterval> | null = null;
   private eventPruneTimer: ReturnType<typeof setInterval> | null = null;
   private readonly pluginEvents: PluginEventPoller;
+  readonly pluginWorkSyncer: PluginWorkSyncer;
+  readonly pluginWorkNotifier: PluginWorkNotifier;
   private readonly externalBindings: ExternalMessagingBindingService;
   private readonly externalPoller: ExternalInboundPoller;
   private readonly pluginNotificationDispatcher: PluginNotificationDispatcher;
@@ -325,11 +329,16 @@ export class AppService {
     );
     this.outcomePlans = new OutcomePlanService(this.prisma, this.outcomes, this.messaging);
     this.outcomeSchedule = new OutcomeScheduleService(this.prisma, this.outcomes, this.messaging);
+    this.pluginWorkNotifier = new PluginWorkNotifier(this.prisma);
+    this.pluginWorkSyncer = new PluginWorkSyncer(this.prisma, this.plugins.callHostTool, {
+      onSynced: (connectionId, confirmation) => this.pluginWorkNotifier.evaluate(connectionId, confirmation),
+    });
     this.activity = new ActivityService(
       this.prisma,
       (botId, requestRunId, callId) => this.subagents.stopRequestWorkers(botId, requestRunId, callId),
       (runId) => Effect.runPromise(this.runs.cancel(runId)).then(() => undefined),
       new ActivityDigestService(inferOutcome, prismaActivityDigestStore(this.prisma)),
+      this.pluginWorkSyncer,
     );
     this.schedule = new ScheduleService(this.prisma);
     this.calendarFeeds = new CalendarFeedService(this.prisma, this.schedule);
@@ -535,6 +544,7 @@ export class AppService {
       }, 30_000);
       this.deliveryRecoveryTimer.unref?.();
       this.pluginEvents.start();
+      this.pluginWorkSyncer.start();
       this.externalPoller.start();
       this.pluginNotificationDispatcher.start();
       // Settles deliveries a previous process left unfinished, now and every 30 seconds.
@@ -612,6 +622,7 @@ export class AppService {
         this.assetCleanupTimer = null;
       }
       await this.pluginEvents.stop();
+      await this.pluginWorkSyncer.stop();
       await this.externalPoller.stop();
       await this.pluginNotificationDispatcher.stop();
       this.externalDelivery.stopRecovery();

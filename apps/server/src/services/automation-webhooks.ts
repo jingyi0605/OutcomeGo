@@ -117,7 +117,7 @@ export class AutomationWebhooksService {
         update: { publicUrl: normalized },
       });
     } else {
-      await this.db.automationWebhookSettings.deleteMany({ where: { id: "global" } });
+      await this.db.automationWebhookSettings.updateMany({ where: { id: "global" }, data: { publicUrl: null } });
     }
     this.persistedPublicUrl = normalized;
     this.effectivePublicUrl = normalized ?? this.environmentPublicUrl;

@@ -1,6 +1,8 @@
 # 需求文档 - DSH-WEB 会话活动同步与去重
 
-状态：Approved（2026-12-06 复核修订；基于 2026-12-05 已批准的第二版补齐闭环细节与 3 项新增确认，见 `design.md` §1.5、§8.2）
+状态：Completed（2026-12-06 已完成实现、验收与联调收口；详见 `tasks.md`、`docs/20261206-验收结果.md` 与 `docs/20261206-联调记录.md`）
+
+需求对应的实施与验证见 [任务清单](tasks.md) 的需求追踪表、[自动化验收](docs/20261206-验收结果.md) 和 [真实联调记录](docs/20261206-联调记录.md)。
 
 ## 简介
 
@@ -137,7 +139,7 @@
 #### 验收标准
 
 1. WHEN Bot 通过插件成功执行 `session_create` THEN System SHALL 根据 OutcomeGo 自己的调用记录把该会话归属为 `bot`，并关联 Bot、运行，以及（若存在）所属请求和目标；归属 SHALL NOT 依赖 DSH-WEB 返回的 `agentId`
-2. WHEN 一个会话归属为 `bot` THEN System SHALL NOT 把它显示为独立的活动项，而是折叠在所属请求或目标下，显示数量和状态汇总，详情可展开
+2. WHEN 一个会话归属为 `bot` THEN System SHALL NOT 把它显示为独立的活动项，而是折叠在所属请求或目标下，显示数量和状态汇总，详情可展开；交接窗口结束后进入「需要我」的会话仍计入折叠汇总（场景 B5，设计 §3.7）
 3. WHEN 一个 `bot` 会话的所属请求已结束且没有关联目标 THEN System SHALL 把它作为"孤立会话"独立显示，并标注发起的 Bot，以免工作不可见
 4. WHEN 同步会话 THEN System SHALL NOT 创建 Outcome、待办或任何 Bot 请求记录
 5. WHEN 一个 `bot` 会话的发起 Bot 有匹配该会话的 `plugin` 触发器 routine THEN System SHALL 在交接窗口（策略 `pluginWork.botHandoffMinutes`）内不在"需要我"显示它的需关注状态，窗口结束后仍未处理才显示

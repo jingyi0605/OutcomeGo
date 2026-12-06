@@ -31,3 +31,19 @@ test("stopRequest posts to /api/activity/requests/:id/stop", async () => {
   await client.stopRequest!("req/1");
   expect(requests).toEqual([{ path: "/api/activity/requests/req%2F1/stop", method: "POST" }]);
 });
+
+test("folded plugin work reads one target; acknowledgment posts only the selected revision", async () => {
+  const calls: Array<{ path: string; init?: RequestInit }> = [];
+  const client = createOutcomeApi(async <T>(path: string, init?: RequestInit) => {
+    calls.push({ path, ...(init ? { init } : {}) });
+    return (init ? { acknowledged: true, revision: 7 } : { items: [] }) as T;
+  });
+  expect(await client.foldedPluginWork!({ requestRunId: "request/1" }, { includeAll: true })).toEqual({ items: [] });
+  await client.foldedPluginWork!({ outcomeId: "goal-1" });
+  expect(await client.acknowledgePluginWork!("work/1", 7)).toEqual({ acknowledged: true, revision: 7 });
+  expect(calls).toEqual([
+    { path: "/api/plugin-work?requestRunId=request%2F1&includeAll=true" },
+    { path: "/api/plugin-work?outcomeId=goal-1" },
+    { path: "/api/plugin-work/work%2F1/acknowledge", init: { method: "POST", body: '{"revision":7}' } },
+  ]);
+});

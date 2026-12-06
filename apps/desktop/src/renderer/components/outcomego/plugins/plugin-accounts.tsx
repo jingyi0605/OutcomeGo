@@ -8,6 +8,7 @@ import { cn } from "../../../lib/cn";
 import { useI18n } from "../../../lib/i18n";
 import { pluginAuthorization } from "@outcomego/product-core/plugin-authorization";
 import { PluginAuthorization } from "./plugin-authorization";
+import { DshWorkWebhookSettings, supportsDshWorkWebhook } from "./dsh-work-webhook";
 
 const button =
   "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#77777717] px-3 text-[12px] outline-none transition-colors duration-120 ease-out hover:bg-[#7777772b] focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-default disabled:opacity-45";
@@ -181,7 +182,10 @@ export function PluginAccountRow({
         </p>
       ) : null}
       <AnimatedCollapse open={expanded} id={settingsId}>
-        <div className="px-3 pb-3">{children}</div>
+        <div className="px-3 pb-3">
+          {supportsDshWorkWebhook(connection) && <DshWorkWebhookSettings connection={connection} busy={busy} />}
+          {children}
+        </div>
       </AnimatedCollapse>
     </div>
   );

@@ -40,15 +40,15 @@ export function policyCopy(key: TaskPolicyKey): { title: string; description: st
         title: translateCurrent("Most items shown as cards"),
         description: translateCurrent("Up to this many items are shown as cards; more are shown as a table."),
       };
-    case "todo.suggestionTtlDays":
-      return {
-        title: translateCurrent("Expire unanswered suggestions after"),
-        description: translateCurrent("A suggestion you have not answered is dismissed after this long."),
-      };
     case "todo.upcomingDays":
       return {
         title: translateCurrent("Show upcoming to-dos ahead of time"),
         description: translateCurrent("To-dos due, scheduled, or set for follow-up within this many days appear on the dashboard."),
+      };
+    case "todo.suggestionTtlDays":
+      return {
+        title: translateCurrent("Expire unanswered suggestions after"),
+        description: translateCurrent("A suggestion you have not answered is dismissed after this long."),
       };
     case "todo.restoreRetentionDays":
       return {
@@ -104,6 +104,46 @@ export function policyCopy(key: TaskPolicyKey): { title: string; description: st
       return {
         title: translateCurrent("Start inspection before the deadline"),
         description: translateCurrent("Automatic analysis becomes eligible this many hours before a goal or task is due."),
+      };
+    case "pluginWork.staleAfterMinutes":
+      return {
+        title: translateCurrent("Mark session status as unknown after"),
+        description: translateCurrent("How long without a successful sync makes session status unknown, allowing at least two sync intervals."),
+      };
+    case "pluginWork.attentionSyncSeconds":
+      return {
+        title: translateCurrent("Sync sessions that need attention every"),
+        description: translateCurrent("How often to sync a connection with a session that needs attention."),
+      };
+    case "pluginWork.readRefreshSeconds":
+      return {
+        title: translateCurrent("Refresh session data on view after"),
+        description: translateCurrent("When the last sync is older than this, opening Activity or Needs Me requests a background refresh."),
+      };
+    case "pluginWork.completedReviewHours":
+      return {
+        title: translateCurrent("Session review window"),
+        description: translateCurrent("How long completed or interrupted external sessions can appear in Needs Me."),
+      };
+    case "pluginWork.interruptedZone":
+      return {
+        title: translateCurrent("Where interrupted sessions appear"),
+        description: translateCurrent("Choose where to show interrupted external sessions in Needs Me, or leave them out of the queue."),
+      };
+    case "pluginWork.botHandoffMinutes":
+      return {
+        title: translateCurrent("Give subscribed bots time to respond"),
+        description: translateCurrent("How long a subscribed bot has to handle its session before it can appear in Needs Me. Set to zero to skip the handoff."),
+      };
+    case "pluginWork.notifyEnabled":
+      return {
+        title: translateCurrent("Notify when sessions need attention"),
+        description: translateCurrent("Send a notification for session waits or failures that still need your attention after the confirmation window."),
+      };
+    case "pluginWork.notifyConfirmSeconds":
+      return {
+        title: translateCurrent("Wait before sending session notifications"),
+        description: translateCurrent("How long a session must still need your attention before a notification is sent."),
       };
   }
 }

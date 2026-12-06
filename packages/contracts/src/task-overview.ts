@@ -9,6 +9,7 @@ import type {
   WorkItemExecutorType,
   WorkItemStatus,
 } from "./outcomes";
+import type { TaskPolicy } from "./task-policy";
 
 /**
  * Display states shared by the activity view, the "needs me" queue, the goal timeline, the calendar and
@@ -458,6 +459,7 @@ export interface ActivityItem {
   relatedOutcome?: { id: string; title: string };
   /** Short card wording. Absent while it is being generated, unavailable, or when the item is already short. */
   digest?: ActivityCardText;
+  foldedWork?: FoldedPluginWorkSummary;
 }
 
 // ---------------------------------------------------------------------------
@@ -501,6 +503,9 @@ export interface ActivityResponse {
   upcoming?: Array<ActivityItem & { runAt: string }>;
   /** Short card wording of unfinished goals, keyed by outcome ID, for goals that have no activity item. */
   outcomeDigests?: Record<string, ActivityCardText>;
+  pluginWork?: PluginWorkActivityItem[];
+  pluginWorkSync?: PluginWorkSyncStatus[];
+  outcomeFoldedWork?: Record<string, FoldedPluginWorkSummary>;
   /** True when more than {@link ACTIVITY_LIST_LIMIT} items matched and the rest were left out. */
   truncated: boolean;
 }
@@ -513,7 +518,7 @@ export interface ActivityResponse {
 export type NeedsMeState = Extract<RequestDisplayState, "needs_owner" | "no_follow_up" | "check_not_fired">;
 
 /** `exception`: nobody is following the work up. `blocked`: the owner's answer is what the work waits for. */
-export type NeedsMeZone = "exception" | "blocked";
+export type NeedsMeZone = "exception" | "blocked" | "review";
 
 /** The zone a request state belongs to, or null when it does not need the owner. A zone never depends on urgency. */
 export function needsMeZone(state: DisplayState): NeedsMeZone | null {
@@ -542,13 +547,244 @@ export interface NeedsMeResponse {
   todos?: OutcomeTodoAttentionItem[];
   upcomingTodos?: OutcomeTodoUpcomingItem[];
   todoDigest?: OutcomeTodoDigest | null;
+  pluginWork?: PluginWorkNeedsMeItem[];
+  pluginWorkSync?: PluginWorkSyncStatus[];
 }
 
-const ZONE_RANK: Record<NeedsMeZone, number> = { exception: 0, blocked: 1 };
+const ZONE_RANK: Record<NeedsMeZone, number> = { exception: 0, blocked: 1, review: 2 };
 
 /** Zone first, then the longest wait, then the key so the order never flips between reads. */
 export function compareNeedsMe(a: Pick<NeedsMeItem, "zone" | "since" | "key">, b: Pick<NeedsMeItem, "zone" | "since" | "key">): number {
   if (a.zone !== b.zone) return ZONE_RANK[a.zone] - ZONE_RANK[b.zone];
   if (a.since !== b.since) return a.since < b.since ? -1 : 1;
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+
+export type PluginWorkState = "working" | "waiting_owner" | "failed" | "interrupted" | "completed" | "ended" | "idle";
+export type PluginWorkAttention = "question" | "permission" | "error";
+export type PluginWorkListStatus = "running" | "idle" | "unknown";
+export type PluginWorkOrigin = "bot" | "external";
+export type PluginWorkDisplay = Exclude<PluginWorkState, "idle"> | "unknown" | "hidden";
+type PluginWorkNeedsMeState = Extract<PluginWorkState, "waiting_owner" | "failed" | "interrupted" | "completed">;
+type PluginWorkNeedsMeReason = PluginWorkAttention | "waiting_owner" | "interrupted" | "completed";
+
+export interface PluginWorkStateRow {
+  state: PluginWorkState;
+  attention: PluginWorkAttention | null;
+  attentionRef: string | null;
+  revision: number;
+  stateSince: Date;
+  edgeOccurredAt: Date | null;
+  listStatus: PluginWorkListStatus | null;
+  listUpdatedAt: Date | null;
+  baselineUpdatedAt: Date | null;
+  idleStreak: number;
+  observedAt: Date | null;
+  goneAt: Date | null;
+  origin: PluginWorkOrigin;
+  ackedRevision: number | null;
+}
+
+export type PluginWorkObservation = { observedAt: Date } & (
+  | { kind: "edge"; occurredAt: Date; state: PluginWorkNeedsMeState; attention?: PluginWorkAttention | null; attentionRef?: string | null }
+  | { kind: "list"; status: PluginWorkListStatus; updatedAt: Date | null; waiting?: boolean; hasQuestionsTool: boolean }
+  | { kind: "questions"; openCallIds: readonly string[] }
+  | { kind: "absent" }
+);
+
+export function reducePluginWork<Row extends PluginWorkStateRow>(
+  row: Row,
+  observation: PluginWorkObservation,
+): Omit<Row, keyof PluginWorkStateRow> & PluginWorkStateRow {
+  const { observedAt } = observation;
+  const next = { ...row };
+  function transition(
+    state: PluginWorkState,
+    attention: PluginWorkAttention | null = null,
+    attentionRef: string | null = null,
+    force = false,
+  ) {
+    if (force || row.state !== state || row.attention !== attention || row.attentionRef !== attentionRef) {
+      next.state = state;
+      next.attention = attention;
+      next.attentionRef = attentionRef;
+      next.revision = row.revision + 1;
+      next.stateSince = observedAt;
+      next.baselineUpdatedAt = attention === "permission" ? row.listUpdatedAt : null;
+    }
+  }
+
+  switch (observation.kind) {
+    case "edge": {
+      const { occurredAt, state } = observation;
+      if (row.edgeOccurredAt && occurredAt < row.edgeOccurredAt) return row;
+      const attention = state === "failed" ? "error" : state === "waiting_owner" ? observation.attention ?? null : null;
+      const attentionRef = attention ? observation.attentionRef ?? null : null;
+      if (occurredAt.getTime() === row.edgeOccurredAt?.getTime() &&
+          row.state === state && row.attention === attention && row.attentionRef === attentionRef) return row;
+      const newerEdge = row.edgeOccurredAt !== null && occurredAt > row.edgeOccurredAt;
+      next.edgeOccurredAt = occurredAt;
+      next.idleStreak = 0;
+      next.goneAt = null;
+      if (state !== "waiting_owner" && row.listStatus === "idle") next.listStatus = null;
+      transition(state, attention, attentionRef, newerEdge && state !== "waiting_owner");
+      break;
+    }
+    case "list": {
+      const { status, updatedAt, hasQuestionsTool, waiting } = observation;
+      next.listStatus = status;
+      next.listUpdatedAt = updatedAt;
+      next.observedAt = observedAt;
+      next.goneAt = null;
+      if (status !== "idle") next.idleStreak = 0;
+      if (row.attention === "permission" && row.baselineUpdatedAt === null && row.observedAt === null) {
+        next.baselineUpdatedAt = updatedAt;
+      }
+
+      if (status === "idle") {
+        if (row.state === "working") {
+          next.idleStreak = row.idleStreak + 1;
+          if (next.idleStreak >= 2) transition("ended");
+        } else if (row.state === "waiting_owner" && row.attention === "permission") {
+          transition("idle");
+        }
+      }
+
+      if (status !== "running") break;
+      if (row.state === "waiting_owner") {
+        if (row.attention === "permission") {
+          if (row.baselineUpdatedAt && updatedAt && updatedAt > row.baselineUpdatedAt) transition("working");
+        } else if (row.attention === "question" && !hasQuestionsTool && waiting === false) {
+          transition("working");
+        }
+        break;
+      }
+
+      if (row.state === "completed" || row.state === "failed" || row.state === "interrupted") {
+        const newerTurn = updatedAt && row.edgeOccurredAt && updatedAt > row.edgeOccurredAt;
+        if (row.listStatus !== "idle" && !newerTurn) break;
+      }
+      if (!hasQuestionsTool && waiting === true) transition("waiting_owner", "question", "list_waiting");
+      else transition("working");
+      break;
+    }
+    case "questions": {
+      const { openCallIds } = observation;
+      const tracked = row.attention === "question" ? row.attentionRef : null;
+      if (tracked !== null && openCallIds.includes(tracked)) break;
+      const first = openCallIds[0];
+      if (first !== undefined) transition("waiting_owner", "question", first);
+      else if (row.attention === "question") transition(row.listStatus === "running" ? "working" : "idle");
+      break;
+    }
+    case "absent":
+      next.goneAt ??= observedAt;
+      next.idleStreak = 0;
+      break;
+  }
+  return next;
+}
+
+export interface PluginWorkDisplayInput {
+  row: Pick<PluginWorkStateRow, "state" | "attention" | "revision" | "stateSince" | "goneAt" | "origin" | "ackedRevision">;
+  workSyncedAt: Date | null;
+  syncIntervalSeconds: number;
+  policy: Pick<TaskPolicy, "pluginWork.staleAfterMinutes" | "pluginWork.completedReviewHours" | "pluginWork.interruptedZone" | "pluginWork.botHandoffMinutes">;
+  now: Date;
+  botSubscribed: boolean;
+  requestInNeedsMe: boolean;
+}
+
+export interface PluginWorkDisplayResult {
+  display: PluginWorkDisplay;
+  needsMe: { zone: NeedsMeZone; reason: PluginWorkNeedsMeReason } | null;
+  handoffUntil?: Date;
+}
+
+export function isPluginWorkSyncStale({ workSyncedAt, syncIntervalSeconds, policy, now }: Pick<PluginWorkDisplayInput, "workSyncedAt" | "syncIntervalSeconds" | "policy" | "now">): boolean {
+  const staleAfterMs = Math.max(Number(policy["pluginWork.staleAfterMinutes"]) * 60_000, syncIntervalSeconds * 2_000);
+  return workSyncedAt === null || now.getTime() - workSyncedAt.getTime() > staleAfterMs;
+}
+
+export function derivePluginWorkDisplay(input: PluginWorkDisplayInput): PluginWorkDisplayResult {
+  const { row, policy, now, botSubscribed, requestInNeedsMe } = input;
+  if (row.goneAt) return { display: "hidden", needsMe: null };
+  if (isPluginWorkSyncStale(input)) return { display: "unknown", needsMe: null };
+  const { state, attention, origin } = row;
+  if (state === "idle") return { display: "hidden", needsMe: null };
+  const result = { display: state, needsMe: null } as const;
+  if (state === "working" || state === "ended") return result;
+
+  const acknowledged = row.ackedRevision === row.revision;
+  const elapsedMs = now.getTime() - row.stateSince.getTime();
+  if (state === "completed" || state === "interrupted") {
+    const zone = state === "completed" ? "review" : policy["pluginWork.interruptedZone"];
+    if (origin === "bot" || acknowledged || elapsedMs >= Number(policy["pluginWork.completedReviewHours"]) * 3_600_000) return result;
+    return zone === "review" || zone === "exception" ? { display: state, needsMe: { zone, reason: state } } : result;
+  }
+
+  if (acknowledged) return result;
+  if (origin === "bot") {
+    if (state === "waiting_owner" && attention === "permission") return result;
+    const handoffMs = Number(policy["pluginWork.botHandoffMinutes"]) * 60_000;
+    if (botSubscribed && handoffMs > 0 && elapsedMs < handoffMs) {
+      return { ...result, handoffUntil: new Date(row.stateSince.getTime() + handoffMs) };
+    }
+    if (requestInNeedsMe) return result;
+  }
+  return state === "waiting_owner"
+    ? { display: state, needsMe: { zone: "blocked", reason: attention ?? state } }
+    : { display: state, needsMe: { zone: "exception", reason: "error" } };
+}
+
+export interface FoldedPluginWorkSummary {
+  total: number;
+  working: number;
+  waitingOwner: number;
+  failed: number;
+  completed: number;
+}
+
+export interface PluginWorkActivityItem {
+  id: string;
+  plugin: string;
+  account: string;
+  workspaceId: string;
+  workspaceName?: string;
+  title: string;
+  summary: string | null;
+  display: Exclude<PluginWorkDisplay, "hidden"> | "idle";
+  attention: PluginWorkAttention | null;
+  origin: PluginWorkOrigin;
+  botId?: string;
+  lastActivityAt: string;
+  syncedAt: string | null;
+  needsOwner: boolean;
+  handoffUntil?: string;
+}
+
+export interface PluginWorkNeedsMeItem {
+  key: string;
+  source: "plugin_work";
+  zone: NeedsMeZone;
+  state: PluginWorkNeedsMeState;
+  attention: PluginWorkAttention | null;
+  title: string;
+  reason: string | null;
+  since: string;
+  plugin: string;
+  account: string;
+  workspaceId: string;
+  workspaceName?: string;
+  origin: PluginWorkOrigin;
+  botId?: string;
+  revision: number;
+}
+
+export interface PluginWorkSyncStatus {
+  plugin: string;
+  account: string;
+  syncedAt: string | null;
+  stale: boolean;
+  webhook: boolean;
 }
