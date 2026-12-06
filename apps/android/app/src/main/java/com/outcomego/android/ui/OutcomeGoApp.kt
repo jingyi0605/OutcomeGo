@@ -113,6 +113,7 @@ import com.outcomego.features.RoutinesScreen
 import com.outcomego.features.SettingsScreen
 import com.outcomego.features.VoiceSettingsScreen
 import com.outcomego.features.WebProviderSettingsScreen
+import com.outcomego.features.BotImageGenerationEntry
 import com.outcomego.features.ImageGenerationSettingsScreen
 import com.outcomego.features.localizedText
 import com.outcomego.platform.AndroidLiveVoiceState
@@ -498,6 +499,9 @@ fun OutcomeGoApp(
                         onNotifications = { row, enabled -> appViewModel.setBotNotifications(row, enabled) },
                         onImageGeneration = appViewModel::setBotImageGeneration,
                         imageGenerationConfigured = imageGenerationConfigured,
+                        loadInferenceCatalog = appViewModel::loadServerInferenceSettings,
+                        onUpdateModel = appViewModel::setBotModel,
+                        onOpenImageGenerationSettings = { navController.navigate(IMAGE_GENERATION) },
                         onShare = {
                             conversation?.let {
                                 context.startActivity(
@@ -858,10 +862,23 @@ fun OutcomeGoApp(
                     )
                 }
                 spatialComposable(IMAGE_GENERATION) {
+                    val supportedBots = state.conversations.filter { it.isBot && it.imageGenerationEnabled != null }
                     ImageGenerationSettingsScreen(
                         load = appViewModel::loadImageGeneration,
                         save = appViewModel::saveImageGeneration,
                         test = appViewModel::testImageGeneration,
+                        bots = supportedBots.map { bot ->
+                            BotImageGenerationEntry(
+                                id = bot.id,
+                                name = bot.title,
+                                enabled = bot.imageGenerationEnabled == true,
+                            )
+                        },
+                        onToggleBot = { conversationId, enabled ->
+                            supportedBots.firstOrNull { it.id == conversationId }?.let { bot ->
+                                appViewModel.setBotImageGeneration(bot, enabled)
+                            }
+                        },
                         onBack = { navController.popBackStack() },
                     )
                 }
