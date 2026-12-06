@@ -91,7 +91,11 @@
         "NSMicrophoneUsageDescription": "OutcomeGo uses the microphone when you record a voice note or test your input. Only voice notes are sent to your server for transcription.",
         "NSContactsUsageDescription": "OutcomeGo searches Contacts to find a person when needed for your task.",
         "NSAppleEventsUsageDescription": "OutcomeGo reads and sends Messages to carry out your tasks.",
-        "NSLocalNetworkUsageDescription": "OutcomeGo connects to your OutcomeGo server on your local network."
+        "NSLocalNetworkUsageDescription": "OutcomeGo connects to your OutcomeGo server on your local network.",
+        "NSBonjourServices": [
+          "_http._tcp",
+          "_https._tcp"
+        ]
       },
       "category": "public.app-category.productivity",
       "target": [
