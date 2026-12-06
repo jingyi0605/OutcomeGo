@@ -3012,6 +3012,10 @@ button.outcome-activity-card:focus-visible {
   vertical-align: top;
   border-bottom: 0.5px solid var(--border);
 }
+.outcome-activity-table thead th,
+.outcome-activity-table td:not(:first-child) {
+  white-space: nowrap;
+}
 .outcome-activity-grouprow > th {
   padding-top: 0.625rem;
   font-size: 0.8125rem;

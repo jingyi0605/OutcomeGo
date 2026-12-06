@@ -739,6 +739,7 @@ export function OutcomeDashboard({
           cardMaxItems={cardMaxItems}
           showAll={showAll}
           showAllToggle={data?.activity != null}
+          showNextCheck={false}
           onToggleAll={toggleShowAll}
           collapsed={!completedExpanded}
           onToggleCollapsed={completedItems.length > 0 || completedExpanded ? () => setCompletedExpanded((previous) => !previous) : undefined}

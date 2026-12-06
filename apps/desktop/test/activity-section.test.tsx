@@ -104,6 +104,24 @@ describe("cards or a table, by the owner's limit", () => {
     expect(html).not.toContain("outcome-activity-card");
     for (const heading of ["Title", "Status", "Last activity", "Next check"]) expect(html).toContain(`>${heading}</th>`);
   });
+  test("hides the Next check column and adjusts group colSpan when showNextCheck is false", () => {
+    const items = [
+      item({ state: "completed", nextCheckAt: "2026-12-07T09:00:00.000Z" }),
+      item({ state: "completed" }),
+      item({ state: "completed" }),
+    ];
+    const table = render(items, { cardMaxItems: 2, showNextCheck: false });
+    expect(table).toContain("<table");
+    for (const heading of ["Title", "Status", "Last activity"]) expect(table).toContain(`>${heading}</th>`);
+    expect(table).not.toContain(">Next check</th>");
+    expect(table).toContain('colSpan="3"');
+
+    const removableTable = render(items, { cardMaxItems: 2, showNextCheck: false, onRemove: () => undefined });
+    expect(removableTable).toContain('colSpan="4"');
+
+    const cards = render(items.slice(0, 1), { cardMaxItems: 5, showNextCheck: false });
+    expect(cards).not.toContain("Next check:");
+  });
   test("the limit is the argument, not a number of ours: the same items flip at whatever it is", () => {
     for (const limit of [1, 4, 10]) {
       const items = Array.from({ length: limit + 1 }, () => item());
@@ -251,5 +269,9 @@ describe("motion", () => {
     expect(block).toMatch(/\.outcome-activity-status\[data-animated\] \.outcome-activity-icon\s*\{\s*animation:/);
     expect(block).toContain("@media (prefers-reduced-motion: reduce)");
     expect(block).toMatch(/animation:\s*none\s*!important/);
+  });
+
+  test("activity table headers never wrap", () => {
+    expect(block).toMatch(/\.outcome-activity-table thead th[\s\S]*?\{[^}]*white-space:\s*nowrap;/);
   });
 });

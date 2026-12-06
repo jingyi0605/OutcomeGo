@@ -310,4 +310,16 @@ describe("recently completed section", () => {
     expect(completed!.textContent).toContain("No recently completed items.");
     expect(completed!.textContent).toContain("Show all");
   });
+
+  test("omits Next check column when Recently completed renders as a table", async () => {
+    const items = [
+      activity({ id: "request:done-1", state: "completed", title: "Finished 1" }),
+      activity({ id: "request:done-2", state: "completed", title: "Finished 2" }),
+      activity({ id: "request:done-3", state: "completed", title: "Finished 3" }),
+    ];
+    await mount({ cardMaxItems: 2, items });
+    await click(section("Recently completed")!.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!);
+    const headers = [...section("Recently completed")!.querySelectorAll("thead th")].map((th) => th.textContent);
+    expect(headers).toEqual(["Title", "Status", "Last activity"]);
+  });
 });

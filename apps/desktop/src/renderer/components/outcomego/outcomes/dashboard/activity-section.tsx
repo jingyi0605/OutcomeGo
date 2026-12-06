@@ -46,6 +46,8 @@ export interface ActivitySectionProps {
   emptyAction?: ReactNode;
   /** Whether to show the Show all / Recent only toggle (defaults to true). */
   showAllToggle?: boolean;
+  /** Whether to show the Next check column/line (defaults to true; disabled for completed history). */
+  showNextCheck?: boolean;
   /** Optional secondary heading action (e.g. "View all >"). */
   viewAllAction?: { label: string; onClick: () => void };
   /** When defined, renders an Expand/Collapse toggle in the heading and hides the body while collapsed. */
@@ -142,6 +144,7 @@ export function ActivitySection({
   emptyLabel = "No bot is working right now.",
   emptyAction,
   showAllToggle = true,
+  showNextCheck = true,
   viewAllAction,
   collapsed,
   onToggleCollapsed,
@@ -173,6 +176,7 @@ export function ActivitySection({
   const presentation = activityPresentation(visible.length, cardMaxItems);
   const removable = (item: ActivityItem) => Boolean(onRemove && (canRemove ? canRemove(item) : item.type === "request"));
   const hasRemovable = visible.some(removable);
+  const columnCount = 3 + (showNextCheck ? 1 : 0) + (hasRemovable ? 1 : 0);
   const removeTitle = (item: ActivityItem) =>
     t(item.state === "completed" ? "Remove this record" : "Stop and remove this record");
   const collapsible = collapsed !== undefined && onToggleCollapsed !== undefined;
@@ -245,7 +249,7 @@ export function ActivitySection({
                       </span>
                       <span className="outcome-activity-title">{text.title}</span>
                       {text.brief && <span className="outcome-activity-brief">{text.brief}</span>}
-                      <Extras item={item} next={nextLine(item)} />
+                      <Extras item={item} next={showNextCheck ? nextLine(item) : null} />
                     </>
                   );
                   return (
@@ -274,14 +278,14 @@ export function ActivitySection({
               <th scope="col">{t("Title")}</th>
               <th scope="col">{t("Status")}</th>
               <th scope="col">{t("Last activity")}</th>
-              <th scope="col">{t("Next check")}</th>
+              {showNextCheck && <th scope="col">{t("Next check")}</th>}
               {hasRemovable && <th scope="col" aria-label={t("Actions")} />}
             </tr>
           </thead>
           {groups.map((group) => (
             <tbody key={group.botId}>
               <tr className="outcome-activity-grouprow">
-                <th scope="rowgroup" colSpan={hasRemovable ? 5 : 4}>
+                <th scope="rowgroup" colSpan={columnCount}>
                   <span className="outcome-activity-bot">
                     {group.botId && botAvatar?.(group.botId)}
                     {group.name}
@@ -315,7 +319,7 @@ export function ActivitySection({
                       </td>
                       <td><StateBadge state={item.state} /></td>
                       <td><Age at={item.lastActivityAt} /></td>
-                      <td>{item.nextCheckAt ? shortTime(item.nextCheckAt) : "—"}</td>
+                      {showNextCheck && <td>{item.nextCheckAt ? shortTime(item.nextCheckAt) : "—"}</td>}
                       {hasRemovable && (
                         <td className="outcome-activity-table-act">{removable(item) && removeButton(item, true)}</td>
                       )}
