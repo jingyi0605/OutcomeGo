@@ -443,6 +443,8 @@ struct ConversationDetails: View {
   @State private var templateFile: URL?
   @State private var exportingTemplate = false
   @State private var confirmingExit = false
+  @State private var imageGenerationConfigured: Bool?
+  @State private var savingImageGeneration = false
   private var routinePath: String {
     "/api/v0/\(channel?.isGroup == true ? "channels" : "bots")/\(API.segment(bot?.id ?? channelID))/routines"
   }
@@ -507,6 +509,72 @@ struct ConversationDetails: View {
                 }
               }
             }.listRowBackground(NativePalette.assistant)
+            if let currentBot = bot {
+              Section {
+                NavigationLink {
+                  BotModelSettingsView(botID: currentBot.id)
+                } label: {
+                  HStack(spacing: 14) {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 17))
+                      .foregroundStyle(NativePalette.muted).frame(width: 20)
+                    VStack(alignment: .leading, spacing: 2) {
+                      Text("Model")
+                      Text(botModelSummary(currentBot))
+                        .font(.footnote)
+                        .foregroundStyle(
+                          currentBot.inferenceFallback != nil ? NativePalette.warning : NativePalette.muted)
+                        .lineLimit(1)
+                    }
+                  }
+                }
+                .accessibilityIdentifier("profile-model-settings")
+              } footer: {
+                if currentBot.inferenceFallback != nil {
+                  Text("Configured model is unavailable; falling back cleanly.")
+                    .foregroundStyle(NativePalette.warning)
+                } else if let effective = currentBot.effectiveModel {
+                  Text(L10n.text("Effective model") + ": " + BotModelSettingsView.formatEffectiveModel(effective))
+                } else {
+                  Text("Choose a dedicated model suited to this bot's role, or clear to follow global settings.")
+                }
+              }.listRowBackground(NativePalette.assistant)
+
+              if let imageEnabled = currentBot.imageGenerationEnabled {
+                Section {
+                  Toggle(isOn: Binding(
+                    get: { store.bots.first { $0.id == currentBot.id }?.imageGenerationEnabled ?? false },
+                    set: { enabled in Task { await setBotImageGeneration(currentBot.id, enabled: enabled) } }
+                  )) {
+                    HStack(spacing: 14) {
+                      Image(systemName: "photo").font(.system(size: 17))
+                        .foregroundStyle(NativePalette.muted).frame(width: 20)
+                      Text("Image generation")
+                    }
+                  }
+                  .tint(NativePalette.toggle)
+                  .disabled(savingImageGeneration)
+                  .accessibilityIdentifier("profile-image-generation-toggle")
+
+                  if imageEnabled && imageGenerationConfigured == false {
+                    NavigationLink {
+                      ImageGenerationSettingsView()
+                    } label: {
+                      Text("Configure generation model")
+                        .foregroundStyle(NativePalette.link)
+                    }
+                    .accessibilityIdentifier("profile-configure-image-generation")
+                  }
+                } footer: {
+                  if imageEnabled && imageGenerationConfigured == false {
+                    Text("Configure a generation model in Settings → Image generation first.")
+                  }
+                }
+                .listRowBackground(NativePalette.assistant)
+                .task(id: "\(currentBot.id):\(imageEnabled)") {
+                  await refreshImageGenerationConfigured(enabled: imageEnabled)
+                }
+              }
+            }
           }
           if channel.isGroup {
             Section {
@@ -765,6 +833,37 @@ struct ConversationDetails: View {
     await store.mutate(
       "/api/v0/channels/\(API.segment(channelID))/notification-mute", method: "PATCH",
       body: .object(["muted": .bool(muted)]))
+  }
+  private func botModelSummary(_ bot: Bot) -> String {
+    guard let model = bot.model else { return L10n.text("Use global model") }
+    let base = "\(model.providerId) / \(model.modelId)"
+    if let reasoning = model.reasoning, !reasoning.isEmpty {
+      return "\(base) · \(BotModelSettingsView.localizedReasoningLabel(reasoning))"
+    }
+    return base
+  }
+  private func setBotImageGeneration(_ botID: String, enabled: Bool) async {
+    guard !savingImageGeneration else { return }
+    savingImageGeneration = true
+    defer { savingImageGeneration = false }
+    await store.mutate(
+      "/api/v0/bots/\(API.segment(botID))", method: "PATCH",
+      body: .object(["imageGenerationEnabled": .bool(enabled)]))
+    await refreshImageGenerationConfigured(enabled: enabled)
+  }
+  private func refreshImageGenerationConfigured(enabled: Bool) async {
+    guard enabled else {
+      imageGenerationConfigured = nil
+      return
+    }
+    do {
+      let settings = try await store.request(
+        ImageGenerationSettings.path, query: ["catalog": "false"]
+      ).decode(ImageGenerationSettings.self)
+      imageGenerationConfigured = settings.model != nil
+    } catch {
+      if !Task.isCancelled { imageGenerationConfigured = nil }
+    }
   }
   func save() async {
     guard canSaveProfile, let channel else { return }

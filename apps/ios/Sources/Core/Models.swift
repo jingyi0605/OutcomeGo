@@ -93,6 +93,9 @@ public struct Bot: Codable, Identifiable, Sendable, Hashable {
   public var conversationId: String
   public var dmChannelId: String
   public var updatedAt: String?
+  public var model: BotModelSelection? = nil
+  public var effectiveModel: InferenceSelection? = nil
+  public var inferenceFallback: InferenceFallbackRecord? = nil
 }
 public struct Channel: Codable, Identifiable, Sendable, Hashable {
   public struct Member: Codable, Sendable, Hashable {
