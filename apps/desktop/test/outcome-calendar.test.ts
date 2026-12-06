@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TimeItem } from "@outcomego/contracts/task-overview";
+import { createScheduleApi } from "../src/renderer/client/outcome-api";
 import { countTodayCalendarItems } from "../src/renderer/lib/outcome-counts";
 import { calendarDays, dayStart, defaultCalendarKinds, itemsByDay, nestFollowUps } from "../src/renderer/components/outcomego/outcomes/calendar/calendar-dates";
 import {
@@ -75,7 +76,7 @@ for (const [zone, date, following, hours] of [
   });
 }
 
-test("countTodayCalendarItems counts unfinished goals and to-dos deduplicated by outcome id", () => {
+test("countTodayCalendarItems counts unfinished goals, to-dos, follow-ups, tasks and overdue items deduplicated per entity", () => {
   const base: Omit<TimeItem, "id" | "kind" | "state" | "outcomeId"> = {
     title: "Item",
     start: "2026-11-27T09:00:00.000Z",
@@ -91,16 +92,40 @@ test("countTodayCalendarItems counts unfinished goals and to-dos deduplicated by
   const items: TimeItem[] = [
     { ...base, id: "goal_due:g1", kind: "goal_due", state: "running", outcomeId: "g1" },
     { ...base, id: "goal_due:g2", kind: "goal_due", state: "accepted", outcomeId: "g2" }, // finished -> excluded
+    { ...base, id: "goal_due:g3", kind: "goal_due", state: "running", outcomeId: "g3", overdue: true, start: null, end: "2026-11-25T10:00:00.000Z" }, // historical overdue -> counted
     { ...base, id: "scheduled_once:s1", kind: "scheduled_once", state: "scheduled", outcomeId: "s1" },
     { ...base, id: "scheduled_once:s2", kind: "scheduled_once", state: "cancelled", outcomeId: "s2" }, // cancelled -> excluded
     { ...base, id: "todo:t1", kind: "todo", state: "today", outcomeId: "t1" },
-    { ...base, id: "todo:t1:due", kind: "todo", state: "today", outcomeId: "t1" }, // duplicate outcomeId -> deduplicated
-    { ...base, id: "todo:t2", kind: "todo", state: "waiting", outcomeId: "t2" },
+    { ...base, id: "todo:t1:due", kind: "todo", state: "today", outcomeId: "t1", overdue: true }, // duplicate outcomeId -> deduplicated
+    { ...base, id: "follow_up:todo:t1", kind: "follow_up", state: "follow_up", outcomeId: "t1" }, // same todo -> deduplicated
+    { ...base, id: "follow_up:request:r1", kind: "follow_up", state: "waiting", relatedOutcomeId: "t1", link: { type: "channel", id: "c1" } }, // linked to same todo -> deduplicated
+    { ...base, id: "follow_up:todo:t2", kind: "follow_up", state: "waiting", outcomeId: "t2" }, // standalone todo follow-up -> counted
+    { ...base, id: "follow_up:request:r2", kind: "follow_up", state: "waiting", link: { type: "conversation", id: "conv1" } }, // unlinked request follow-up -> counted
     { ...base, id: "todo:t3", kind: "todo", state: "accepted", outcomeId: "t3" }, // finished -> excluded
-    { ...base, id: "work_item:w1", kind: "work_item", state: "queued", outcomeId: "g1" }, // non-goal/todo -> excluded
+    { ...base, id: "work_item:w1", kind: "work_item", state: "queued", outcomeId: "g1", link: { type: "work_item", id: "w1" } }, // bot task under g1 -> counted separately from g1
+    { ...base, id: "work_item:w1:due", kind: "work_item", state: "queued", outcomeId: "g1", overdue: true, link: { type: "work_item", id: "w1" } }, // same work item due -> deduplicated
+    { ...base, id: "work_item:w2", kind: "work_item", state: "completed", outcomeId: "g1", link: { type: "work_item", id: "w2" } }, // completed -> excluded
+    { ...base, id: "human_task:h1", kind: "human_task", state: "pending", outcomeId: "g1", link: { type: "work_item", id: "h1" } }, // human task under g1 -> counted separately
+    { ...base, id: "human_task:h1:due", kind: "human_task", state: "pending", outcomeId: "g1", overdue: true, link: { type: "work_item", id: "h1" } }, // same human task due -> deduplicated
+    { ...base, id: "human_task:h2", kind: "human_task", state: "accepted", outcomeId: "g1", link: { type: "work_item", id: "h2" } }, // accepted -> excluded
+    { ...base, id: "group_task:gt1", kind: "group_task", state: "in_progress", link: { type: "channel", id: "c1" } }, // group task -> excluded
     { ...base, id: "routine_run:r1:1", kind: "routine_run", state: "scheduled" }, // routine -> excluded
   ];
-  expect(countTodayCalendarItems(items)).toBe(4); // g1 + s1 + t1 + t2
+  expect(countTodayCalendarItems(items)).toBe(8); // g1 + g3 + s1 + t1 + t2 + r2 + w1 + h1
+});
+
+test("createScheduleApi includes includeOverdue only when requested", async () => {
+  const paths: string[] = [];
+  const schedule = createScheduleApi(async <T>(path: string) => {
+    paths.push(path);
+    return { items: [], truncated: false } as T;
+  });
+  await schedule.list({ from: "2026-12-06T00:00:00Z", to: "2026-12-07T00:00:00Z", kinds: ["todo", "follow_up"] });
+  await schedule.list({ from: "2026-12-06T00:00:00Z", to: "2026-12-07T00:00:00Z", kinds: ["todo", "follow_up"], includeOverdue: true });
+  expect(paths).toEqual([
+    "/api/schedule?from=2026-12-06T00%3A00%3A00Z&to=2026-12-07T00%3A00%3A00Z&kinds=todo&kinds=follow_up",
+    "/api/schedule?from=2026-12-06T00%3A00%3A00Z&to=2026-12-07T00%3A00%3A00Z&kinds=todo&kinds=follow_up&includeOverdue=true",
+  ]);
 });
 
 test("a request follow-up is listed under the same day's to-do it works on", () => {

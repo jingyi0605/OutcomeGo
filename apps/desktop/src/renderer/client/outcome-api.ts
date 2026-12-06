@@ -174,6 +174,7 @@ export function createScheduleApi(request: <T>(path: string, init?: RequestInit)
       if (query.botId) params.set("botId", query.botId);
       if (query.outcomeId) params.set("outcomeId", query.outcomeId);
       if (query.mine) params.set("mine", "true");
+      if (query.includeOverdue) params.set("includeOverdue", "true");
       return request<ScheduleResponse>(`/api/schedule?${params}`);
     },
     rescheduleOutcome: async (id, field, value) => {
