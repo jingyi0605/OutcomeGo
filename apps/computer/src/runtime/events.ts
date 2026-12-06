@@ -1,5 +1,9 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import { isSilentReplyText, mayBeSilentReplyPrefix } from "@outcomego/contracts";
+import {
+  mayBeSilentReplyPrefix,
+  sanitizeSilentReplyText,
+  stripLeadingSilentNotes,
+} from "@outcomego/contracts";
 import { existsSync } from "node:fs";
 import type { BotAgentStore } from "../bot-agent-store";
 import { safeToolResult, textFromContent, thinkingFromContent, toolItem } from "./content";
@@ -84,11 +88,14 @@ export function routeEvent(
     if (update.type === "text_delta" && active.currentAssistantId) {
       if (active.directTextReply && !active.endTurnRequested && !active.pluginAbortController?.signal.aborted) {
         const callId = `text:${active.currentAssistantId}`;
-        const content = textFromContent(update.partial.content).trimStart();
-        if (content && !mayBeSilentReplyPrefix(content)) {
-          active.firstReplyTextAt ??= performance.now();
-          active.replyPreview?.observe(callId, content);
-          active.speech?.observe(callId, { content });
+        const rawContent = textFromContent(update.partial.content).trimStart();
+        if (rawContent && !mayBeSilentReplyPrefix(rawContent)) {
+          const content = stripLeadingSilentNotes(rawContent);
+          if (content) {
+            active.firstReplyTextAt ??= performance.now();
+            active.replyPreview?.observe(callId, content);
+            active.speech?.observe(callId, { content });
+          }
         }
       }
       startAgentMessage(active, active.currentAssistantId);
@@ -134,13 +141,13 @@ export function routeEvent(
     active.lastStopReason = message.stopReason ?? null;
     active.lastErrorMessage = message.errorMessage ?? null;
     const text = textFromContent(message.content);
-    const trimmedText = text.trim();
+    const sanitizedText = sanitizeSilentReplyText(text);
     if (active.directTextReply && active.currentAssistantId) {
       const callId = `text:${active.currentAssistantId}`;
       const finished = message.stopReason === "stop" || message.stopReason === "toolUse";
-      if (trimmedText && !isSilentReplyText(trimmedText) && finished && !active.endTurnRequested && !active.pluginAbortController?.signal.aborted) {
+      if (sanitizedText && finished && !active.endTurnRequested && !active.pluginAbortController?.signal.aborted) {
         const endTurn = message.stopReason === "stop" && active.pendingResponseCalls.size === 0;
-        active.directTextDelivery = deliverAssistantText?.(callId, trimmedText, endTurn);
+        active.directTextDelivery = deliverAssistantText?.(callId, sanitizedText, endTurn);
       } else {
         active.replyPreview?.finish(callId, true);
         active.speech?.discard(callId);

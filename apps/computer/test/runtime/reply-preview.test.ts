@@ -108,7 +108,12 @@ test("disabled mode retains internal assistant text without preview or delivery"
 });
 
 test("suppresses silent sentinels and parenthetical self-talk without flashing previews or speech", async () => {
-  for (const silent of ["NO_REPLY", "（这条刚报过，不重复。）", "(no change.)"]) {
+  for (const silent of [
+    "NO_REPLY",
+    "（这条刚报过，不重复。）",
+    "（没有需要你处理的事项，这条就不打扰你了。）",
+    "(no change.)",
+  ]) {
     const { active, start, end, route, sent, delivered } = fixture();
     const spoken: Array<[string, string]> = [];
     active.speech = new SendToUserSpeech(async (id, content) => { spoken.push([id, content]); });
@@ -122,6 +127,23 @@ test("suppresses silent sentinels and parenthetical self-talk without flashing p
     expect(spoken).toEqual([]);
     active.replyPreview!.stop();
   }
+});
+
+test("strips leading parenthetical silent notes from previews, speech, and delivered text", async () => {
+  const { active, start, end, route, sent, delivered } = fixture();
+  const spoken: Array<[string, string]> = [];
+  active.speech = new SendToUserSpeech(async (id, content) => { spoken.push([id, content]); });
+  start();
+  route(textDelta("（beta.8"));
+  route(textDelta("（beta.8 刚报过。）"));
+  expect(sent).toEqual([]);
+  route(textDelta("（beta.8 刚报过。）要我顺手核一下 npm 吗？"));
+  expect(sent).toEqual([["text:assistant:run:1", "要我顺手核一下 npm 吗？"]]);
+  end("stop", "（beta.8 刚报过。）要我顺手核一下 npm 吗？");
+  await active.speech.flush();
+  expect(delivered).toEqual([{ id: "text:assistant:run:1", content: "要我顺手核一下 npm 吗？", endTurn: true }]);
+  expect(spoken).toEqual([["text:assistant:run:1", "要我顺手核一下 npm 吗？"]]);
+  active.replyPreview!.stop();
 });
 
 test("releases preview and delivers normal replies starting with sentinel or parenthetical prefixes", () => {
