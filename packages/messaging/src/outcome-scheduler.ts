@@ -16,6 +16,64 @@ const terminalRunStatuses = ["completed", "failed", "cancelled", "interrupted"] 
 const metadata = (value: Prisma.JsonValue) =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
+export type AutoAdviceTrigger = "scheduled_prepare" | "todo_prepare" | "standard_inspection";
+
+export function todoPreparationPrompt(instruction?: string | null): string {
+  const base = "Prepare a read-only preparation brief for this to-do using relevant memory, workspace records, and read-only tools. Gather background context, key facts, open questions, and recommended talking points or preparation steps without executing external actions.";
+  return instruction?.trim() ? `${base}\n\n${instruction.trim()}` : base;
+}
+
+export function classifyAutoAdviceTrigger(
+  outcome: {
+    kind: string;
+    status: string;
+    scheduledAt: Date | null;
+    prepareAt: Date | null;
+    dueAt: Date | null;
+    snoozeUntil: Date | null;
+    autoClosedAt: Date | null;
+    inspectionEnabled: boolean;
+  },
+  now: Date,
+  inspection: boolean,
+  until: Date,
+): AutoAdviceTrigger | null {
+  if (
+    outcome.kind === "scheduled_once" &&
+    outcome.status === "scheduled" &&
+    outcome.scheduledAt &&
+    outcome.scheduledAt > now &&
+    outcome.prepareAt &&
+    outcome.prepareAt <= now
+  ) {
+    return "scheduled_prepare";
+  }
+  if (
+    outcome.kind === "todo" &&
+    (outcome.status === "open" || outcome.status === "waiting") &&
+    outcome.prepareAt &&
+    outcome.prepareAt <= now &&
+    (!outcome.snoozeUntil || outcome.snoozeUntil <= now) &&
+    (!outcome.dueAt || outcome.dueAt > now)
+  ) {
+    return "todo_prepare";
+  }
+  if (
+    inspection &&
+    outcome.kind === "standard" &&
+    outcome.status !== "draft" &&
+    !outcome.autoClosedAt &&
+    !OUTCOME_TERMINAL_STATUSES.includes(outcome.status as (typeof OUTCOME_TERMINAL_STATUSES)[number]) &&
+    outcome.inspectionEnabled &&
+    outcome.dueAt &&
+    outcome.dueAt > now &&
+    outcome.dueAt <= until
+  ) {
+    return "standard_inspection";
+  }
+  return null;
+}
+
 function lockOutcome(tx: Prisma.TransactionClient, outcomeId: string) {
   return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`outcome:${outcomeId}`}))`;
 }
@@ -61,9 +119,12 @@ export async function enqueueOutcomePlan(
   if (!planner.botId || !await isBotRunnable(tx, planner.botId)) {
     throw new OutcomeError("planner_unavailable", "No runnable planner is available");
   }
+  const defaultAdvicePrompt = outcome.kind === "todo"
+    ? todoPreparationPrompt(outcome.prepareInstruction)
+    : "Research this Outcome and prepare advice.";
   const { turn } = await enqueueOutcomeThreadTurn(tx, messaging, {
     outcomeId: outcome.id, botId: planner.botId, purpose: input.followUp ? "owner_message" : "plan", planMode: mode, outcomeRevision: outcome.revision,
-    text: input.prompt ?? ({ triage: "Classify this intake.", advice: "Research this Outcome and prepare advice.", contract_plan: "Plan this Outcome and draft its contract." }[mode]),
+    text: input.prompt ?? ({ triage: "Classify this intake.", advice: defaultAdvicePrompt, contract_plan: "Plan this Outcome and draft its contract." }[mode]),
     actor: input.actor, clientRequestId: input.clientRequestId, model: planner.model, workItemId: input.workItemId,
     priority: automatic ? OUTCOME_THREAD_SYSTEM_PRIORITY : undefined,
     attachments: Array.isArray(outcome.attachments) ? outcome.attachments as AssetRef[] : [],
@@ -88,6 +149,10 @@ export async function dispatchDueOutcomeAdvice(prisma: PrismaClient, messaging: 
     SELECT outcome.id FROM "outcomego_outcome" outcome
     WHERE (
       (outcome.kind = 'scheduled_once' AND outcome.status = 'scheduled' AND outcome."scheduledAt" > ${now} AND outcome."prepareAt" <= ${now})
+      OR (outcome.kind = 'todo' AND outcome.status IN ('open', 'waiting')
+        AND outcome."prepareAt" <= ${now}
+        AND (outcome."snoozeUntil" IS NULL OR outcome."snoozeUntil" <= ${now})
+        AND (outcome."dueAt" IS NULL OR outcome."dueAt" > ${now}))
       OR (${inspection} AND outcome.kind = 'standard'
         AND outcome.status NOT IN ('accepted', 'cancelled', 'archived', 'draft')
         AND outcome."autoClosedAt" IS NULL AND (
@@ -103,7 +168,7 @@ export async function dispatchDueOutcomeAdvice(prisma: PrismaClient, messaging: 
       SELECT 1 FROM "outcomego_outcome_thread" thread JOIN "outcomego_outcome_thread_turn" turn ON turn."threadId" = thread.id
       WHERE thread."outcomeId" = outcome.id AND thread.role = 'planner' AND turn."planMode" = 'advice' AND turn."outcomeRevision" = outcome.revision
     )
-    ORDER BY COALESCE(outcome."scheduledAt", outcome."dueAt"), outcome.id LIMIT ${BATCH_SIZE}`;
+    ORDER BY COALESCE(outcome."prepareAt", outcome."scheduledAt", outcome."dueAt"), outcome.id LIMIT ${BATCH_SIZE}`;
   let count = 0;
   for (const { id } of candidates) {
     try {
@@ -111,23 +176,24 @@ export async function dispatchDueOutcomeAdvice(prisma: PrismaClient, messaging: 
         await lockOutcome(tx, id);
         const outcome = await tx.outcome.findUnique({ where: { id } });
         if (!outcome) return false;
-        const scheduled = outcome.kind === "scheduled_once" && outcome.status === "scheduled" && outcome.scheduledAt && outcome.scheduledAt > now;
-        const prepare = scheduled && outcome.prepareAt && outcome.prepareAt <= now;
-        if (!prepare) {
+        let trigger = classifyAutoAdviceTrigger(outcome, now, inspection, until);
+        if (!trigger) {
           if (!inspection || outcome.kind !== "standard" || outcome.status === "draft" || outcome.autoClosedAt || OUTCOME_TERMINAL_STATUSES.includes(outcome.status)) return false;
-          const deadline = outcome.dueAt;
-          const targetDue = outcome.inspectionEnabled && deadline && deadline > now && deadline <= until;
-          if (!targetDue && (!outcome.currentRevisionId || !await tx.outcomeWorkItem.findFirst({
+          if (!outcome.currentRevisionId || !await tx.outcomeWorkItem.findFirst({
             where: { outcomeId: id, contractRevisionId: outcome.currentRevisionId, inspectionEnabled: true,
               dueAt: { gt: now, lte: until }, status: { notIn: ["completed", "accepted", "failed", "cancelled"] } },
             select: { id: true },
-          }))) return false;
+          })) return false;
+          trigger = "standard_inspection";
         }
+        const prompt = trigger === "scheduled_prepare"
+          ? `Prepare a read-only research brief for this scheduled Outcome. Do not execute it.${outcome.prepareInstruction ? `\n\n${outcome.prepareInstruction}` : ""}`
+          : trigger === "todo_prepare"
+            ? todoPreparationPrompt(outcome.prepareInstruction)
+            : "Analyze this Outcome and its upcoming task deadlines. Report progress, blockers and risks without executing work.";
         const queued = await enqueueOutcomePlan(tx, messaging, {
           outcomeId: id, expectedRevision: outcome.revision, mode: "advice",
-          prompt: prepare
-            ? `Prepare a read-only research brief for this scheduled Outcome. Do not execute it.${outcome.prepareInstruction ? `\n\n${outcome.prepareInstruction}` : ""}`
-            : "Analyze this Outcome and its upcoming task deadlines. Report progress, blockers and risks without executing work.",
+          prompt,
           actor: OUTCOME_SCHEDULER_ACTOR, clientRequestId: `auto-advice:${id}:${outcome.revision}`,
         });
         return queued?.created === true;
