@@ -1,4 +1,5 @@
 import { isWindowVisible } from "../../lib/window-visibility";
+import type { InferenceModelSelection } from "@outcomego/contracts";
 import type { RoutineWebhookView } from "@outcomego/contracts/automation-webhooks";
 import {
   routineExecutionStatusPresentation,
@@ -66,6 +67,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
+import { ModelOverrideSelect } from "./settings/model-override-select";
 
 const fieldClass =
   "h-9 rounded-[7px] border-[#d9d9d9] bg-background px-2.5 text-[13px] shadow-none focus-visible:ring-0 dark:border-[#292929] dark:bg-transparent";
@@ -852,6 +854,7 @@ interface RoutineDraft {
   prompt: string;
   enabled: boolean;
   webhook: boolean;
+  model: InferenceModelSelection | null;
   schedules: Array<{ id: string; schedule: RoutineScheduleDraft }>;
 }
 
@@ -924,6 +927,7 @@ const newDraft = (): RoutineDraft => ({
   prompt: "",
   enabled: true,
   webhook: false,
+  model: null,
   schedules: [],
 });
 
@@ -938,6 +942,7 @@ const draftFromRoutine = (routine: RoutineView): RoutineDraft => ({
   prompt: routine.prompt,
   enabled: routine.enabled,
   webhook: routineHasWebhookTrigger(routine.trigger),
+  model: routine.model ?? null,
   schedules: routineScheduleDrafts(routine).map(scheduleDraftItem),
 });
 
@@ -1137,7 +1142,7 @@ export function RoutineEditor({
           base.id,
           routineUpdateInput(
             base,
-            { name: value.name, prompt: value.prompt, schedules },
+            { name: value.name, prompt: value.prompt, schedules, model: value.model },
             context.draft.enabled
           )
         );
@@ -1149,6 +1154,7 @@ export function RoutineEditor({
           trigger,
           presentation,
           enabled: value.enabled,
+          ...(value.model ? { model: value.model } : {}),
         };
         context.createAttempt ??= { clientId: crypto.randomUUID(), input };
         saved = await recoverRoutineCreation(
@@ -1626,6 +1632,22 @@ export function RoutineEditor({
             </div>
           </div>
         ) : null}
+
+        <div className="grid gap-1.5">
+          <Label className="pl-2 text-[12px] font-normal text-muted-foreground">
+            {t("Execution model")}
+          </Label>
+          <div className="rounded-[10px] border border-[#dedede] px-3 py-2.5 dark:border-[#343434]">
+            <ModelOverrideSelect
+              ariaLabel={t("Execution model")}
+              defaultLabel={t("Use default routine or bot model")}
+              onChange={async (model) => {
+                queue({ ...draft, model }, true);
+              }}
+              value={draft.model}
+            />
+          </div>
+        </div>
 
         <div className="grid gap-1">
           <Label className="pl-2 text-[12px] font-normal text-muted-foreground">

@@ -621,6 +621,15 @@ export const sourceTranslations: Record<string, string> = {
     "已设置的审查机器人未启用或已不存在，暂时沿用一次性预审。",
   "Reviewer independent model": "审查独立模型",
   "Used only for task-level reviews and preliminary review turns.": "仅用于任务级审查和整体初验。",
+  "Specialized models": "专用模型",
+  "Background utility model": "后台辅助推理模型",
+  "Used for memory extraction, voice narration, and background summaries. Route these to a separate provider or API key to keep main bot traffic clean.":
+    "用于记忆提取、语音播报和后台摘要。可分流到独立服务商或 API Key，保持主机器人流量纯净。",
+  "Default routine model": "默认例程执行模型",
+  "Default model for scheduled and event-driven routines. Individual routines can override this.":
+    "定时和事件驱动例程的默认执行模型。单个例程可单独覆盖此设置。",
+  "Execution model": "执行模型",
+  "Use default routine or bot model": "使用默认例程模型或机器人模型",
   "Environment note": "环境说明",
   "Shared only with planner and reviewer turns (up to 8,000 characters). List accounts, services, project paths, bot specialties, preferences, and restricted zones. Also describe each bot's strengths in its Description. Never store passwords, tokens, or secrets here.":
     "仅提供给规划和审查机器人，最多 8,000 字。可以填写账号与服务、项目路径、机器人分工、偏好和禁区。也可以在各机器人的简介里写明它擅长什么。请勿填写密码、令牌或其他凭据。",

@@ -47,6 +47,7 @@ const stubExports = [
   "SelectValue",
   "Switch",
   "Textarea",
+  "ModelOverrideSelect",
 ];
 let panel: any;
 let dir: string;
@@ -75,7 +76,7 @@ beforeAll(async () => {
           b.onResolve(
             {
               filter:
-                /\/(?:ui\/[^/]+|routine-definition-error|window-visibility|client\/http|client\/(?:openteam|outcomego)-api|lib\/(?:cn|i18n))$/,
+                /\/(?:ui\/[^/]+|settings\/model-override-select|routine-definition-error|window-visibility|client\/http|client\/(?:openteam|outcomego)-api|lib\/(?:cn|i18n))$/,
             },
             (a) => ({ path: a.path, namespace: "retest" })
           );

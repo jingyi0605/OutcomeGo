@@ -484,12 +484,21 @@ export const routineScheduleUpdate = (
 /** Content autosaves may be queued before a later Pause/Resume click. */
 export const routineUpdateInput = (
   routine: RoutineView,
-  input: { name: string; prompt: string; schedules: readonly RoutineScheduleDraft[] },
+  input: {
+    name: string;
+    prompt: string;
+    schedules: readonly RoutineScheduleDraft[];
+    model?: RoutineView["model"];
+  },
   desiredEnabled: boolean
 ): UpdateRoutineInput => ({
   name: input.name.trim(),
   prompt: input.prompt.trim(),
   ...routineScheduleUpdate(routine, input.schedules),
+  ...(input.model !== undefined &&
+  JSON.stringify(input.model ?? null) !== JSON.stringify(routine.model ?? null)
+    ? { model: input.model }
+    : {}),
   ...(routine.enabled !== desiredEnabled ? { enabled: desiredEnabled } : {}),
   expectedRevision: routine.revision,
 });
@@ -600,6 +609,7 @@ export const routineDefinitionEqual = (left: RoutineView, right: RoutineView): b
     routine.cronExpression,
     routine.intervalSeconds,
     routine.validationError,
+    routine.model ?? null,
   ];
   return JSON.stringify(definition(left)) === JSON.stringify(definition(right));
 };
