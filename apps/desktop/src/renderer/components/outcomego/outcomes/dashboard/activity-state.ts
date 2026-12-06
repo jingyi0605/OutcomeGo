@@ -172,3 +172,32 @@ export function mergeInProgressItems(
 export function completedActivityItems(activity: readonly ActivityItem[] | null | undefined): ActivityItem[] {
   return visibleActivity(activity ?? []).filter(isCompletedActivity).sort(compareActivityByRecency);
 }
+
+/**
+ * Estimates vertical rows occupied by "In progress" at the baseline 5:5 split
+ * (2 cards per row within each group in card mode, or 1 row per item in table mode).
+ */
+export function estimateInProgressRows(
+  items: readonly ActivityItem[],
+  cardMaxItems: number,
+  extraGroupSizes: readonly number[] = [],
+  cardsPerRow = 2,
+): number {
+  const visible = visibleActivity(items);
+  const extraCount = extraGroupSizes.reduce((total, size) => total + size, 0);
+  const count = visible.length + extraCount;
+  if (count === 0 && extraGroupSizes.length === 0) return 0;
+  if (activityPresentation(count, cardMaxItems) === "table") return count;
+  const botCounts = new Map<string, number>();
+  for (const item of visible) {
+    botCounts.set(item.botId, (botCounts.get(item.botId) ?? 0) + 1);
+  }
+  let rows = 0;
+  for (const groupCount of botCounts.values()) {
+    rows += Math.ceil(groupCount / cardsPerRow);
+  }
+  for (const size of extraGroupSizes) {
+    rows += size > 0 ? Math.ceil(size / cardsPerRow) : 1;
+  }
+  return rows;
+}

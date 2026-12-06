@@ -36,7 +36,7 @@ import {
   type AttentionRow,
 } from "./dashboard-state";
 import { ActivitySection } from "./activity-section";
-import { completedActivityItems, mergeInProgressItems, styleForActivity } from "./activity-state";
+import { completedActivityItems, estimateInProgressRows, mergeInProgressItems, styleForActivity } from "./activity-state";
 import { GoalFocusDetail, type GoalFocusClient } from "./goal-focus";
 import { QuickDecision } from "./quick-decision";
 import { actOnTodoItem, TodoRow, todoAttentionLabels, updateTodoFollowUp, type TodoActionRequest } from "./todo-panel";
@@ -399,6 +399,7 @@ export function OutcomeDashboard({
   const upcomingTodos = data?.upcomingTodos ?? [];
   const visibleUpcomingTodos = allUpcomingTodos ? upcomingTodos : upcomingTodos.slice(0, DASHBOARD_ROW_LIMIT);
   const inProgressItems = mergeInProgressItems(data?.activity, goals, attention, data?.outcomeDigests);
+  const inProgressDense = estimateInProgressRows(inProgressItems, cardMaxItems) > 2;
   const completedItems = completedActivityItems(data?.activity);
   const toggleShowAll = () => {
     const next = !showAll;
@@ -590,7 +591,31 @@ export function OutcomeDashboard({
         )}
       </section>
 
-      <div className="outcome-dash-mid" data-has-upcoming={upcomingTodos.length > 0 ? "true" : undefined}>
+      <div
+        className="outcome-dash-mid"
+        data-has-upcoming={upcomingTodos.length > 0 ? "true" : undefined}
+        data-in-progress-dense={inProgressDense ? "true" : undefined}
+      >
+        <ActivitySection
+          sectionRef={inProgressRef}
+          title="In progress"
+          description={null}
+          emptyLabel="No goals in progress."
+          items={inProgressItems}
+          botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
+          botAvatar={botAvatar}
+          cardMaxItems={cardMaxItems}
+          showAll={showAll}
+          showAllToggle={data?.activity != null}
+          onToggleAll={toggleShowAll}
+          viewAllAction={stats.total > 0 ? { label: t("View all"), onClick: onShowGoals } : undefined}
+          onOpen={openActivity}
+          canOpen={canOpenActivity}
+          onRemove={outcomes.stopRequest ? (item) => void removeRequest(item.id) : undefined}
+          canRemove={(item) => item.type === "request" && Boolean(outcomes.stopRequest)}
+          removingIds={removingIds}
+        />
+
         {upcomingTodos.length > 0 && (
           <section aria-label={t("Starting soon")} className="outcome-dash-section">
             <SectionHeading
@@ -682,26 +707,6 @@ export function OutcomeDashboard({
             </ul>
           </section>
         )}
-
-        <ActivitySection
-          sectionRef={inProgressRef}
-          title="In progress"
-          description={null}
-          emptyLabel="No goals in progress."
-          items={inProgressItems}
-          botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
-          botAvatar={botAvatar}
-          cardMaxItems={cardMaxItems}
-          showAll={showAll}
-          showAllToggle={data?.activity != null}
-          onToggleAll={toggleShowAll}
-          viewAllAction={stats.total > 0 ? { label: t("View all"), onClick: onShowGoals } : undefined}
-          onOpen={openActivity}
-          canOpen={canOpenActivity}
-          onRemove={outcomes.stopRequest ? (item) => void removeRequest(item.id) : undefined}
-          canRemove={(item) => item.type === "request" && Boolean(outcomes.stopRequest)}
-          removingIds={removingIds}
-        />
       </div>
 
       {!!data?.upcoming.length && (

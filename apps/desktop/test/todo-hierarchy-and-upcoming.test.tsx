@@ -162,7 +162,7 @@ describe("OutcomeList parent/subtask hierarchy display", () => {
 });
 
 describe("OutcomeDashboard upcoming & preparation to-dos", () => {
-  test("displays Starting soon to-dos with concise relative/date timestamps and opens details on click", async () => {
+  test("renders In progress before Starting soon with concise relative/date timestamps and opens details on click", async () => {
     const { OutcomeDashboard } = await import("../src/renderer/components/outcomego/outcomes/dashboard/outcome-dashboard");
     const today = new Date();
     const atLocalOffset = (dayOffset: number, hour: number, minute: number) =>
@@ -227,9 +227,12 @@ describe("OutcomeDashboard upcoming & preparation to-dos", () => {
 
     const mid = host.querySelector(".outcome-dash-mid");
     expect(mid?.getAttribute("data-has-upcoming")).toBe("true");
+    expect(mid?.getAttribute("data-in-progress-dense")).toBeNull();
+    const midSections = [...(mid?.children ?? [])].map((el) => el.getAttribute("aria-label"));
+    expect(midSections).toEqual(["In progress", "Starting soon"]);
+
     const section = mid?.querySelector('section[aria-label="Starting soon"]') ?? null;
     expect(section).not.toBeNull();
-    expect(mid?.querySelector('section[aria-label="In progress"]')).not.toBeNull();
     expect(section!.textContent).toContain("Starting soon");
     expect(section!.textContent).toContain("Prepare now");
     expect(section!.textContent).toContain("Prepare annual acceptance report");
@@ -271,6 +274,47 @@ describe("OutcomeDashboard upcoming & preparation to-dos", () => {
     const mid = host.querySelector(".outcome-dash-mid");
     expect(mid?.getAttribute("data-has-upcoming")).toBeNull();
     expect(host.querySelector('section[aria-label="Starting soon"]')).toBeNull();
+  });
+
+  test("switches split layout to 3:2 (data-in-progress-dense) only when In progress exceeds 2 rows", async () => {
+    const { OutcomeDashboard } = await import("../src/renderer/components/outcomego/outcomes/dashboard/outcome-dashboard");
+    const dueSoonTodo = makeTodo({
+      id: standaloneId,
+      title: "Upcoming item",
+      status: "waiting",
+      dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    const upcomingTodos: OutcomeTodoUpcomingItem[] = [
+      { key: `todo:${dueSoonTodo.id}`, reason: "due_soon", targetAt: dueSoonTodo.dueAt!, urgency: "normal", outcome: dueSoonTodo },
+    ];
+    const makeRunningGoal = (index: number) => ({
+      ...makeTodo({
+        id: `00000000-0000-4000-8000-00000000000${index}`,
+        title: `Running goal ${index}`,
+        status: "running" as unknown as "open",
+        botId,
+      }),
+      kind: "goal" as const,
+    });
+
+    await render(
+      createElement(OutcomeDashboard as never, {
+        outcomes: {
+          list: async () => ({ items: [1, 2, 3, 4, 5].map(makeRunningGoal), nextCursor: null }),
+          needsMe: async () => ({ items: [], todos: [], upcomingTodos }),
+        },
+        inbox: { list: async () => ({ items: [], nextCursor: null }), decision: async () => null, resolve: async () => null },
+        bots: [{ id: botId, name: "Dodo" }],
+        onSelectOutcome: () => undefined,
+        onSelectStep: () => undefined,
+        onShowSteps: () => undefined,
+        onShowGoals: () => undefined,
+      }),
+    );
+
+    const mid = host.querySelector(".outcome-dash-mid");
+    expect(mid?.getAttribute("data-has-upcoming")).toBe("true");
+    expect(mid?.getAttribute("data-in-progress-dense")).toBe("true");
   });
 });
 
