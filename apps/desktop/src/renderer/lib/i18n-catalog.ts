@@ -4176,7 +4176,7 @@ export const sourceTranslations: Record<string, string> = {
   "Edit dates": "调整时间",
   "Check the dates and try again.": "请检查时间格式后重试。",
   "Preparation time must be before the due date.": "提前准备时间必须早于截止时间。",
-  "Upcoming & preparation to-dos": "即将到期与待准备",
+  "Starting soon": "即将开始",
   "Prepare now": "需提前准备",
   "Due soon": "即将到期",
   "Follow-up soon": "即将跟进",

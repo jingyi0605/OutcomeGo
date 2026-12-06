@@ -81,8 +81,10 @@ describe("formatTodoDateTime", () => {
     expect(formatTodoDateTime(localSample, "zh-CN", { now: sundayNow })).toBe("2026年12月07日 18:05");
     expect(formatTodoDateTime(localSample, "zh-CN", { compact: true, now: sundayNow })).toBe("12月07日 18:05");
     expect(formatTodoDateTime(localSample, "zh-CN", { dateOnly: true, now: sundayNow })).toBe("12月07日");
+    expect(formatTodoDateTime(localSample, "zh-CN", { timeOnly: true, now: sundayNow })).toBe("18:05");
     expect(formatTodoDateTime("2027-01-01T09:00", "zh-CN", { compact: true, now: sundayNow })).toBe("2027年01月01日 09:00");
     expect(formatTodoDateTime(localSample, "en-US", { now: sundayNow })).toBe("2026-12-07 18:05");
+    expect(formatTodoDateTime(localSample, "en-US", { timeOnly: true, now: sundayNow })).toBe("18:05");
   });
 });
 

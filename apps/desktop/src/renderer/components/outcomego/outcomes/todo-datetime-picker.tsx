@@ -93,7 +93,7 @@ export function resolveTodoDatePreset(
 export function formatTodoDateTime(
   value: string,
   locale: string,
-  options?: { compact?: boolean; dateOnly?: boolean; now?: Date },
+  options?: { compact?: boolean; dateOnly?: boolean; timeOnly?: boolean; now?: Date },
 ): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return value;
@@ -104,6 +104,7 @@ export function formatTodoDateTime(
   const month = pad2(date.getMonth() + 1);
   const day = pad2(date.getDate());
   const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  if (options?.timeOnly) return time;
 
   if (zh) {
     const datePart = options?.compact || options?.dateOnly

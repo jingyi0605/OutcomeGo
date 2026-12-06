@@ -56,10 +56,9 @@ export const todoUpcomingReasonLabels: Record<OutcomeTodoUpcomingReason, string>
 export type RelativeDayHint =
   | { key: "Today" }
   | { key: "Tomorrow" }
-  | { key: "In {count} days"; count: number }
-  | { key: "{count} days ago"; count: number };
+  | { key: "Day after tomorrow" };
 
-/** Calendar-day difference in the device's local timezone for concise upcoming labels. */
+/** Calendar-day hint for today, tomorrow, or the day after tomorrow in local time; returns null for other dates. */
 export function relativeDayHint(iso: string, now = new Date()): RelativeDayHint | null {
   const target = new Date(iso);
   if (!Number.isFinite(target.getTime())) return null;
@@ -67,8 +66,8 @@ export function relativeDayHint(iso: string, now = new Date()): RelativeDayHint 
   const diffDays = Math.round((startOfDay(target) - startOfDay(now)) / 86_400_000);
   if (diffDays === 0) return { key: "Today" };
   if (diffDays === 1) return { key: "Tomorrow" };
-  if (diffDays > 1) return { key: "In {count} days", count: diffDays };
-  return { key: "{count} days ago", count: Math.abs(diffDays) };
+  if (diffDays === 2) return { key: "Day after tomorrow" };
+  return null;
 }
 
 export interface TodoTemplateInput {

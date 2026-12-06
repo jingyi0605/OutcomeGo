@@ -592,9 +592,9 @@ export function OutcomeDashboard({
 
       <div className="outcome-dash-mid" data-has-upcoming={upcomingTodos.length > 0 ? "true" : undefined}>
         {upcomingTodos.length > 0 && (
-          <section aria-label={t("Upcoming & preparation to-dos")} className="outcome-dash-section">
+          <section aria-label={t("Starting soon")} className="outcome-dash-section">
             <SectionHeading
-              title={t("Upcoming & preparation to-dos")}
+              title={t("Starting soon")}
               count={String(upcomingTodos.length)}
               action={
                 !allUpcomingTodos && upcomingTodos.length > DASHBOARD_ROW_LIMIT
@@ -609,11 +609,9 @@ export function OutcomeDashboard({
                 const hierarchy = resolveOutcomeHierarchy(outcome);
                 const parentDisplay = hierarchy.parentTitle ?? (hierarchy.parentId ? `#${hierarchy.parentId.slice(0, 8)}` : null);
                 const hint = relativeDayHint(entry.targetAt);
-                const hintText = hint
-                  ? "count" in hint
-                    ? t(hint.key, { count: hint.count })
-                    : t(hint.key)
-                  : null;
+                const targetLabel = hint
+                  ? `${t(hint.key)} ${formatTodoDateTime(entry.targetAt, locale, { timeOnly: true })}`
+                  : formatTodoDateTime(entry.targetAt, locale, { compact: true });
                 return (
                   <li key={entry.key} data-upcoming-todo={entry.key} data-reason={entry.reason}>
                     <button
@@ -624,14 +622,14 @@ export function OutcomeDashboard({
                       <span className="outcome-upcoming-body">
                         <span className="outcome-upcoming-head">
                           <span className="outcome-row-title">{outcome.title}</span>
-                          <span
+                          <time
                             className="outcome-dash-wait"
                             data-stale={entry.reason === "prepare_now" || undefined}
+                            dateTime={entry.targetAt}
                             title={formatTodoDateTime(entry.targetAt, locale)}
                           >
-                            {hintText ? `${hintText} · ` : ""}
-                            <time dateTime={entry.targetAt}>{formatTodoDateTime(entry.targetAt, locale, { compact: true })}</time>
-                          </span>
+                            {targetLabel}
+                          </time>
                         </span>
                         <span className="outcome-row-meta">
                           <span className="outcome-row-badges">

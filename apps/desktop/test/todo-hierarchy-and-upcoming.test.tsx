@@ -162,26 +162,49 @@ describe("OutcomeList parent/subtask hierarchy display", () => {
 });
 
 describe("OutcomeDashboard upcoming & preparation to-dos", () => {
-  test("displays prepare_now, due_soon, and follow_up_soon to-dos on Overview and opens details on click", async () => {
+  test("displays Starting soon to-dos with concise relative/date timestamps and opens details on click", async () => {
     const { OutcomeDashboard } = await import("../src/renderer/components/outcomego/outcomes/dashboard/outcome-dashboard");
+    const today = new Date();
+    const atLocalOffset = (dayOffset: number, hour: number, minute: number) =>
+      new Date(today.getFullYear(), today.getMonth(), today.getDate() + dayOffset, hour, minute, 0, 0).toISOString();
+
+    const todayTarget = atLocalOffset(0, 9, 0);
+    const tomorrowTarget = atLocalOffset(1, 10, 30);
+    const dayAfterTarget = atLocalOffset(2, 14, 15);
+    const laterTarget = atLocalOffset(4, 17, 0);
+
     const prepTodo = makeTodo({
       id: childId,
       title: "Prepare annual acceptance report",
       status: "waiting",
       parentOutcomeId: parentId,
       parentOutcome: { id: parentId, title: "Annual contract renewal", kind: "todo" },
-      prepareAt: "2026-12-06T01:00:00.000Z",
-      dueAt: "2026-12-25T09:00:00.000Z",
+      prepareAt: todayTarget,
+      dueAt: atLocalOffset(15, 9, 0),
+    });
+    const tomorrowTodo = makeTodo({
+      id: "55555555-5555-4555-8555-555555555555",
+      title: "Confirm discount approval",
+      status: "waiting",
+      followUpAt: tomorrowTarget,
+    });
+    const dayAfterTodo = makeTodo({
+      id: "66666666-6666-4666-8666-666666666666",
+      title: "Send draft contract",
+      status: "waiting",
+      scheduledAt: dayAfterTarget,
     });
     const dueSoonTodo = makeTodo({
       id: standaloneId,
       title: "Pay service fee within 5 days",
       status: "waiting",
-      dueAt: "2026-12-09T09:00:00.000Z",
+      dueAt: laterTarget,
     });
     const upcomingTodos: OutcomeTodoUpcomingItem[] = [
-      { key: `todo:${prepTodo.id}`, reason: "prepare_now", targetAt: prepTodo.prepareAt!, urgency: "high", outcome: prepTodo },
-      { key: `todo:${dueSoonTodo.id}`, reason: "due_soon", targetAt: dueSoonTodo.dueAt!, urgency: "normal", outcome: dueSoonTodo },
+      { key: `todo:${prepTodo.id}`, reason: "prepare_now", targetAt: todayTarget, urgency: "high", outcome: prepTodo },
+      { key: `todo:${tomorrowTodo.id}`, reason: "follow_up_soon", targetAt: tomorrowTarget, urgency: "normal", outcome: tomorrowTodo },
+      { key: `todo:${dayAfterTodo.id}`, reason: "scheduled_soon", targetAt: dayAfterTarget, urgency: "normal", outcome: dayAfterTodo },
+      { key: `todo:${dueSoonTodo.id}`, reason: "due_soon", targetAt: laterTarget, urgency: "normal", outcome: dueSoonTodo },
     ];
     const opened: string[] = [];
     const outcomes = {
@@ -204,16 +227,23 @@ describe("OutcomeDashboard upcoming & preparation to-dos", () => {
 
     const mid = host.querySelector(".outcome-dash-mid");
     expect(mid?.getAttribute("data-has-upcoming")).toBe("true");
-    const section = mid?.querySelector('section[aria-label="Upcoming & preparation to-dos"]') ?? null;
+    const section = mid?.querySelector('section[aria-label="Starting soon"]') ?? null;
     expect(section).not.toBeNull();
     expect(mid?.querySelector('section[aria-label="In progress"]')).not.toBeNull();
-    expect(section!.textContent).toContain("Upcoming & preparation to-dos");
+    expect(section!.textContent).toContain("Starting soon");
     expect(section!.textContent).toContain("Prepare now");
     expect(section!.textContent).toContain("Prepare annual acceptance report");
     expect(section!.textContent).toContain("Subtask");
     expect(section!.textContent).toContain("Parent task: Annual contract renewal");
     expect(section!.textContent).toContain("Due soon");
     expect(section!.textContent).toContain("Pay service fee within 5 days");
+
+    const timeLabels = [...section!.querySelectorAll<HTMLElement>(".outcome-upcoming-head > .outcome-dash-wait")].map((el) => el.textContent);
+    expect(timeLabels[0]).toBe("Today 09:00");
+    expect(timeLabels[1]).toBe("Tomorrow 10:30");
+    expect(timeLabels[2]).toBe("Day after tomorrow 14:15");
+    expect(timeLabels[3]).not.toContain("In 4 days");
+    expect(timeLabels[3]).toContain("17:00");
 
     const parentLink = section!.querySelector<HTMLElement>(".outcome-parent-link")!;
     expect(parentLink).not.toBeNull();
@@ -225,7 +255,7 @@ describe("OutcomeDashboard upcoming & preparation to-dos", () => {
     expect(opened).toEqual([parentId, childId]);
   });
 
-  test("hides the upcoming & preparation to-dos section when there are none", async () => {
+  test("hides the Starting soon section when there are none", async () => {
     const { OutcomeDashboard } = await import("../src/renderer/components/outcomego/outcomes/dashboard/outcome-dashboard");
     await render(
       createElement(OutcomeDashboard as never, {
@@ -240,7 +270,7 @@ describe("OutcomeDashboard upcoming & preparation to-dos", () => {
     );
     const mid = host.querySelector(".outcome-dash-mid");
     expect(mid?.getAttribute("data-has-upcoming")).toBeNull();
-    expect(host.querySelector('section[aria-label="Upcoming & preparation to-dos"]')).toBeNull();
+    expect(host.querySelector('section[aria-label="Starting soon"]')).toBeNull();
   });
 });
 
