@@ -13,8 +13,11 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
+  canOpenLocalNetworkSettings,
   changeServer as forgetServer,
   clearAuthCredentialsForServerChange,
+  isLocalNetworkDeniedError,
+  openLocalNetworkSettings,
   testServerConnection,
 } from "../../../client/auth";
 import { API_BASE } from "../../../client/http";
@@ -56,6 +59,8 @@ export default function ServerLocationSettings() {
   const [snapshot, setSnapshot] = useState<LocalServerStatus>();
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState(false);
+  const [issueMessage, setIssueMessage] = useState<string | null>(null);
+  const [localNetworkBlocked, setLocalNetworkBlocked] = useState(false);
   const [copiedDiag, setCopiedDiag] = useState(false);
   const [address, setAddress] = useState("");
   const [mode, setMode] = useState<"remove" | "switch" | null>(null);
@@ -95,6 +100,8 @@ export default function ServerLocationSettings() {
     if (working) return;
     setBusy(true);
     setIssue(false);
+    setIssueMessage(null);
+    setLocalNetworkBlocked(false);
     try {
       setSnapshot(await operation());
       setMode(null);
@@ -109,14 +116,26 @@ export default function ServerLocationSettings() {
     if (working || !value.trim()) return;
     setBusy(true);
     setIssue(false);
+    setIssueMessage(null);
+    setLocalNetworkBlocked(false);
     try {
       if (serverAddressProblem(value)) throw new Error();
       const connection = await testServerConnection(value);
       await clearAuthCredentialsForServerChange();
       saveConfiguredApiBase(localStorage, connection.baseUrl);
       reloadInto(connection.baseUrl);
-    } catch {
+    } catch (cause) {
       setIssue(true);
+      if (isLocalNetworkDeniedError(cause)) {
+        setLocalNetworkBlocked(true);
+        setIssueMessage(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : t(
+                "macOS may be blocking local network access. Turn on OutcomeGo in System Settings → Privacy & Security → Local Network, then try again."
+              )
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -327,7 +346,19 @@ export default function ServerLocationSettings() {
 
       {issue ? (
         <p className="mt-2 px-2 text-[12px] text-red-600 dark:text-red-400" role="alert">
-          {t("The local service operation did not finish.")}
+          {issueMessage ?? t("The local service operation did not finish.")}
+          {localNetworkBlocked && canOpenLocalNetworkSettings() ? (
+            <>
+              {" "}
+              <button
+                className="underline underline-offset-2 hover:opacity-80"
+                onClick={() => void openLocalNetworkSettings()}
+                type="button"
+              >
+                {t("Open Local Network Settings")}
+              </button>
+            </>
+          ) : null}
         </p>
       ) : null}
 

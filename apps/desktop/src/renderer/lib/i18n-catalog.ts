@@ -2911,6 +2911,9 @@ export const sourceTranslations: Record<string, string> = {
     "macOS 正在阻止“信息”自动化。请在“隐私与安全性”→“自动化”中为 OutcomeGo 打开“信息”。",
   "macOS is blocking Contacts. Turn on OutcomeGo in Privacy & Security → Contacts.":
     "macOS 正在阻止“通讯录”。请在“隐私与安全性”→“通讯录”中打开 OutcomeGo。",
+  "macOS may be blocking local network access. Turn on OutcomeGo in System Settings → Privacy & Security → Local Network, then try again.":
+    "macOS 可能正在阻止本地网络访问。请在“系统设置 → 隐私与安全性 → 本地网络”中开启 OutcomeGo，然后重试。",
+  "Open Local Network Settings": "打开本地网络设置",
   Done: "完成",
   "Open System Settings for {name}": "为 {name} 打开系统设置",
   "Allow {name}": "允许 {name}",

@@ -105,6 +105,16 @@ interface Window {
         configured: boolean;
         error: string | null;
       }>;
+      testConnection?: (serverUrl: string) => Promise<
+        | { ok: true; baseUrl: string; mode: import("@outcomego/client-core").OutcomeGoAuthMode }
+        | {
+            ok: false;
+            baseUrl: string;
+            code: "local-network-denied" | "offline" | "timeout" | "error";
+            message: string;
+          }
+      >;
+      openLocalNetworkSettings?: () => Promise<void>;
       signIn: (
         serverUrl: string,
         username: string,
