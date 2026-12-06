@@ -606,7 +606,7 @@ export function OutcomeDashboard({
           botAvatar={botAvatar}
           cardMaxItems={cardMaxItems}
           showAll={showAll}
-          showAllToggle={data?.activity != null}
+          showAllToggle={false}
           onToggleAll={toggleShowAll}
           viewAllAction={stats.total > 0 ? { label: t("View all"), onClick: onShowGoals } : undefined}
           onOpen={openActivity}
@@ -728,19 +728,20 @@ export function OutcomeDashboard({
         </section>
       )}
 
-      {completedItems.length > 0 && (
+      {(data?.activity != null || completedItems.length > 0) && (
         <ActivitySection
           title="Recently completed"
           description={null}
+          emptyLabel={showAll ? "No completed history yet." : "No recently completed items."}
           items={completedItems}
           botName={(botId) => bots.find((bot) => bot.id === botId)?.name ?? t(botId ? "Bot" : "Unassigned")}
           botAvatar={botAvatar}
           cardMaxItems={cardMaxItems}
-          showAll={false}
-          showAllToggle={false}
-          onToggleAll={() => undefined}
+          showAll={showAll}
+          showAllToggle={data?.activity != null}
+          onToggleAll={toggleShowAll}
           collapsed={!completedExpanded}
-          onToggleCollapsed={() => setCompletedExpanded((previous) => !previous)}
+          onToggleCollapsed={completedItems.length > 0 || completedExpanded ? () => setCompletedExpanded((previous) => !previous) : undefined}
           onOpen={openActivity}
           canOpen={canOpenActivity}
           onRemove={outcomes.stopRequest ? (item) => void removeRequest(item.id) : undefined}

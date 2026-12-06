@@ -152,7 +152,17 @@ describe("how a state is shown", () => {
   });
 
   test("every label has a Chinese translation", () => {
-    expect(missingKeys([...Object.values(ACTIVITY_STATE_STYLE).map((style) => style.label), "Recently completed", "Expand", "Collapse"])).toEqual([]);
+    expect(
+      missingKeys([
+        ...Object.values(ACTIVITY_STATE_STYLE).map((style) => style.label),
+        "Recently completed",
+        "Recent only",
+        "No recently completed items.",
+        "No completed history yet.",
+        "Expand",
+        "Collapse",
+      ]),
+    ).toEqual([]);
   });
 });
 

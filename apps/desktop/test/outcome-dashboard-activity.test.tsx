@@ -154,26 +154,37 @@ describe("an older server", () => {
     await mount({ activity: null, goals: [goal("running", "Still here")] });
     expect(section("In progress")!.textContent).toContain("Still here");
     expect(section("In progress")!.textContent).not.toContain("Show all");
+    expect(section("Recently completed")).toBeNull();
     expect(host.querySelector('[role="alert"]')).toBeNull();
     await act(async () => root!.unmount());
     host.remove();
     await mount({ activity: async () => { throw Object.assign(new Error("not found"), { status: 404 }); }, goals: [goal("running", "Still here too")] });
     expect(section("In progress")!.textContent).toContain("Still here too");
     expect(section("In progress")!.textContent).not.toContain("Show all");
+    expect(section("Recently completed")).toBeNull();
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });
 
 describe("showing everything, and opening an item", () => {
-  test("'Show all' asks for everything, and 'Show less' goes back", async () => {
+  test("'Show all' lives in Recently completed, asks for everything, and 'Recent only' goes back", async () => {
     const { calls } = await mount({ items: [activity()] });
     expect(calls).toEqual([{ includeAll: false }]);
-    const toggle = () => Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Show all" || b.textContent === "Show less")!;
+    expect(section("In progress")!.textContent).not.toContain("Show all");
+    const completed = () => section("Recently completed")!;
+    expect(completed()).not.toBeNull();
+    expect(completed().querySelector('button[aria-expanded]')).toBeNull();
+    const toggle = () =>
+      Array.from(completed().querySelectorAll<HTMLButtonElement>("button")).find(
+        (b) => b.textContent === "Show all" || b.textContent === "Recent only",
+      )!;
     await click(toggle());
     expect(calls.at(-1)).toEqual({ includeAll: true });
-    expect(toggle().textContent).toBe("Show less");
+    expect(toggle().textContent).toBe("Recent only");
+    expect(completed().textContent).toContain("No completed history yet.");
     await click(toggle());
     expect(calls.at(-1)).toEqual({ includeAll: false });
+    expect(toggle().textContent).toBe("Show all");
   });
 
   test("a goal task opens its goal, a request or routine in a channel opens that channel, and one that leads nowhere is text", async () => {
@@ -253,24 +264,30 @@ describe("recently completed section", () => {
     expect(section("Recently completed")!.textContent).not.toContain("Already finished");
   });
 
-  test("toggling Show all expands Recently completed and Show less collapses it again", async () => {
+  test("toggling Show all in Recently completed expands it with Recent only, and Recent only collapses it again", async () => {
     const done = activity({ id: "request:done-all", state: "completed", title: "Done yesterday" });
     const { calls } = await mount({ items: [done] });
 
     expect(section("In progress")!.textContent).toContain("No goals in progress.");
+    expect(section("In progress")!.textContent).not.toContain("Show all");
     expect(section("Recently completed")!.textContent).not.toContain("Done yesterday");
 
-    const toggle = () => Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Show all" || b.textContent === "Show less")!;
+    const toggle = () =>
+      Array.from(section("Recently completed")!.querySelectorAll<HTMLButtonElement>("button")).find(
+        (b) => b.textContent === "Show all" || b.textContent === "Recent only",
+      )!;
     await click(toggle());
     expect(calls.at(-1)).toEqual({ includeAll: true });
+    expect(toggle().textContent).toBe("Recent only");
     expect(section("Recently completed")!.textContent).toContain("Done yesterday");
+    expect(section("Recently completed")!.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')!.textContent).toBe("Collapse");
 
     await click(toggle());
     expect(calls.at(-1)).toEqual({ includeAll: false });
     expect(section("Recently completed")!.textContent).not.toContain("Done yesterday");
   });
 
-  test("removing the last completed item hides Recently completed", async () => {
+  test("removing the last completed item clears it while keeping the Recently completed history entry", async () => {
     const done = activity({ id: "request:33333333-3333-4333-8333-333333333333", state: "completed", title: "Finished request" });
     let items = [done];
     const stopped: string[] = [];
@@ -287,6 +304,10 @@ describe("recently completed section", () => {
     await click(removeButton);
     await act(async () => void (await Promise.resolve()));
     expect(stopped).toEqual(["33333333-3333-4333-8333-333333333333"]);
-    expect(section("Recently completed")).toBeNull();
+    const completed = section("Recently completed");
+    expect(completed).not.toBeNull();
+    expect(completed!.textContent).not.toContain("Finished request");
+    expect(completed!.textContent).toContain("No recently completed items.");
+    expect(completed!.textContent).toContain("Show all");
   });
 });

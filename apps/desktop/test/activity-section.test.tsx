@@ -52,9 +52,20 @@ describe("the activity area", () => {
     expect(html).toContain("Show all");
   });
 
-  test("'Show all' turns into 'Show less' while everything is shown, and says which it is for assistive technology", () => {
+  test("'Show all' turns into 'Recent only' while everything is shown, and says which it is for assistive technology", () => {
     expect(render([item()], { showAll: false })).toMatch(/aria-pressed="false"[^>]*>Show all</);
-    expect(render([item()], { showAll: true })).toMatch(/aria-pressed="true"[^>]*>Show less</);
+    expect(render([item()], { showAll: true })).toMatch(/aria-pressed="true"[^>]*>Recent only</);
+  });
+
+  test("a collapsed section without an expand handler stays hidden without rendering an Expand button", () => {
+    const html = render([], {
+      title: "Recently completed",
+      collapsed: true,
+    });
+    expect(html).toContain("Recently completed");
+    expect(html).toContain("Show all");
+    expect(html).not.toContain("aria-expanded");
+    expect(html).not.toContain("No bot is working right now.");
   });
 
   test("a collapsible section keeps its heading and count while hiding items when collapsed", () => {

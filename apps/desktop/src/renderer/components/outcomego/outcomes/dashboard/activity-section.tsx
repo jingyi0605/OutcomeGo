@@ -44,7 +44,7 @@ export interface ActivitySectionProps {
   emptyLabel?: string;
   /** Optional action shown inside the quiet empty row. */
   emptyAction?: ReactNode;
-  /** Whether to show the Show all / Show less toggle (defaults to true). */
+  /** Whether to show the Show all / Recent only toggle (defaults to true). */
   showAllToggle?: boolean;
   /** Optional secondary heading action (e.g. "View all >"). */
   viewAllAction?: { label: string; onClick: () => void };
@@ -176,7 +176,7 @@ export function ActivitySection({
   const removeTitle = (item: ActivityItem) =>
     t(item.state === "completed" ? "Remove this record" : "Stop and remove this record");
   const collapsible = collapsed !== undefined && onToggleCollapsed !== undefined;
-  const isCollapsed = Boolean(collapsible && collapsed);
+  const isCollapsed = Boolean(collapsed);
   const CollapseChevron = isCollapsed ? ChevronDown : ChevronUp;
 
   return (
@@ -196,7 +196,7 @@ export function ActivitySection({
                 title={t(showAll ? "Hide paused and older activity" : "Include paused and older activity")}
                 onClick={onToggleAll}
               >
-                {t(showAll ? "Show less" : "Show all")}
+                {t(showAll ? "Recent only" : "Show all")}
               </button>
             )}
             {viewAllAction && (
