@@ -21,9 +21,9 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
-import { Input } from "../ui/input";
 import { LoadingOrb } from "../ui/loading-orb";
 import { Textarea } from "../ui/textarea";
+import { MemoryCurationCard } from "./memory-curation-card";
 import { MemorySnapshotHistory } from "./memory-snapshot-detail";
 
 const memoryOriginLabel = (origin: BotMemoryEntry["origin"]) => ({
@@ -107,13 +107,20 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
   const conflict = Boolean(original && (!current || current.content !== original.content || current.kind !== original.kind));
   const openEditor = (memory?: BotMemoryEntry) => {
     setDuplicate(false);
-    setEditor({ original: memory, draft: { content: memory?.content ?? "", kind: memory?.kind ?? "profile" } });
+    setEditor({ original: memory, draft: { content: memory?.content ?? "", kind: memory?.kind ?? "profile", reason: "" } });
   };
   const saveEditor = async () => {
     if (!editor || conflict || !isValidMemoryContent(editor.draft.content)) return;
+    const trimmedReason = editor.draft.reason?.trim();
+    if (trimmedReason && trimmedReason.length > 200) return;
+    const payload: BotMemoryCreateInput = {
+      content: editor.draft.content,
+      kind: editor.draft.kind,
+      ...(trimmedReason ? { reason: trimmedReason } : {}),
+    };
     const result = editor.original
-      ? await controller.current?.update(editor.original.id, editor.draft)
-      : await controller.current?.create(editor.draft);
+      ? await controller.current?.update(editor.original.id, payload)
+      : await controller.current?.create(payload);
     if (!result) return;
     if (!editor.original && result.saved === false) {
       setDuplicate(true);
@@ -168,14 +175,15 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
         </>
       ) : (
         <>
+          <MemoryCurationCard botId={bot.id} />
           <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-foreground-secondary" />
-              <Input
+            <div className="flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-[8px] bg-field px-2.5 focus-within:ring-1 focus-within:ring-ring">
+              <Search aria-hidden="true" className="size-3.5 shrink-0 text-foreground-secondary" />
+              <input
                 aria-label={t("Search memories")}
                 placeholder={t("Search saved memories")}
                 value={query}
-                className="h-[30px] rounded-[8px] border-0 bg-field pl-8 text-[13px] shadow-none focus-visible:ring-1"
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
@@ -373,10 +381,24 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
                   <option value="log">{t("Journal")}</option>
                 </select>
               </label>
+              <label className="flex flex-col gap-1 text-sm">
+                {t("Reason (optional)")}
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={editor.draft.reason ?? ""}
+                  disabled={Boolean(state.pending)}
+                  placeholder={t("Explain why this memory is added or updated")}
+                  className="rounded-md border bg-background px-2.5 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  onChange={(event) => {
+                    setEditor({ ...editor, draft: { ...editor.draft, reason: event.target.value } });
+                  }}
+                />
+              </label>
               {(conflict || duplicate || state.error) && <p role="alert" className="text-sm text-destructive">{conflict ? t("This memory changed. Refresh and review the latest memory before saving again.") : duplicate ? t("This memory already exists.") : state.error}</p>}
               <div className="flex justify-end gap-2">
                 <Button variant="outline" disabled={Boolean(state.pending)} onClick={() => setEditor(null)}>{t("Cancel")}</Button>
-                <Button disabled={Boolean(state.pending) || conflict || !isValidMemoryContent(editor.draft.content)} onClick={() => void saveEditor()}>{t("Save")}</Button>
+                <Button disabled={Boolean(state.pending) || conflict || !isValidMemoryContent(editor.draft.content) || (editor.draft.reason?.trim().length ?? 0) > 200} onClick={() => void saveEditor()}>{t("Save")}</Button>
               </div>
             </div>
           )}
@@ -424,7 +446,7 @@ export function BotMemoryButton({ bot, active }: { bot: BotView; active: boolean
         <ChevronRight className="size-3.5" />
       </Button>
       <Dialog open={open && active} onOpenChange={changeOpen}>
-        <DialogContent className="flex h-[min(540px,calc(100dvh-40px))] w-[min(400px,calc(100vw-32px))] max-w-none flex-col gap-4 rounded-[14px] p-4 pt-0">
+        <DialogContent className="flex h-[min(640px,calc(100dvh-40px))] w-[min(680px,calc(100vw-32px))] max-w-none flex-col gap-4 rounded-[14px] p-4 pt-0">
           <DialogHeader className="-mx-4 shrink-0 border-b px-5 py-4 pr-12">
             <DialogTitle className="truncate text-[14px] font-medium leading-5">
               {t("{name}’s memories", { name: bot.name })}

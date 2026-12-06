@@ -8,6 +8,20 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 
 const sourceLabels = { bot: "Bot conversation", extract: "Background extraction", curation: "Daily curation", owner: "Memory owner", template: "Template", restore: "Restore", baseline: "Initial state" };
 const operationLabels = { add: "Added", replace: "Replaced", retire: "Retired", forget: "Deleted" };
+const builtInReasonLabels: Record<string, string> = {
+  merge: "Merged duplicate facts during curation",
+  restore: "Restored from snapshot",
+  extraction: "Removed during background extraction",
+  "Merged duplicate facts during curation": "Merged duplicate facts during curation",
+  "Added by owner": "Added by owner",
+  "Updated by owner": "Updated by owner",
+  "Added during conversation": "Added during conversation",
+  "Corrected during conversation": "Corrected during conversation",
+  "Learned from conversation": "Learned from conversation",
+  "Corrected from conversation": "Corrected from conversation",
+  "Removed during background extraction": "Removed during background extraction",
+  "Imported from template": "Imported from template",
+};
 const dayMs = 86_400_000;
 
 export function MemorySnapshotHistory({ botId, current, pending, restore }: {
@@ -65,12 +79,24 @@ export function MemorySnapshotHistory({ botId, current, pending, restore }: {
         <Button variant="ghost" size="sm" onClick={() => { setSelected(null); setCompare(false); }}>{t("Change history")}</Button>
         {snapshot && <>
           <p className="text-sm">{t(sourceLabels[snapshot.source])} · {new Date(snapshot.createdAt).toLocaleString()}</p>
-          {snapshot.changes.map((change, index) => <div key={index} className="space-y-1 rounded-lg bg-subtle p-2 text-xs break-words">
-            <strong>{t(operationLabels[change.op])}</strong>
-            <p>{change.op === "forget" || change.erased ? t("Permanently deleted") : change.fact}</p>
-            {change.op === "replace" && <p>{t("Previous memory")}: {change.from.erased ? t("Permanently deleted") : change.from.fact}</p>}
-            {"reason" in change && change.reason && <p className="text-foreground-secondary">{change.reason}</p>}
-          </div>)}
+          {snapshot.changes.map((change, index) => {
+            const rawReason = "reason" in change && change.reason ? change.reason : null;
+            const displayReason = rawReason
+              ? (builtInReasonLabels[rawReason] ? t(builtInReasonLabels[rawReason]) : rawReason)
+              : null;
+            return (
+              <div key={index} className="space-y-1 rounded-lg bg-subtle p-2 text-xs break-words">
+                <strong>{t(operationLabels[change.op])}</strong>
+                <p>{change.op === "forget" || change.erased ? t("Permanently deleted") : change.fact}</p>
+                {change.op === "replace" && <p>{t("Previous memory")}: {change.from.erased ? t("Permanently deleted") : change.from.fact}</p>}
+                {displayReason && (
+                  <p className="text-foreground-secondary">
+                    {t("Reason: {reason}", { reason: displayReason })}
+                  </p>
+                )}
+              </div>
+            );
+          })}
           <Button variant="outline" size="sm" onClick={() => setCompare((value) => !value)}>{t("View snapshot")}</Button>
           {compare && (diff ? <>
             {renderFacts("Removed since snapshot", diff.removed)}

@@ -26,9 +26,17 @@ export const subscribeMemoryRefresh = (listener: (botId: string | null) => void)
 };
 
 export const refreshMemoryViews = (event?: ProductEvent) => {
-  if (event && event.topic !== "memory.changed" && event.topic !== "snapshot.required") return;
-  const botId = event?.topic === "memory.changed" ? event.entityId : null;
-  if (botId !== null) {
+  if (
+    event &&
+    event.topic !== "memory.changed" &&
+    event.topic !== "memory.curation.changed" &&
+    event.topic !== "snapshot.required"
+  ) return;
+  const botId =
+    event?.topic === "memory.changed" || event?.topic === "memory.curation.changed"
+      ? event.entityId
+      : null;
+  if (event?.topic === "memory.changed" && botId !== null) {
     changedBots.add(botId);
     for (const listener of changeListeners) listener();
   }

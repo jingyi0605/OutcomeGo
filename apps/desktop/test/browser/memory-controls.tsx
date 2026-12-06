@@ -25,11 +25,37 @@ const facts: Record<string, BotMemoryEntry[]> = {
   ],
   b: [],
 };
+const curationState: Record<string, { enabled: boolean; time: string; lastStatus: string | null; lastRunAt: number | null; lastSkipReason: string | null }> = {
+  a: { enabled: true, time: "03:00", lastStatus: null, lastRunAt: null, lastSkipReason: null },
+  b: { enabled: true, time: "03:00", lastStatus: null, lastRunAt: null, lastSkipReason: null },
+};
 window.fetch = async (input, init) => {
   if (offline) throw new Error("Synthetic offline state");
   const path = new URL(
     typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   ).pathname;
+  const curationMatch = path.match(/^\/api\/v0\/bots\/(a|b)\/memory-curation(\/run)?$/);
+  if (curationMatch) {
+    const id = curationMatch[1]!;
+    const current = curationState[id]!;
+    if (curationMatch[2] && init?.method === "POST") {
+      current.lastRunAt = Date.now();
+      current.lastStatus = "skipped";
+      current.lastSkipReason = "no_memory_changes";
+      return Response.json({
+        status: "skipped",
+        runId: null,
+        skipReason: "no_memory_changes",
+        curation: { botId: id, ...current, timeZone: "UTC", nextRunAt: null, activeRunId: null, lastError: null },
+      });
+    }
+    if (init?.method === "PATCH" && typeof init.body === "string") {
+      const patch = JSON.parse(init.body) as { enabled?: boolean; time?: string };
+      if (patch.enabled !== undefined) current.enabled = patch.enabled;
+      if (patch.time !== undefined) current.time = patch.time;
+    }
+    return Response.json({ botId: id, ...current, timeZone: "UTC", nextRunAt: null, activeRunId: null, lastError: null });
+  }
   const match = path.match(/^\/api\/v0\/bots\/(a|b)\/memories(?:\/([^/]+))?$/);
   if (!match) throw new Error("No external requests allowed in this fixture");
   const id = match[1]!;
