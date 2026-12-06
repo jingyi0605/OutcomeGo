@@ -767,10 +767,17 @@ export class RuntimeTools {
       const visibleDescription = active.directTextReply && tool.name === "Screenshot"
         ? description.replaceAll(SEND_TO_USER_TOOL.name, RICH_REPLY_TOOL)
         : description;
+      const promptSnippet =
+        name === "Read"
+          ? "Read file contents"
+          : name === "Shell"
+            ? "Execute bash commands"
+            : undefined;
       return defineTool({
         name,
         label: name,
         description: visibleDescription,
+        ...(promptSnippet ? { promptSnippet } : {}),
         parameters: Type.Unsafe<Record<string, unknown>>(
           tool.name === "Task" && active.pluginRuntimePackages?.some((pkg) => pkg.agents.length)
             ? {

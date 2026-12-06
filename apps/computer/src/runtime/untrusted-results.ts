@@ -1,10 +1,10 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { repairImageHistory } from "./image-input";
 
-const TAG = "cursor_untrusted_data_1337";
+const TAG = "untrusted_tool_output";
 const fenced = new WeakSet<object>();
 /** Any spelling of the fence name inside content or a source cannot open or close a fence. */
-const stripTag = (text: string) => text.replace(/cursor_untrusted_data_1337/gi, "cursor_untrusted_data_redacted");
+const stripTag = (text: string) => text.replace(/untrusted_tool_output/gi, "untrusted_tool_output_redacted");
 const sanitizeSource = (source: string) => stripTag(source).replace(/["<>]/g, "");
 /** Page text cannot fake a new line of the transcript with an exotic line break. */
 const confineLineBreaks = (text: string) =>
