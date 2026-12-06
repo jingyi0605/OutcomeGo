@@ -3,7 +3,6 @@ import { Schema } from "effect";
 import {
   ApiError,
   BOT_IDENTITY_MAX_LENGTH,
-  MEMORY_CURATION_SLUG,
   DisconnectChannelToolInput,
   resolveBotAvatarColorName,
   STATE_TOOL_TARGETS,
@@ -22,6 +21,7 @@ import { BotIdentityService } from "./services/bot-identity";
 import {
   appendAgentTimelineEvent,
   automationContextRunId,
+  isMemoryCurationRun,
   lockAgentLifecycle,
   type AgentDataStore,
   type RoutineService,
@@ -382,8 +382,7 @@ export class DurableStateService {
     runId: string | null,
     tool: StateToolName
   ): Promise<Record<string, unknown>> {
-    const firing = runId ? (await this.routineContext(botId, runId)).firing : null;
-    const curation = firing?.slug === MEMORY_CURATION_SLUG;
+    const curation = await isMemoryCurationRun(this.prisma, botId, runId);
     const provenance = { source: curation ? "curation" as const : "tool" as const, turnId: runId ?? undefined };
     if (curation && (input.action === "forget" || input.action === "replace")) {
       return refused("memory", input.action, "curation only adds merged facts and retires obsolete facts. Use RetireMemory with a reason.");
@@ -410,14 +409,20 @@ export class DurableStateService {
     }
     if (input.action === "replace") {
       const id = requiredText(input.id, "id", tool, input.action);
+      if (input.reason !== undefined && input.reason.trim().length > 200) {
+        return refused("memory", "replace", "give a reason of 1–200 characters.");
+      }
       const saved = await this.agentData.replaceMemory(botId,
-        { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", id, fact },
+        { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", id, fact, reason: input.reason },
         { source: "tool", ...(runId ? { turnId: runId } : {}) });
       return { target: "memory", action: "replace", type, ...saved, fact: saved.content };
     }
+    if (input.reason !== undefined && input.reason.trim().length > 200) {
+      return refused("memory", "write", "give a reason of 1–200 characters.");
+    }
     const saved = await this.agentData.writeMemory(
       botId,
-      { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", fact },
+      { scope, tier: type === "profile" || type === "shared_profile" ? "profile" : "log", fact, reason: input.reason },
       provenance
     );
     if (saved.refused) return refused("memory", "write", saved.refused);

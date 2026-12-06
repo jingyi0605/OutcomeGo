@@ -20,7 +20,7 @@ import {
   type BotFileTarget,
   buildSafeTranscript,
   clearCurationRevisions,
-  ensureMemoryCurationRoutine,
+  ensureMemoryCurationConfig,
 } from "@outcomego/messaging";
 import { fromPrisma, type PgBoss } from "pg-boss";
 import {
@@ -169,7 +169,7 @@ export class BotService {
       if (!bot.conversation)
         throw new ApiError(500, "bot_incomplete", "Bot conversation is missing");
       await this.agentData.projectBot(bot.id);
-      await this.prisma.$transaction((tx) => ensureMemoryCurationRoutine(tx, bot.id, this.agentData));
+      await this.prisma.$transaction((tx) => ensureMemoryCurationConfig(tx, bot.id));
       const store = await this.computerFetch(COMPUTER_API_PATHS.agentStore(bot.id), {
         method: "PUT",
         body: JSON.stringify({ createdAt: bot.createdAt.getTime() }),
@@ -570,7 +570,7 @@ export class BotService {
       throw new ApiError(500, "bot_incomplete", "Created bot conversation is missing");
     }
     await this.agentData.projectBot(bot.id);
-    await this.prisma.$transaction((tx) => ensureMemoryCurationRoutine(tx, bot.id, this.agentData));
+    await this.prisma.$transaction((tx) => ensureMemoryCurationConfig(tx, bot.id));
     const store = await this.computerFetch(COMPUTER_API_PATHS.agentStore(bot.id), { method: "PUT", body: JSON.stringify({ createdAt: bot.createdAt.getTime() }), signal: AbortSignal.timeout(15_000) });
     if (!store.ok) throw new ApiError(503, "agent_store_unavailable", await store.text());
     return toBotView(bot);

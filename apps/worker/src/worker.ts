@@ -20,7 +20,6 @@ import type {
   SubagentType,
 } from "@outcomego/contracts";
 import { MAX_TURN_INLINE_IMAGE_BYTES, MAX_TURN_INLINE_IMAGES, SEND_TO_USER_REPLY_NUDGE_PROMPT } from "@outcomego/contracts";
-import { MEMORY_CURATION_SLUG } from "@outcomego/contracts/memory-curation";
 import { isOutcomeResearchTurn, type TurnAccessMode } from "@outcomego/contracts/outcome-plan";
 import { CLIENT_CAPABILITIES, formatPiModelRef, normalizePiReasoningLevel } from "@outcomego/contracts";
 import { checkComputerModelAvailable, resolveRunInference, resolveUtilityInference } from "./inference-selection";
@@ -53,7 +52,12 @@ import {
   appendRoutineRunLedger,
   buildSafeTranscript,
   PRIORITY,
+  MemoryCurationService,
   RoutineService,
+  isMemoryCurationInboxType,
+  isMemoryCurationRun,
+  markMemoryCurationRunning,
+  reconcileMemoryCurationRun,
   renderSubagentRevivalPrompt,
   renderQuietSubagentRevivalPrompt,
   renderQuietRevivalBatchPrompt,
@@ -570,6 +574,7 @@ export class WakeWorker {
   readonly workspaceRoot: string;
   readonly agentData: AgentDataStore;
   readonly messaging: AgentMessaging;
+  readonly memoryCuration: MemoryCurationService;
   readonly routines: RoutineService;
   readonly pushNotifications: PushNotificationDispatcher;
   private routineTimer: ReturnType<typeof setInterval> | null = null;
@@ -642,6 +647,7 @@ export class WakeWorker {
     this.agentData.setTimelineEventSink((tx, input) =>
       appendAgentTimelineEvent(tx, this.messaging, input)
     );
+    this.memoryCuration = new MemoryCurationService(this.prisma, this.messaging, this.agentData);
     this.routines = new RoutineService(this.prisma, this.messaging, this.agentData);
     this.messaging.onGroupRoutineSettled = (settled) => this.routines.afterGroupExecution(settled);
     this.pushNotifications = new PushNotificationDispatcher(this.prisma);
@@ -669,7 +675,8 @@ export class WakeWorker {
     await this.reconcileRetiredAgents();
     await this.reconcileAgentStores();
     await this.agentData.reconcileAllActiveBots();
-    await this.routines.backfillMemoryCurationRoutines();
+    await this.memoryCuration.backfillAndMigrate();
+    await this.memoryCuration.recoverActiveRuns();
     await this.pushNotifications.drain();
     await workContinuously<WakeData>(
       this.boss,
@@ -699,7 +706,7 @@ export class WakeWorker {
         .then(async (adopted) => {
           if (adopted > 0) {
             await this.agentData.reconcileAllActiveBots();
-            await this.routines.backfillMemoryCurationRoutines();
+            await this.memoryCuration.backfillAndMigrate();
           }
         })
         .catch((error) => console.error("agent-store-reconcile", error))
@@ -776,6 +783,8 @@ export class WakeWorker {
       this.automationReconcileCursor = reconciliation.nextCursor;
       await this.recoverRoutineExecutions();
       await this.routines.dispatchDue();
+      await this.memoryCuration.recoverActiveRuns();
+      await this.memoryCuration.dispatchDue();
     } finally {
       this.routinePassActive = false;
     }
@@ -1864,6 +1873,9 @@ export class WakeWorker {
           where: { runId: inbox.runId, status: "queued" },
           data: { status: "running", startedAt: new Date() },
         });
+        if (isMemoryCurationInboxType(inbox.type)) {
+          await markMemoryCurationRunning(tx, inbox.runId);
+        }
         if (inbox.run.origin === "outcome_thread") await startOutcomeThreadTurn(tx, inbox.runId);
         if (inbox.run.origin === "outcome" && inbox.run.outcomeWorkItemId) {
           const item = await tx.outcomeWorkItem.findUniqueOrThrow({ where: { id: inbox.run.outcomeWorkItemId } });
@@ -2045,9 +2057,12 @@ export class WakeWorker {
         if (!payload.content || !payload.clientId) continue;
         missedMessages.push({ id: `input:${payload.clientId}`, content: `[SAND_HIDDEN_PROMPT]Earlier user input whose delivery was interrupted:\n${payload.content}`, images: await this.messaging.assets.runtimeImages(assetRefs(payload.attachments), budget) });
       }
-      const routine = claimed.automationContextRunId ? await automationContextRoutine(this.prisma, claimed.automationContextRunId) : undefined;
-      const curation = routine?.folder === MEMORY_CURATION_SLUG
-        ? memoryCurationInstructions(routine.folder, await readUserTimeZone(this.prisma)) : "";
+      const isCuration = claimed.origin === "routine"
+        ? await isMemoryCurationRun(this.prisma, claimed.botId, claimed.automationContextRunId ?? claimed.runId)
+        : false;
+      const curation = isCuration
+        ? memoryCurationInstructions(await readUserTimeZone(this.prisma))
+        : "";
       const instructions = research ? [platformPrompt.instructions,
         "This is a read-only Outcome planning turn. Use local-machine Shell only to inspect files or facts. Do not change files, send messages, publish, or execute the Outcome's work. Save findings only through the appropriate planning tools.",
         borrowedBot ? `The associated Bot is ${JSON.stringify(borrowedBot.name)} (ID ${borrowedBot.id}). When relevant, use this Bot ID with ReadTranscript; its available connection tools and memory access are read-only.` : "",
@@ -2354,6 +2369,7 @@ export class WakeWorker {
       }
       const settledRoutine = await reconcileRoutineExecution(tx, claimed.runId);
       if (settledRoutine) await this.routines.afterExecution(tx, settledRoutine);
+      await reconcileMemoryCurationRun(tx, claimed.runId);
       const outputFiles = await settleOutcomeWorkItem(tx, claimed.runId, {
         messaging: this.messaging, workspaceRoot: this.workspaceRoot, preparedOutputFiles,
       });
@@ -2704,6 +2720,7 @@ export class WakeWorker {
       });
       const settledRoutine = await reconcileRoutineExecution(tx, claimed.runId);
       if (settledRoutine) await this.routines.afterExecution(tx, settledRoutine);
+      await reconcileMemoryCurationRun(tx, claimed.runId);
       const settledOutputFiles = await settleOutcomeWorkItem(tx, claimed.runId, {
         messaging: this.messaging, workspaceRoot: this.workspaceRoot, preparedOutputFiles,
       });

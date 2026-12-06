@@ -17,7 +17,6 @@ import {
   validateProcessSecretName,
   AUTOMATION_PARENT_ONLY_TOOLS,
   AUTOMATION_RUN_VISIBLE_TRANSCRIPT_BLOCKED,
-  MEMORY_CURATION_SLUG,
   WakeParentInput,
   ApiError,
   CheckSubagentInput,
@@ -36,7 +35,7 @@ import {
   isStateTool,
 } from "@outcomego/contracts";
 import { Prisma, type PrismaClient } from "@outcomego/db";
-import { type AgentMessaging, validateSendToUserInput, wakeAutomationParent, automationContextRunId, assertBackgroundRequestDeliveryAllowed, publishMessageNotification } from "@outcomego/messaging";
+import { type AgentMessaging, validateSendToUserInput, wakeAutomationParent, automationContextRunId, assertBackgroundRequestDeliveryAllowed, publishMessageNotification, isMemoryCurationRun } from "@outcomego/messaging";
 import { Schema } from "effect";
 import type { DurableStateService } from "../update-state";
 import { formatMemoryToolResult } from "../memory-tool-result";
@@ -814,12 +813,10 @@ export class InternalToolService {
         return this.messaging.agentData.recallMemory(request.botId, request.arguments, run.channelId, research?.borrowedBotId);
       }
       if (request.tool === "ListMemory") {
-        const firing = run.origin === "routine" ? await this.prisma.routineExecution.findUnique({
-          where: { runId: automationContextRunId(run.id, inboxPayload) },
-          select: { routine: { select: { slug: true } } },
-        }) : null;
-        return this.messaging.agentData.listMemory(request.botId, request.arguments,
-          firing?.routine.slug === MEMORY_CURATION_SLUG ? run.id : undefined);
+        const curation = run.origin === "routine"
+          ? await isMemoryCurationRun(this.prisma, request.botId, automationContextRunId(run.id, inboxPayload))
+          : false;
+        return this.messaging.agentData.listMemory(request.botId, request.arguments, curation ? run.id : undefined);
       }
       if (request.tool === "CreateBotShareJson") {
         if (!this.richMessages) throw new Error("Review service unavailable");

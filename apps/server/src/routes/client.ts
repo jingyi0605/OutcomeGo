@@ -1,6 +1,7 @@
 import {
   ApiError,
   BotMemoryCreateInput,
+  BotMemoryCurationUpdateInput,
   BotMemoryUpdateInput,
   LocationSubmission,
   UpdateLocationSharingInput,
@@ -155,6 +156,10 @@ const routes = [
   effectRoute("GET", /^\/api\/bots\/([^/]+)\/memory-snapshots$/, ({ app }, id) => app.listBotMemorySnapshots(decodeURIComponent(id))),
   effectRoute("GET", /^\/api\/bots\/([^/]+)\/memory-snapshots\/([^/]+)$/, ({ app }, id, snapshotId) => app.getBotMemorySnapshot(decodeURIComponent(id), decodeURIComponent(snapshotId))),
   effectRoute("POST", /^\/api\/bots\/([^/]+)\/memory-snapshots\/([^/]+)\/restore$/, ({ app }, id, snapshotId) => app.restoreBotMemorySnapshot(decodeURIComponent(id), decodeURIComponent(snapshotId))),
+  effectRoute("GET", /^\/api\/bots\/([^/]+)\/memory-curation$/, ({ app }, id) => app.getBotMemoryCuration(decodeURIComponent(id))),
+  bodyRoute("PATCH", /^\/api\/bots\/([^/]+)\/memory-curation$/, BotMemoryCurationUpdateInput, ({ app }, id, input) =>
+    app.updateBotMemoryCuration(decodeURIComponent(id), input)),
+  effectRoute("POST", /^\/api\/bots\/([^/]+)\/memory-curation\/run$/, ({ app }, id) => app.runBotMemoryCuration(decodeURIComponent(id))),
   effectRoute("GET", /^\/api\/bots\/([^/]+)\/memories$/, ({ app }, id) =>
     app.listBotMemories(decodeURIComponent(id))
   ),

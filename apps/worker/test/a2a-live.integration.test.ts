@@ -292,7 +292,7 @@ test("live 1:1 A2A mirrors both home stores and wakes both agents without a pair
       await runningWorker.agentData.writeRoutine(probeId, String(harmless.id), tx);
     });
     await runningWorker.agentData.startWatching();
-    expect(await app.prisma.routine.count({ where: { botId: probeId, deletedAt: null, slug: { not: "memory-curation" } } })).toBe(2);
+    expect(await app.prisma.routine.count({ where: { botId: probeId, deletedAt: null } })).toBe(2);
 
     await Effect.runPromise(
       app.sendMessage(source.conversationId, {

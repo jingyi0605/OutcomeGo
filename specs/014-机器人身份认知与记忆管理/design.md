@@ -154,12 +154,12 @@ Routine 调度 ──► 整理例程 memory-curation ──► worker 识别并
 
 #### 2.3.5 每日整理
 
-1. **创建：** 机器人创建时与升级后的启动回填，都调用 `ensureMemoryCurationRoutine`：检查该机器人的固定 slug `memory-curation`（含已软删除的记录）。受管入口复用例程调度和文件投影规则，以可信来源写入定义与首个修订；普通 `mutateOwner` 创建只接收活动机器人并按名称生成 slug。计划 `0 3 * * *`，跟随安装时区。
-2. **派发：** 定时和手动派发都比较自有记忆的变更版本与上次派发记录的版本。用现有 `MemoryRevision` 表记录两个无内容的计数；实际变更与计数在同一事务提交，涵盖永久删除和清空（事实的 `updatedAt` 在删除后不可见）。只在最近一个非跳过的运行成功且版本相同时跳过；首次则检查活动事实。跳过记录用 `no_memory_changes`，无模型调用；派发期间发生的变化留待下次，失败或取消时不把该版本视作已整理。
-3. **回合：** worker 取回合时按 `RoutineExecution` 的 `runId` 找到例程，slug 为 `memory-curation` 就把完整整理指令（含所有者时区的今天日期）附加到回合指令，方式与现有“只读规划回合”附加指令一致。
+1. **配置与迁移：** 记忆整理不再以例程（`Routine`）实现，而由独立的 `BotMemoryCuration` 表按机器人保存开关（默认开启）、每日整理时间（`HH:MM`，默认 `03:00`，跟随所有者时区）、`nextRunAt`、`activeRunId` 与最近一次执行状态。机器人创建时调用 `ensureMemoryCurationConfig`；Worker 启动与存储协调时调用 `MemoryCurationService.backfillAndMigrate()`，自动把旧版 `slug = memory-curation` 例程迁移为 `BotMemoryCuration` 并清理旧例程记录与磁盘目录。所有者通过 `GET/PATCH /api/v0/bots/:id/memory-curation` 与 `POST /api/v0/bots/:id/memory-curation/run` 在桌面端记忆管理界面配置开关、每日时间、手动触发“立即整理”并查看上次整理状态。
+2. **派发：** Worker 周期性调用 `MemoryCurationService.dispatchDue()`（与手动 `runNow()` 共用规则），比较自有记忆的外部变更版本与上次派发记录的版本。用现有 `MemoryRevision` 表记录两个无内容的计数；仅外部记忆变更（对话写入、后台提取、模板导入、所有者增删改/清空/恢复）与计数在同一事务提交，`source = curation` 自身的退役/合并写入不推进变更版本。若本轮整理达到单次退役或写入护栏上限，结算状态记为 `partial`（界面提示「已达单次上限（可继续整理）」），允许下一次继续清理剩余积压；未触顶则记为 `completed`，此后无外部变化时直接跳过（`skipped`，`lastSkipReason = no_memory_changes`），无模型调用。首次派发检查活动事实；整理期间的新外部变化留待下次，失败或取消时不把该版本视作已整理。
+3. **回合：** 唤醒沿用后台自动化上下文（`origin = routine`，`type = memory_curation.scheduled | memory_curation.manual`），不创建 `Routine` 或 `RoutineExecution` 记录。Worker 通过 `isMemoryCurationRun` 识别记忆整理回合，并将完整整理指令（含所有者时区的今天日期）附加到回合指令，同时负责标记运行中与结算最终状态（`markMemoryCurationRunning`、`reconcileMemoryCurationRun`、`recoverActiveRuns`）。
 4. **读取：** 机器人用 `ListMemory` 分页读完全部活动事实。
-5. **判断与处理：** 由模型按内容和学习日期判断矛盾、过期、重复；用 `RetireMemory`（必填原因）退役；合并重复时先 `UpdateMemory write` 合并后的一条再退役各条；无法判断的矛盾两条都留，回合末通过 `WakeParent` 汇报一次。
-6. **护栏（服务端强制）：** `update-state` 通过 `routineContext` 判断本回合由整理例程触发后：
+5. **判断与处理：** 由模型按内容和学习日期判断矛盾、过期、重复；用 `RetireMemory`（必填原因）退役；合并重复时先 `UpdateMemory write`（附带整合原因 `reason`）写入合并后的一条再退役各条；无法判断的矛盾两条都留，回合末通过 `WakeParent` 汇报一次。对话中的 `UpdateMemory`（`write`/`replace`）、后台提取、所有者手动新增/修改及模板导入同样支持并落盘对应原因（未显式填写时记录来源默认原因），变更记录详情逐条展示「原因：…」。
+6. **护栏（服务端强制）：** `update-state` 与 `internal-tool-service` 通过 `isMemoryCurationRun` 判断本回合为记忆整理回合后：
    - `forget`、`replace` 一律拒绝。
    - `RetireMemory` 对 `origin = owner` 的事实拒绝；缺原因拒绝。
    - 退役条数超过 `min(30, max(3, ceil(整理前活动事实数 × 0.2)))` 拒绝；`write` 超过 10 条拒绝。“整理前活动事实数”取本回合整理前快照的 `factCount`；回合内第一次变更时整理前快照尚未保存，则取当时的活动事实数。

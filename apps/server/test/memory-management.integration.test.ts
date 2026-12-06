@@ -382,3 +382,37 @@ dbTest(
       }
     })
 );
+
+dbTest(
+  "memory curation HTTP routes configure daily schedule and trigger manual curation without routines",
+  async () =>
+    fixture(async ({ app, store, botId, peerId, client }) => {
+      const initial = await client.botMemoryCuration(botId);
+      expect(initial).toMatchObject({ botId, enabled: true, time: "03:00", lastStatus: null, activeRunId: null });
+      expect(await app.prisma.routine.count({ where: { botId } })).toBe(0);
+
+      const updated = await client.updateBotMemoryCuration(botId, { time: "05:30" });
+      expect(updated).toMatchObject({ botId, enabled: true, time: "05:30" });
+      expect(updated.nextRunAt).toBeGreaterThan(Date.now() - 1_000);
+
+      const disabled = await client.updateBotMemoryCuration(botId, { enabled: false });
+      expect(disabled).toMatchObject({ botId, enabled: false, time: "05:30", nextRunAt: null });
+
+      await expect(client.updateBotMemoryCuration(botId, { time: "25:00" })).rejects.toMatchObject({ status: 400 });
+
+      const skipped = await client.runBotMemoryCuration(botId);
+      expect(skipped).toMatchObject({ status: "skipped", runId: null, skipReason: "no_memory_changes" });
+      expect(skipped.curation).toMatchObject({ lastStatus: "skipped", lastSkipReason: "no_memory_changes" });
+
+      await store.ownerAddMemory(botId, { content: "Remember quarterly review on Friday.", kind: "log" });
+      const queued = await client.runBotMemoryCuration(botId);
+      expect(queued.status).toBe("queued");
+      expect(queued.runId).toBeTruthy();
+      expect(queued.curation).toMatchObject({ activeRunId: queued.runId, lastStatus: "queued" });
+      await expect(client.runBotMemoryCuration(botId)).rejects.toMatchObject({ status: 409 });
+      expect(await app.prisma.routine.count({ where: { botId } })).toBe(0);
+
+      await app.prisma.bot.update({ where: { id: peerId }, data: { status: "archived" } });
+      await expect(client.botMemoryCuration(peerId)).rejects.toMatchObject({ status: 404 });
+    })
+);

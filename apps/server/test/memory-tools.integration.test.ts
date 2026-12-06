@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { createPrismaClient } from "@outcomego/db";
-import { AgentDataStore, GroupTaskService, RoutineService } from "@outcomego/messaging";
+import { AgentDataStore, GroupTaskService, MemoryCurationService } from "@outcomego/messaging";
 import { GroupTaskTools } from "../src/services/group-task-tools";
 import { InternalToolService } from "../src/services/internal-tool-service";
 import { DurableStateService } from "../src/update-state";
@@ -178,13 +178,30 @@ databaseTest(
       expect(await home.call("RetireMemory", retire)).toStartWith("Not saved:");
       expect(await home.call("RecallMemory", { query: "Messi" })).not.toContain(corrected.fact);
       expect(await home.call("RecallMemory", { query: "Messi", includeHistory: true })).toContain("retired ");
-      const routines = new RoutineService(prisma, { enqueueWake: async (tx) => ({ run: await tx.run.create({
-        data: { botId, conversationId, channelId: personal.id, userMessageId: crypto.randomUUID(), origin: "routine", status: "queued" },
-      }) }) }, store);
-      await routines.ensureMemoryCurationRoutine(botId);
+      const curationService = new MemoryCurationService(prisma, {
+        enqueueWake: async (tx, input) => {
+          const run = await tx.run.create({
+            data: { botId, conversationId, channelId: personal.id, userMessageId: crypto.randomUUID(), origin: "routine", status: "queued" },
+          });
+          await tx.inboxEvent.create({
+            data: {
+              botId,
+              conversationId,
+              runId: run.id,
+              type: input.type,
+              idempotencyKey: input.clientId,
+              priority: input.priority,
+              payload: { content: input.content },
+              status: "pending",
+            },
+          });
+          return { run };
+        },
+      });
       const before = (await store.listBotMemories(botId)).memories;
-      const execution = await routines.runNow(botId, "memory-curation", crypto.randomUUID());
+      const execution = await curationService.runNow(botId);
       expect(execution.status).toBe("queued");
+      expect(await prisma.routine.count({ where: { botId } })).toBe(0);
       const curation = await runIn(personal.id, execution.runId!);
       const listedIds: string[] = [];
       for (let offset = 0; ; offset++) {

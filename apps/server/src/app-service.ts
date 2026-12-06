@@ -58,6 +58,7 @@ import {
   GroupTaskService,
   readFeatureSettings,
   type RoutineMutationInput,
+  MemoryCurationService,
   RoutineService,
   updateFeatureSettings,
   userTimeZoneView,
@@ -144,6 +145,7 @@ export class AppService {
   readonly outcomeReviews: OutcomeReviewService;
   private readonly outcomeEvidence: OutcomeEvidenceConsumer;
   private readonly outcomeResultSummaries: OutcomeResultSummaryWorker;
+  readonly memoryCuration: MemoryCurationService;
   readonly routines: RoutineService;
   readonly durableState: DurableStateService;
   readonly bots: BotService;
@@ -374,6 +376,7 @@ export class AppService {
       (path, init) => this.computerFetch(path, init),
       this.agentData
     );
+    this.memoryCuration = new MemoryCurationService(this.prisma, this.messaging, this.agentData);
     this.routines = new RoutineService(this.prisma, this.messaging, this.agentData);
     this.messaging.onGroupRoutineSettled = (settled) => this.routines.afterGroupExecution(settled);
     this.messaging.onGroupDeliverySettled = (settled) => this.voice.onGroupDeliverySettled(settled);
@@ -655,6 +658,10 @@ export class AppService {
   listBotMemorySnapshots = (botId: string) => serviceEffect(() => this.agentData.listMemorySnapshots(botId));
   getBotMemorySnapshot = (botId: string, id: string) => serviceEffect(() => this.agentData.getMemorySnapshot(botId, id));
   restoreBotMemorySnapshot = (botId: string, id: string) => serviceEffect(() => this.agentData.restoreMemorySnapshot(botId, id));
+  getBotMemoryCuration = (botId: string) => serviceEffect(() => this.memoryCuration.getSettings(botId));
+  updateBotMemoryCuration = (botId: string, input: import("@outcomego/contracts").BotMemoryCurationUpdateInput) =>
+    serviceEffect(() => this.memoryCuration.updateSettings(botId, input));
+  runBotMemoryCuration = (botId: string) => serviceEffect(() => this.memoryCuration.runNow(botId));
   deleteBotMemories = (botId: string, memoryId?: string) =>
     serviceEffect(() => this.agentData.deleteBotMemories(botId, memoryId));
 
