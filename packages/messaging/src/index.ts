@@ -75,9 +75,9 @@ import {
   ApiError,
   type AssetRef,
   type BotTranscriptView,
-  isSilentReplyText,
   type ReactToMessageInput,
   type RuntimeInlineImage,
+  sanitizeSilentReplyText,
   type SendToAgentInput,
   type ShellCompletionInput,
   SILENT_REPLY_SENTINEL,
@@ -526,7 +526,7 @@ export const clampAgentMessage = (message: string): string =>
 export const normalizeGroupAgentMessage = (message: string): NormalizedGroupAgentMessage => {
   let content = clampAgentMessage(message);
   if (!content) return { status: "empty", content: "" };
-  if (/^\(?\s*pass\s*\)?\.?$/i.test(content) || isSilentReplyText(content)) {
+  if (/^\(?\s*pass\s*\)?\.?$/i.test(content)) {
     return { status: "pass", content: "" };
   }
   const leadingPass = /^\(\s*pass\s*\)[.!]?\s*(?:[-—–:;,]+\s*)?/i.exec(content);
@@ -534,6 +534,8 @@ export const normalizeGroupAgentMessage = (message: string): NormalizedGroupAgen
     content = content.slice(leadingPass[0].length).trim();
     if (!/\w/.test(content)) return { status: "pass", content: "" };
   }
+  content = sanitizeSilentReplyText(content);
+  if (!content) return { status: "pass", content: "" };
   return { status: "message", content };
 };
 
@@ -2898,8 +2900,12 @@ export class AgentMessaging {
         const normalized = normalizeGroupAgentMessage(content);
         if (normalized.status !== "message") return { acknowledgement: { sent: false, silent: true }, interruptRunId: null };
         content = normalized.content;
-      } else if (input.type === "text" && !input.images?.length && isSilentReplyText(content)) {
-        return { acknowledgement: { sent: false, silent: true }, interruptRunId: null };
+      } else if (input.type === "text") {
+        const sanitized = sanitizeSilentReplyText(content);
+        if (!sanitized && !input.images?.length) {
+          return { acknowledgement: { sent: false, silent: true }, interruptRunId: null };
+        }
+        content = sanitized;
       }
       // A room cannot hold a draft or approval card, so one from a room goes to the bot's own 1:1 chat.
       // The text-only limit is the room's: an external chat may hand any card to the owner's app chat.
@@ -3039,7 +3045,7 @@ export class AgentMessaging {
           metadata: json({
             ...visibleInput,
             ...(voiceTurn ? { voice: { sessionId: voiceTurn.sessionId, turnId: voiceTurn.id } } : {}),
-            ...(channel.kind === "group" ? { content } : {}),
+            ...(channel.kind === "group" || (input.type === "text" && typeof visibleInput.content === "string") ? { content } : {}),
             ...(routineRootMessageId ? { routineRootMessageId } : {}),
             address,
             ...(replyTarget ? { replyTo: replyTarget.id } : {}),
