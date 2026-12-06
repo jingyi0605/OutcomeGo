@@ -1,4 +1,5 @@
 import type { ActivityItem, FoldedPluginWorkSummary, PluginWorkActivityItem, PluginWorkSyncStatus } from "@outcomego/contracts/task-overview";
+import "../outcome-dashboard-detail.css";
 import { Bot, ChevronDown, ChevronRight, ChevronUp, Sparkles, Target, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 import type { OutcomeClient } from "../../../../client/outcome-api";

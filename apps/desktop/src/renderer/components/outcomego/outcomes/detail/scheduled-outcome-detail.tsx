@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import "../outcome-dashboard-detail.css";
 import type { OutcomeDetail } from "@outcomego/contracts/outcomes";
 import type { OutcomeThreadView } from "@outcomego/contracts/outcome-thread";
 import type { OutcomeClient } from "../../../../client/outcome-api";

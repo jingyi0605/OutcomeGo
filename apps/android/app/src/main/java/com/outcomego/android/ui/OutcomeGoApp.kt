@@ -722,7 +722,15 @@ fun OutcomeGoApp(
                     val outcomeBots = remember(state.conversations) {
                         state.conversations
                             .filter { !it.isGroup && (it.isBot || !it.botId.isNullOrBlank()) }
-                            .map { OutcomeBotOption(id = it.botId ?: it.id, name = it.title) }
+                            .map {
+                                OutcomeBotOption(
+                                    id = it.botId ?: it.id,
+                                    name = it.title,
+                                    avatarPath = it.avatarPath,
+                                    avatarColor = it.avatarColor,
+                                    botIcon = it.botIcon,
+                                )
+                            }
                             .distinctBy { it.id }
                     }
                     key(state.session, outcomeGateway, outcomeOpeningGeneration, outcomeOpening) {
@@ -730,12 +738,22 @@ fun OutcomeGoApp(
                             gateway = outcomeGateway,
                             bots = outcomeBots,
                             initialTarget = outcomeOpening,
+                            accountName = state.session?.accountName.orEmpty(),
                             onAuthenticationRequired = { target ->
                                 if (appViewModel.requireOutcomeAuthentication(target, state.session, outcomeGateway)) {
                                     navController.navigate(LOGIN) { popUpTo(navController.graph.id) { inclusive = true } }
                                 }
                             },
                             onBack = { navController.popBackStack() },
+                            onOpenConversation = { id ->
+                                appViewModel.openConversation(id)
+                                navController.navigate("chat/$id") { launchSingleTop = true }
+                            },
+                            onOpenChannel = { channelId, messageId ->
+                                appViewModel.openConversation(channelId, messageId)
+                                navController.navigate("chat/$channelId") { launchSingleTop = true }
+                            },
+                            onOpenRoutine = { navController.navigate(ROUTINES) },
                             onUnsupported = {
                                 outcomesSupported = false
                                 navController.popBackStack()

@@ -421,6 +421,8 @@ const readLazyClosures = async () => {
       workspace: ["src/renderer/App.tsx"],
       workspaceApi: ["src/renderer/client/outcomego-api.ts"],
       botAvatar: ["src/renderer/components/outcomego/avatar.tsx"],
+      botMemory: ["src/renderer/components/outcomego/bot-memory.tsx"],
+      identityHistory: ["src/renderer/components/outcomego/identity-history-dialog.tsx"],
       richMessage: ["src/renderer/components/outcomego/rich-message.tsx"],
       threadTray: ["src/renderer/components/outcomego/thread-tray.tsx"],
       outcomeWorkspace: ["src/renderer/components/outcomego/outcomes/inbox/outcome-workspace.tsx"],

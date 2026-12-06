@@ -1,5 +1,5 @@
 import type { ChannelMessageView } from "@outcomego/contracts";
-import { IDENTITY_UPDATED_FALLBACK, parseIdentityChangedEvent, type IdentityChangedEvent } from "@outcomego/contracts/identity-revisions";
+import { IDENTITY_UPDATED_FALLBACK, parseIdentityChangedEvent, type IdentityChangedEvent } from "@outcomego/contracts/identity-events";
 import { attachmentsPreviewText, messagePreviewText } from "@outcomego/contracts/message-preview";
 import { messageDisplayProjection, messageMetadata } from "./messages";
 

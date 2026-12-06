@@ -538,6 +538,79 @@ interface FeatureGateway {
     suspend fun actOnTodo(item: MobileTodo, action: MobileTodoAction, snoozeUntil: java.time.Instant? = null): Result<Unit> =
         Result.failure(UnsupportedOperationException("To-do actions are not available for this session."))
 
+    /**
+     * What the goals overview adds to the lists above. Each is null when the server lacks the call, so the overview
+     * leaves that area out instead of failing: the to-do queue with its upcoming notices, the Inbox steps still
+     * waiting on the owner, and the bots' activity with the short card wording of unfinished goals.
+     * [outcomeActivity] reads the recent window by default; [includeHistory] adds finished work older than that.
+     */
+    suspend fun needsMeOverview(): Result<NeedsMeOverview?> = Result.success(null)
+    suspend fun pendingOutcomeSteps(): Result<com.outcomego.mobile.core.OutcomeInboxPage?> = Result.success(null)
+    suspend fun outcomeActivity(includeHistory: Boolean = false): Result<ActivityOverview?> = Result.success(null)
+
+    /**
+     * Confirms a plugin session on the owner's list as handled. [revision] is the one the list showed: the server
+     * answers 409 when the session changed since, and nothing is confirmed.
+     */
+    suspend fun acknowledgePluginWork(id: String, revision: Int): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Plugin sessions are not available for this session."))
+
+    /** The plugin sessions a request or goal started. Empty when the server has no such call. */
+    suspend fun foldedPluginWork(target: FoldTarget, includeHistory: Boolean = false): Result<List<PluginSession>> =
+        Result.success(emptyList())
+
+    /** Document Library API (`/api/library/…`). Null means the server lacks the library routes (404). */
+    suspend fun listLibraryEntries(
+        scope: LibraryScope = LibraryScope.All,
+        query: String? = null,
+        tags: List<String> = emptyList(),
+        botId: String? = null,
+        sort: LibrarySort = LibrarySort.Recent,
+        cursor: String? = null,
+        limit: Int = 40,
+    ): Result<LibraryListPage?> = Result.success(null)
+
+    suspend fun recentLibraryEntries(limit: Int = 15): Result<LibraryRecentPage?> = Result.success(null)
+
+    suspend fun materializeLibraryEntry(entryId: String): Result<LibraryEntry> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
+    suspend fun markLibraryEntryOpened(entryId: String): Result<Unit> = Result.success(Unit)
+
+    suspend fun setLibraryEntryPinned(entryId: String, pinned: Boolean): Result<LibraryEntry> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
+    suspend fun updateLibraryEntryTags(entryId: String, tags: List<String>, expectedRevision: Int? = null): Result<LibraryEntry> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
+    suspend fun trashLibraryEntry(entryId: String, expectedRevision: Int? = null): Result<LibraryEntry> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
+    suspend fun restoreLibraryEntry(entryId: String, expectedRevision: Int? = null): Result<LibraryEntry> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
+    suspend fun deleteLibraryEntryPermanently(entryId: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
+    suspend fun addLibraryEntryLink(entryId: String, outcomeId: String): Result<LibraryEntry> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
+    suspend fun removeLibraryEntryLink(entryId: String, outcomeId: String): Result<LibraryRemoveLinkResult> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
+    /** Downloads an authenticated server file path (e.g. a library outputFileUrl) to local cache and returns its path. */
+    suspend fun downloadServerFile(path: String): Result<String> =
+        Result.failure(UnsupportedOperationException("File download is not available for this session."))
+
+    /** Schedule / Calendar API (`GET /api/schedule`). Null means the server lacks the schedule route (404). */
+    suspend fun listSchedule(
+        from: java.time.Instant,
+        to: java.time.Instant,
+        kinds: List<String> = DEFAULT_CALENDAR_KINDS,
+        botId: String? = null,
+        mine: Boolean = false,
+    ): Result<ScheduleResponse?> = Result.success(null)
+
     suspend fun outcomeInbox(category: String? = null, cursor: String? = null): Result<com.outcomego.mobile.core.OutcomeInboxPage?> =
         Result.failure(UnsupportedOperationException("Outcome Inbox is not available for this session."))
     suspend fun hasPendingOutcomes(): Result<Boolean> =

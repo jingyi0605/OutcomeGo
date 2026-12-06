@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
+import "../outcome-dashboard-detail.css";
 import type {
   OutcomeDetail as OutcomeDetailView,
   ContractRevisionView,

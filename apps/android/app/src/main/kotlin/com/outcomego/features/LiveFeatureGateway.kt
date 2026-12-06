@@ -63,6 +63,173 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
         Unit
     }.onFailure { if (it is CancellationException) throw it }
 
+    // These two routes sit under /api like the search the app already calls, not under /api/v0.
+    override suspend fun needsMeOverview(): Result<NeedsMeOverview?> = runCatching {
+        try {
+            mobileJson.decodeFromJsonElement(NeedsMeOverview.serializer(), client.request(HttpMethod.GET, "/api/needs-me"))
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun outcomeActivity(includeHistory: Boolean): Result<ActivityOverview?> = runCatching {
+        try {
+            val path = if (includeHistory) "/api/activity?includeAll=true" else "/api/activity"
+            mobileJson.decodeFromJsonElement(ActivityOverview.serializer(), client.request(HttpMethod.GET, path))
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun listLibraryEntries(
+        scope: LibraryScope,
+        query: String?,
+        tags: List<String>,
+        botId: String?,
+        sort: LibrarySort,
+        cursor: String?,
+        limit: Int,
+    ): Result<LibraryListPage?> = runCatching {
+        try {
+            val path = libraryEntriesPath(scope, query, tags, botId, sort, cursor, limit)
+            mobileJson.decodeFromJsonElement(LibraryListPage.serializer(), client.request(HttpMethod.GET, path))
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun recentLibraryEntries(limit: Int): Result<LibraryRecentPage?> = runCatching {
+        try {
+            val path = "/api/library/entries/recent?limit=${limit.coerceIn(1, 50)}"
+            mobileJson.decodeFromJsonElement(LibraryRecentPage.serializer(), client.request(HttpMethod.GET, path))
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun materializeLibraryEntry(entryId: String): Result<LibraryEntry> = runCatching {
+        mobileJson.decodeFromJsonElement(
+            LibraryEntry.serializer(),
+            client.request(HttpMethod.POST, "/api/library/entries/${segment(entryId)}/materialize"),
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun markLibraryEntryOpened(entryId: String): Result<Unit> = runCatching {
+        client.request(HttpMethod.POST, "/api/library/entries/${segment(entryId)}/open")
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun setLibraryEntryPinned(entryId: String, pinned: Boolean): Result<LibraryEntry> = runCatching {
+        val body = buildJsonObject { put("pinned", pinned) }
+        mobileJson.decodeFromJsonElement(
+            LibraryEntry.serializer(),
+            client.request(HttpMethod.POST, "/api/library/entries/${segment(entryId)}/pin", body),
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun updateLibraryEntryTags(
+        entryId: String,
+        tags: List<String>,
+        expectedRevision: Int?,
+    ): Result<LibraryEntry> = runCatching {
+        val body = buildJsonObject {
+            put("tags", JsonArray(tags.map { JsonPrimitive(it) }))
+            if (expectedRevision != null) put("expectedRevision", expectedRevision)
+            put("clientRequestId", UUID.randomUUID().toString())
+        }
+        mobileJson.decodeFromJsonElement(
+            LibraryEntry.serializer(),
+            client.request(HttpMethod.PATCH, "/api/library/entries/${segment(entryId)}", body),
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun trashLibraryEntry(entryId: String, expectedRevision: Int?): Result<LibraryEntry> = runCatching {
+        val body = buildJsonObject {
+            if (expectedRevision != null) put("expectedRevision", expectedRevision)
+            put("clientRequestId", UUID.randomUUID().toString())
+        }
+        mobileJson.decodeFromJsonElement(
+            LibraryEntry.serializer(),
+            client.request(HttpMethod.POST, "/api/library/entries/${segment(entryId)}/trash", body),
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun restoreLibraryEntry(entryId: String, expectedRevision: Int?): Result<LibraryEntry> = runCatching {
+        val body = buildJsonObject {
+            if (expectedRevision != null) put("expectedRevision", expectedRevision)
+            put("clientRequestId", UUID.randomUUID().toString())
+        }
+        mobileJson.decodeFromJsonElement(
+            LibraryEntry.serializer(),
+            client.request(HttpMethod.POST, "/api/library/entries/${segment(entryId)}/restore", body),
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun deleteLibraryEntryPermanently(entryId: String): Result<Unit> = runCatching {
+        client.request(HttpMethod.DELETE, "/api/library/entries/${segment(entryId)}")
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun addLibraryEntryLink(entryId: String, outcomeId: String): Result<LibraryEntry> = runCatching {
+        val body = buildJsonObject { put("outcomeId", outcomeId) }
+        mobileJson.decodeFromJsonElement(
+            LibraryEntry.serializer(),
+            client.request(HttpMethod.POST, "/api/library/entries/${segment(entryId)}/links", body),
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun removeLibraryEntryLink(entryId: String, outcomeId: String): Result<LibraryRemoveLinkResult> = runCatching {
+        mobileJson.decodeFromJsonElement(
+            LibraryRemoveLinkResult.serializer(),
+            client.request(HttpMethod.DELETE, "/api/library/entries/${segment(entryId)}/links/${segment(outcomeId)}"),
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun downloadServerFile(path: String): Result<String> = runCatching {
+        client.download(path)
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun listSchedule(
+        from: Instant,
+        to: Instant,
+        kinds: List<String>,
+        botId: String?,
+        mine: Boolean,
+    ): Result<ScheduleResponse?> = runCatching {
+        try {
+            val path = scheduleQueryPath(from = from, to = to, kinds = kinds, botId = botId, mine = mine)
+            mobileJson.decodeFromJsonElement(ScheduleResponse.serializer(), client.request(HttpMethod.GET, path))
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun acknowledgePluginWork(id: String, revision: Int): Result<Unit> = runCatching {
+        client.request(
+            HttpMethod.POST,
+            "/api/plugin-work/${URLEncoder.encode(id, "UTF-8")}/acknowledge",
+            buildJsonObject { put("revision", revision) },
+        )
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun foldedPluginWork(target: FoldTarget, includeHistory: Boolean): Result<List<PluginSession>> = runCatching {
+        // The server takes exactly one of the two ids.
+        val query = when (target) {
+            is FoldTarget.Request -> "requestRunId=" + URLEncoder.encode(target.runId, "UTF-8")
+            is FoldTarget.Goal -> "outcomeId=" + URLEncoder.encode(target.outcomeId, "UTF-8")
+        }
+        val path = "/api/plugin-work?$query" + if (includeHistory) "&includeAll=true" else ""
+        try {
+            mobileJson.decodeFromJsonElement(FoldedSessionList.serializer(), client.request(HttpMethod.GET, path)).items
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) emptyList() else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun pendingOutcomeSteps(): Result<OutcomeInboxPage?> =
+        loadOutcomeInbox("/api/v0/outcome-inbox?status=pending&limit=30")
+
     override suspend fun outcomeInbox(category: String?, cursor: String?): Result<OutcomeInboxPage?> =
         loadOutcomeInbox(outcomeInboxPath(category, cursor))
 

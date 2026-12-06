@@ -98,7 +98,9 @@ import {
   routineChangedEventFor,
   turnInterruptedEventFor,
 } from "../../lib/channel-events";
-import { IdentityHistoryDialog } from "./identity-history-dialog";
+const IdentityHistoryDialog = lazy(() =>
+  import("./identity-history-dialog").then((module) => ({ default: module.IdentityHistoryDialog }))
+);
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -2241,7 +2243,11 @@ export const ChatPane = memo(function ChatPane({
           />
         </div>
       )}
-      {active && selectedBot && identityChange && <IdentityHistoryDialog key={identityChange.revisionId} bot={selectedBot} event={identityChange} open onOpenChange={(open) => { if (!open) setIdentityChange(null); }} />}
+      {active && selectedBot && identityChange && (
+        <Suspense fallback={null}>
+          <IdentityHistoryDialog key={identityChange.revisionId} bot={selectedBot} event={identityChange} open onOpenChange={(open) => { if (!open) setIdentityChange(null); }} />
+        </Suspense>
+      )}
       {threadState && (
         <Suspense fallback={null}>
         <ThreadTray

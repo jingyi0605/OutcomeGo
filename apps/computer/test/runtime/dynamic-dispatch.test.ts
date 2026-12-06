@@ -207,6 +207,6 @@ test("ListMachines is looked up in the cursor namespace and lists the registered
   expect(result.content[0].text).toBe('{"machines":[]}');
   expect(tools.customTools(turn()).map((tool: any) => tool.name)).not.toContain("ListMachines");
   const automation = turn({ requestSource: "automation" });
-  expect(tools.customTools(automation).map((tool: any) => tool.name)).toEqual(["WakeParent", "ListSections", "RecallMemory", "UpdateMemory", "UpdateRoutine", "Shell", "Read", "Screenshot", "GetDynamicTools", "CallDynamicTool"]);
+  expect(tools.customTools(automation).map((tool: any) => tool.name)).toEqual(["WakeParent", "ListSections", "RecallMemory", "UpdateMemory", "UpdateRoutine", "WebSearch", "WebFetch", "Shell", "Read", "Screenshot", "GetDynamicTools", "CallDynamicTool", "Task", "StopSubagent"]);
   expect(tools.cursorToolNames(automation)).toContain("ListMachines");
 });
