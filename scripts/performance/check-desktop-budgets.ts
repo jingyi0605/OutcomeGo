@@ -123,7 +123,8 @@ if (!result.renderer.workspaceStartup) failures.push("Workspace startup closure 
 // path. The current build measures 1,378,575 bytes; keep a small margin for generated chunk data.
 // v0.1.0-beta.17 adds the desktop plugin translation catalog and ScreenBot bridge; the
 // measured workspace startup closure is 1,457,413 bytes.
-else atMost("signed-in workspace startup bytes", result.renderer.workspaceStartup.bytes, 1_590_000);
+// v0.1.3 adds +224 translation strings and macOS local-network diagnostics while keeping Schema and IdentityHistoryDialog lazy: 1,611,595 bytes measured.
+else atMost("signed-in workspace startup bytes", result.renderer.workspaceStartup.bytes, 1_620_000);
 const startupCssBytes = result.renderer.startup.files
   .filter((file) => file.path.endsWith(".css"))
   .reduce((total, file) => total + file.bytes, 0);
@@ -167,7 +168,8 @@ atMost("startup CSS bytes", startupCssBytes, 230_000);
 // The provider catalog and model settings add 382 KB to the renderer bundle in this release.
 // v0.1.0-beta.17 adds the desktop plugin translation catalog, ScreenBot bridge, and
 // Bot Library entry points. The measured renderer is 18,180,863 bytes.
-atMost("renderer bytes", result.renderer.bytes, 19_000_000);
+// v0.1.3 adds Spec 014 memory/identity controls, Spec 005.7 DSH-WEB UI, todo picker/prep, and local-network diagnostics: 19,096,690 bytes measured.
+atMost("renderer bytes", result.renderer.bytes, 19_150_000);
 // +10 KB (2026-09) for Settings → Providers and its provider logos (~9 KB gzip).
 // Measured total with the former saved-login screen: 4,016,715 bytes.
 // The first-run wizard and settings measure 4,022,126 bytes gzip (2026-10); with the
@@ -184,7 +186,8 @@ atMost("renderer bytes", result.renderer.bytes, 19_000_000);
 // bytes. Allow 2 KB for worker retirement, blob leases and shared activity hooks.
 // The same v0.0.14 build measures 4,121,192 gzip bytes, including chunk metadata.
 // v0.1.0-beta.17's plugin translation catalog and ScreenBot support measure 4,709,063 gzip bytes.
-atMost("renderer gzip bytes", result.renderer.gzipBytes, 5_020_000);
+// v0.1.3 measured renderer gzip bytes: 5,044,280.
+atMost("renderer gzip bytes", result.renderer.gzipBytes, 5_065_000);
 atMost("build-analysis metadata bytes", result.renderer.buildMetadata.bytes, 256_000);
 // October 1 release baseline, including the native launcher and current tool
 // contracts: 2,447,064 bytes with pinned Bun 1.4.2. The same sources with Bun
@@ -214,7 +217,8 @@ for (const [path, { platform, maximum }] of nativeHelperBudgets) {
     electronFileBudget(path, maximum);
   }
 }
-electronFileBudget("main.js", 181_000);
+// v0.1.3 adds macOS local-network permission check and IPC handlers: 182,431 bytes measured.
+electronFileBudget("main.js", 184_000);
 const updaterChunks = result.electron.files.filter(file => /^chunks\/main(?:-[^.]+)?\.js$/.test(file.path));
 if (updaterChunks.length !== 1) failures.push("Expected exactly one Electron updater chunk");
 else atMost("Electron updater chunk bytes", updaterChunks[0]!.bytes, 600_000);
@@ -237,9 +241,11 @@ const lazyBudgets: Record<string, number> = {
   workspace: 800_000,
   workspaceApi: 100,
   botAvatar: 100,
+  botMemory: 32_000,
+  identityHistory: 15_000,
   richMessage: 94_000,
   threadTray: 10_000,
-  outcomeWorkspace: 171_000,
+  outcomeWorkspace: 186_000,
   outcomeDetail: 152_000,
   outcomeAsset: 31_000,
   outcomeRouteView: 175_000,
@@ -250,17 +256,17 @@ const lazyBudgets: Record<string, number> = {
   groupTasksBottomSheet: 12_000,
   workThreadNavigation: 10_000,
   attachmentStage: 38_000,
-  settingsGoals: 71_000,
+  settingsGoals: 74_000,
   // The goal page's animated posters for every role: their words, pictures and the shared carousel
   // and setup styles (138,470 bytes measured). Loads only while the guide is open on the Dashboard.
   goalShowcase: 145_000,
   // The card pointing at Outcome and Go (5,587 bytes measured). Loads only until a client has seen it.
   outcomeGoGuide: 7_000,
   goIntake: 9_000,
-  outcomeCalendar: 125_000,
+  outcomeCalendar: 130_000,
   outcomeCalendarFilters: 12_000,
-  // Document Library loads on demand when the Library tab is opened (139,590 bytes measured).
-  outcomeLibrary: 148_000,
+  // Document Library loads on demand when the Library tab is opened (152,435 bytes measured in v0.1.3).
+  outcomeLibrary: 155_000,
   settingsKeyboard: 19_000,
   settingsBotDock: 11_000,
   settingsTimeZone: 16_000,
@@ -278,9 +284,9 @@ const lazyBudgets: Record<string, number> = {
   // v0.1.0-beta.19 adds WeChat/DingTalk account linking and external messaging controls:
   // 191,235 and 150,801 bytes after the avoidable contracts-barrel and static messaging imports
   // were removed. Keep headroom for the account-linking UI while preserving the boundary.
-  pluginDetail: 195_000,
+  pluginDetail: 206_000,
   dingtalkSetup: 10_000,
-  pluginConnection: 155_000,
+  pluginConnection: 172_000,
   pluginNotificationSettings: 40_000,
   // Beta.19's external account diagnostics and delivery settings are loaded only when a
   // connection declares messaging; the complete measured closure, including plugin controls,
@@ -387,7 +393,7 @@ const lazyBudgets: Record<string, number> = {
   // Provider sign-in, model selection and testing now load only on Settings → Model.
   // Includes onboarding's shared searchable picker and compact popover (53,386 bytes).
   // v0.0.13 styled controls and dropdown wrapper: 56,267 bytes.
-  settingsModel: 150_000,
+  settingsModel: 157_000,
   settingsImageGeneration: 47_000,
   // Activity and Remote access stay in Server; measured 10,389 after extraction.
   // Connected version/update navigation and the moved machine controls (#201/#211)
@@ -395,8 +401,8 @@ const lazyBudgets: Record<string, number> = {
   // v0.0.13 shared control styles: 18,849 bytes; network and Select remain lazy.
   // The cloud computer firewall policy dialog is part of this measured lazy closure:
   // 32,667 bytes on the beta.18 candidate. Beta.19's narrow contracts import measures
-  // 35,608 bytes.
-  settingsServer: 40_000,
+  // 35,608 bytes; v0.1.3 plugin webhook base URL settings measure 41,678 bytes.
+  settingsServer: 44_000,
   // Dedicated Voice notes page: load retry, provider marks, busy indicators and
   // responsive fields. Still lazy; its measured closure is 40,488 bytes; 41,304 after the
   // Settings cleanup.

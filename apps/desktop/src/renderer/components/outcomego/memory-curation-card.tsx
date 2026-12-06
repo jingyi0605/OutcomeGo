@@ -1,5 +1,5 @@
 import type { BotMemoryCurationView } from "@outcomego/contracts";
-import { MEMORY_CURATION_TIME_PATTERN } from "@outcomego/contracts/memory-curation";
+import { MEMORY_CURATION_TIME_PATTERN } from "@outcomego/contracts/memory-curation-limits";
 import { Play, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../client/outcomego-api";

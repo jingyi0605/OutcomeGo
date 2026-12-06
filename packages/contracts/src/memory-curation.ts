@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { MEMORY_CURATION_TIME_PATTERN } from "./memory-curation-limits";
 
 export const MEMORY_SNAPSHOT_LIMIT = 30;
 export const MEMORY_PRE_CURATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -8,7 +9,7 @@ export const MEMORY_CURATION_RETIRE_MAX = 30;
 export const MEMORY_CURATION_RETIRE_MIN = 3;
 export const MEMORY_CURATION_WRITE_LIMIT = 10;
 export const MEMORY_CURATION_DEFAULT_TIME = "03:00";
-export const MEMORY_CURATION_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+export { MEMORY_CURATION_TIME_PATTERN };
 /** Legacy routine slug kept only for cleaning up and migrating pre-existing curation routines. */
 export const MEMORY_CURATION_SLUG = "memory-curation";
 export const MEMORY_CURATION_SCHEDULE = "0 3 * * *";

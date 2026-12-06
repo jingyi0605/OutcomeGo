@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import "../outcome-dashboard-detail.css";
 import { ChevronRight, Plus } from "lucide-react";
 import type {
   ActOnOutcomeInput,

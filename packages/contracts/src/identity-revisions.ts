@@ -1,7 +1,11 @@
 import { Schema } from "effect";
+import {
+  BOT_IDENTITY_MAX_LENGTH,
+  IDENTITY_UPDATED_FALLBACK,
+  parseIdentityChangedEvent,
+} from "./identity-events";
 
-export const BOT_IDENTITY_MAX_LENGTH = 20_000;
-export const IDENTITY_UPDATED_FALLBACK = "Identity updated";
+export { BOT_IDENTITY_MAX_LENGTH, IDENTITY_UPDATED_FALLBACK, parseIdentityChangedEvent };
 
 export const BotIdentityRevisionSummary = Schema.Struct({
   id: Schema.UUID,
@@ -25,9 +29,3 @@ export const IdentityChangedEvent = Schema.Struct({
   length: Schema.NonNegativeInt,
 });
 export type IdentityChangedEvent = typeof IdentityChangedEvent.Type;
-
-const decodeIdentityChanged = Schema.decodeUnknownOption(IdentityChangedEvent);
-export function parseIdentityChangedEvent(input: unknown): IdentityChangedEvent | null {
-  const decoded = decodeIdentityChanged(input);
-  return decoded._tag === "Some" ? decoded.value : null;
-}

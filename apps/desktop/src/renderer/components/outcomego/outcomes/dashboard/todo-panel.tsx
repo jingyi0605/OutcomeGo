@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import "../outcome-dashboard-detail.css";
 import { OutcomeGoClientError } from "@outcomego/client-core";
 import type { ActOnOutcomeInput, CreateOutcomeInput, OutcomeDetail } from "@outcomego/contracts/outcomes";
 import { OUTCOME_LIMITS } from "@outcomego/contracts/outcome-state";

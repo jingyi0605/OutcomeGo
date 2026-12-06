@@ -28,8 +28,7 @@ import { useI18n } from "../../lib/i18n";
 import { BotAvatar } from "./avatar";
 import { ModelOverrideSelect } from "./settings/model-override-select";
 import { BotImageGenerationSetting } from "./settings/bot-image-generation-setting";
-import { IdentityHistoryDialog } from "./identity-history-dialog";
-import { identityDraftConflict } from "../../lib/identity-diff";
+import { identityDraftConflict } from "../../lib/identity-conflict";
 
 const AvatarPicker = lazy(() =>
   import("./avatar-picker").then((module) => ({ default: module.AvatarPicker }))
@@ -39,6 +38,9 @@ const BotScreen = lazy(() =>
 );
 const BotMemoryButton = lazy(() =>
   import("./bot-memory").then((module) => ({ default: module.BotMemoryButton }))
+);
+const IdentityHistoryDialog = lazy(() =>
+  import("./identity-history-dialog").then((module) => ({ default: module.IdentityHistoryDialog }))
 );
 const RoutineEditor = lazy(() =>
   import("./routine-panel").then((module) => ({ default: module.RoutineEditor }))
@@ -407,7 +409,11 @@ function BotSettings({
             {t("The bot’s role and standing instructions for how it works.")}
           </p>
           <Button className="justify-self-start" size="sm" variant="ghost" onClick={() => setIdentityHistory(true)}>{t("Change history")}</Button>
-          {identityHistory && <IdentityHistoryDialog bot={{ id: bot.id, instructions: identityCurrent }} open={identityHistory} onOpenChange={setIdentityHistory} onRestored={(updated) => setIdentityRestored({ base: bot.instructions, content: updated.instructions })} />}
+          {identityHistory && (
+            <Suspense fallback={null}>
+              <IdentityHistoryDialog bot={{ id: bot.id, instructions: identityCurrent }} open={identityHistory} onOpenChange={setIdentityHistory} onRestored={(updated) => setIdentityRestored({ base: bot.instructions, content: updated.instructions })} />
+            </Suspense>
+          )}
           {identityConflict ? <div className="space-y-1">
             <p role="alert" className="text-xs text-destructive">{t("The bot just updated its identity. Keep your draft or use the latest version.")}</p>
             <div className="flex justify-end gap-2">
