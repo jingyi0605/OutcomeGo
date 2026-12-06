@@ -134,9 +134,9 @@ export function isOverdue(dueAt: Date | null, now: Date, finished: boolean): boo
   return dueAt !== null && !finished && dueAt.getTime() < now.getTime();
 }
 
-const FINISHED_AGENT_STATUSES: readonly AgentWorkItemStatus[] = ["completed", "failed", "cancelled"];
+export const FINISHED_AGENT_STATUSES: readonly AgentWorkItemStatus[] = ["completed", "failed", "cancelled"];
 /** Human work stops being overdue once a receipt is in, or the task is closed. */
-const FINISHED_HUMAN_STATUSES: readonly HumanWorkItemStatus[] = ["submitted", "review_pending", "accepted", "cancelled"];
+export const FINISHED_HUMAN_STATUSES: readonly HumanWorkItemStatus[] = ["submitted", "review_pending", "accepted", "cancelled"];
 
 /** A task is finished for display when nothing more is expected of it: it ended, or the human's receipt is in. */
 export function isWorkItemFinished(input: { executorType: WorkItemExecutorType; status: WorkItemStatus }): boolean {
@@ -396,6 +396,8 @@ export interface ScheduleQuery {
   botId?: string;
   outcomeId?: string;
   mine?: boolean;
+  /** Also include unfinished items overdue before `from` (and `now`) for due-dated kinds. */
+  includeOverdue?: boolean;
 }
 
 export interface ScheduleResponse {
