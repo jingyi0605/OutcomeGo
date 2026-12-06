@@ -13,10 +13,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +30,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Schedule
@@ -39,16 +45,21 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.outcomego.android.ui.designsystem.GlassTier
 import com.outcomego.android.ui.designsystem.SpatialGlassSurface
 import com.outcomego.android.ui.designsystem.SpatialRadii
@@ -354,3 +365,129 @@ private val outcomeShortFormatter: DateTimeFormatter =
 internal fun formatOutcomeTimestamp(iso: String): String =
     runCatching { outcomeShortFormatter.format(Instant.parse(iso)) }
         .getOrElse { iso.take(16).replace('T', ' ') }
+
+/** Branded "Go ↗" orb button matching the desktop Outcome workspace header. */
+@Composable
+internal fun OutcomeBrandGoButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val dark = SpatialTheme.colors.isDark
+    val goStart = if (dark) Color(0xFFA5B4FC) else Color(0xFF4338CA)
+    val goEnd = if (dark) Color(0xFF67E8F9) else Color(0xFF08768C)
+    val gradient = remember(goStart, goEnd) {
+        Brush.linearGradient(colors = listOf(goStart, goEnd))
+    }
+    SpatialGlassSurface(
+        modifier = modifier
+            .height(44.dp)
+            .widthIn(min = 48.dp)
+            .semantics { contentDescription = "Go" },
+        tier = GlassTier.Floating,
+        shape = CircleShape,
+        enabled = enabled,
+        hapticEffect = HapticEffect.Selection,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(44.dp)
+                .padding(start = 12.dp, end = 9.dp)
+                .alpha(if (enabled) 1f else 0.38f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = "Go",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 17.sp,
+                    letterSpacing = (-0.3).sp,
+                    brush = gradient,
+                ),
+                maxLines = 1,
+            )
+            Icon(
+                imageVector = Icons.Outlined.NorthEast,
+                contentDescription = null,
+                tint = goEnd,
+                modifier = Modifier
+                    .size(11.dp)
+                    .offset(y = (-3).dp),
+            )
+        }
+    }
+}
+
+/**
+ * Compact 3-segment floating glass pill embedded in the Outcome workspace top bar between
+ * the Back orb and the Go button, eliminating a separate title row and tab row.
+ */
+@Composable
+internal fun OutcomeTopSegmentBar(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = SpatialTheme.colors
+    val haptic = LocalAppHaptics.current
+    val activeFill = if (colors.isDark) colors.textPrimary.copy(alpha = 0.14f) else colors.textPrimary.copy(alpha = 0.08f)
+    SpatialGlassSurface(
+        modifier = modifier.height(44.dp),
+        tier = GlassTier.Floating,
+        shape = CircleShape,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val bg by animateColorAsState(
+                    targetValue = if (selected) activeFill else Color.Transparent,
+                    animationSpec = tween(160),
+                    label = "topSegmentBg",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(bg)
+                        .then(
+                            if (selected) Modifier.border(0.75.dp, colors.glassBorderMid, CircleShape)
+                            else Modifier,
+                        )
+                        .clickable(role = Role.Tab) {
+                            if (!selected) {
+                                haptic.play(HapticEffect.Selection)
+                                onSelect(index)
+                            }
+                        }
+                        .semantics { this.selected = selected },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (selected) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}

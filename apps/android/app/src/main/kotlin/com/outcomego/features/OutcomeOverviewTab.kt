@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 
 package com.outcomego.features
 
@@ -36,12 +36,14 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,6 +126,7 @@ internal fun OutcomeOverviewTab(
     val chinese = LocalAppLanguage.current == AppSettings.Language.Chinese
     var overview by remember(gateway) { mutableStateOf<OutcomeOverview?>(null) }
     var loading by remember(gateway) { mutableStateOf(false) }
+    var pullRefreshing by remember(gateway) { mutableStateOf(false) }
     var failure by remember(gateway) { mutableStateOf(false) }
     var message by remember(gateway) { mutableStateOf<String?>(null) }
     var actingOn by remember(gateway) { mutableStateOf<String?>(null) }
@@ -193,18 +196,39 @@ internal fun OutcomeOverviewTab(
 
     LaunchedEffect(gateway, refreshVersion, includeHistory) { load() }
 
+    fun triggerPullRefresh() {
+        if (pullRefreshing) return
+        scope.launch {
+            pullRefreshing = true
+            load()
+            pullRefreshing = false
+        }
+    }
+
     val data = overview
     Column(Modifier.fillMaxSize()) {
         // Reserved even when idle, so the strip below does not jump when a refresh starts.
         Box(Modifier.fillMaxWidth().height(3.dp)) {
-            if (loading && data != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (loading && !pullRefreshing && data != null) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         if (data == null) {
-            Box(Modifier.fillMaxSize().padding(SpatialSpacing.lg), contentAlignment = Alignment.TopCenter) {
-                if (failure) {
-                    TextButton(onClick = { scope.launch { load() } }) { Text(retryLabel) }
-                } else {
-                    CircularProgressIndicator()
+            PullToRefreshBox(
+                isRefreshing = pullRefreshing,
+                onRefresh = ::triggerPullRefresh,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(SpatialSpacing.lg),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    if (failure) {
+                        TextButton(onClick = { scope.launch { load() } }) { Text(retryLabel) }
+                    } else if (!pullRefreshing) {
+                        CircularProgressIndicator()
+                    }
                 }
             }
         } else {
@@ -234,22 +258,35 @@ internal fun OutcomeOverviewTab(
                 }
             }
             if (nothingAtAll) {
-                SpatialGlassSurface(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.xs),
-                    tier = GlassTier.Subtle,
-                    shape = RoundedCornerShape(SpatialRadii.lg),
+                PullToRefreshBox(
+                    isRefreshing = pullRefreshing,
+                    onRefresh = ::triggerPullRefresh,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(SpatialSpacing.lg),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(SpatialSpacing.sm),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.xs),
                     ) {
-                        Text(
-                            text = localizedText("No outcomes yet", "暂无目标"),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.textSecondary,
-                        )
-                        SpatialPrimaryButton(label = localizedText("New Outcome", "新建目标"), onClick = onCreateNew)
+                        SpatialGlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            tier = GlassTier.Subtle,
+                            shape = RoundedCornerShape(SpatialRadii.lg),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(SpatialSpacing.lg),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(SpatialSpacing.sm),
+                            ) {
+                                Text(
+                                    text = localizedText("No outcomes yet", "暂无目标"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.textSecondary,
+                                )
+                                SpatialPrimaryButton(label = localizedText("New Outcome", "新建目标"), onClick = onCreateNew)
+                            }
+                        }
                     }
                 }
             } else {
@@ -286,11 +323,16 @@ internal fun OutcomeOverviewTab(
                     onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
                     modifier = Modifier.padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.xs),
                 )
-                HorizontalPager(
-                    state = pagerState,
+                PullToRefreshBox(
+                    isRefreshing = pullRefreshing,
+                    onRefresh = ::triggerPullRefresh,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    key = { sections[it].ordinal },
-                ) { index ->
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        key = { sections[it].ordinal },
+                    ) { index ->
                     SectionPage {
                         when (sections[index]) {
                             OverviewSection.NeedsMe -> NeedsMePage(
@@ -351,6 +393,7 @@ internal fun OutcomeOverviewTab(
                             )
                         }
                     }
+                }
                 }
             }
         }
