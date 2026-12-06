@@ -91,12 +91,11 @@ export function OutcomeMaterialsPanel({ outcome, onSelectOutcome }: {
       </li>
     );
   };
+  if (!error && (loading || (direct.length === 0 && grouped.size === 0))) return null;
   return (
     <section className="outcome-card space-y-3" aria-label={t("Outcome materials")}>
       <h3 className="font-medium">{t("Outcome materials")}</h3>
-      {loading && <p role="status">{t("Loading materials…")}</p>}
       {error && <p role="alert">{t("Could not load materials.")} <OutcomeButton variant="ghost" onClick={refresh}>{t("Retry")}</OutcomeButton></p>}
-      {!loading && !error && direct.length === 0 && grouped.size === 0 && <p className="text-sm text-foreground-secondary">{t("No linked materials.")}</p>}
       {direct.length > 0 && <ul className="grid gap-1">{direct.map(row)}</ul>}
       {[...grouped].map(([childId, materials]) => {
         const childTitle = outcome.children?.find((child) => child.id === childId)?.title ??

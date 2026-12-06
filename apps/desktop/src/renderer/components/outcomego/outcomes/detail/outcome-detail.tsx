@@ -8,7 +8,7 @@ import { ContractConfirmation } from "../planning/contract-confirmation";
 import type { ScheduleChange } from "../timeline/schedule-edit";
 import { GoalDue } from "./goal-due";
 import { ScheduledOutcomeDetail } from "./scheduled-outcome-detail";
-import { OutcomeEvolutionPanel, OutcomeRelationsPanel, TodoDetailPanel } from "./outcome-kind-panels";
+import { KIND_LABELS, OutcomeEvolutionPanel, OutcomeParentPill, OutcomeRelationsPanel, TodoDetailPanel } from "./outcome-kind-panels";
 import { NotePanel } from "./note-panel";
 import { OutcomeMaterialsPanel, OutcomeOutputFileActions } from "../library/outcome-materials-panel";
 import {
@@ -113,6 +113,8 @@ export function OutcomeDetail({
   const [sentApprovalTurnIds, setSentApprovalTurnIds] = useState<string[]>([]);
   const [inspectionBusy, setInspectionBusy] = useState<string | null>(null);
   const [planBusy, setPlanBusy] = useState(false);
+  const [addingSubtask, setAddingSubtask] = useState(false);
+  const [evolveOpen, setEvolveOpen] = useState(false);
   const { view: threadView, reload: reloadThread } = useOutcomeThread(outcomeId, client);
   const requestIds = useRef(new OutcomeRequestIds());
   const generation = useRef(0);
@@ -493,7 +495,6 @@ export function OutcomeDetail({
   const plannerTurns = threadView?.turns ?? [];
   // Progress analysis runs on the planner's thread too, but it does not hold up the owner's own actions.
   const inspectionTurns = plannerTurns.filter((turn) => turn.planMode === "advice" && turn.purpose === "plan");
-  const visibleInspectionTurns = inChat ? inspectionTurns.slice(-1) : [...inspectionTurns].reverse();
   const plannerWaiting = plannerTurns.some(
     (turn) => !inspectionTurns.includes(turn) && (turn.status === "queued" || turn.status === "running")
   );
@@ -549,22 +550,53 @@ export function OutcomeDetail({
   const canInspect = !terminal && !historicalReview && revision?.status === "approved";
   const adviceTurns = plannerTurns.filter((turn) => turn.planMode === "advice" && turn.purpose === "plan");
   const planPending = adviceTurns.some((turn) => turn.status === "queued" || turn.status === "running");
-  const requestUnifiedPlan = async () => {
-    if (!client.plan || planBusy || terminal || historicalReview) return;
+  const requestUnifiedPlan = async (prompt?: string): Promise<boolean> => {
+    if (!client.plan || planBusy || terminal || historicalReview) return false;
     setPlanBusy(true);
     setError(null);
-    const input = { mode: "advice" as const, expectedRevision: outcome.revision };
+    const trimmed = prompt?.trim();
+    const input = {
+      mode: "advice" as const,
+      expectedRevision: outcome.revision,
+      ...(trimmed ? { prompt: trimmed } : {}),
+    };
     const key = `plan:${outcomeId}`;
     try {
       await client.plan(outcomeId, { ...input, clientRequestId: requestIds.current.for(key, input) });
       requestIds.current.complete(key);
       reloadThread();
+      return true;
     } catch (cause) {
       setError(outcomeErrorMessage(cause));
+      return false;
     } finally {
       setPlanBusy(false);
     }
   };
+  const isContractGoal =
+    outcome.kind === "standard" ||
+    Boolean(outcome.currentRevisionView) ||
+    outcome.workItems.length > 0 ||
+    outcome.outputs.length > 0 ||
+    outcome.evidence.length > 0;
+  const hasAdvice = adviceTurns.length > 0 || Boolean(outcome.latestAdvice);
+  const showUnifiedPlan = !inChat && !accepting && (isContractGoal || outcome.kind === "explore_idea" || hasAdvice || planPending || planBusy);
+  const latestAdviceTurnId = [...adviceTurns].reverse().find((turn) => Boolean(turn.result))?.id ?? null;
+  // Avoid duplicating Outcome-level advice turns already rendered by UnifiedPlanPanel.
+  const visibleInspectionTurns = inChat
+    ? inspectionTurns.slice(-1)
+    : showUnifiedPlan
+      ? [...inspectionTurns]
+          .filter((turn) =>
+            outcome.kind === "todo"
+              ? Boolean(turn.workItemId)
+              : Boolean(turn.workItemId) || turn.id !== latestAdviceTurnId
+          )
+          .reverse()
+      : [...inspectionTurns].reverse();
+  const hasOwnerConversation = plannerTurns.some((turn) => turn.purpose === "owner_message");
+  const showPlannerThread = !historicalReview && !inChat && (isContractGoal || outcome.kind === "explore_idea" || hasOwnerConversation);
+  const canEvolveTodo = !inChat && outcome.kind === "todo" && !terminal;
   const goalDue = typeof client.setDue === "function" ? (
     <GoalDue
       title={outcome.title}
@@ -578,24 +610,39 @@ export function OutcomeDetail({
     />
   ) : null;
   return (
-    <article aria-label="Outcome details" aria-busy={busy} className={inChat ? "outcome-detail space-y-2.5" : "outcome-detail space-y-5"}>
-      <header className="flex items-center justify-between gap-3">
+    <article aria-label="Outcome details" aria-busy={busy} className={inChat ? "outcome-detail space-y-2.5" : "outcome-detail space-y-4"}>
+      <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className={inChat ? "sr-only" : "text-[15px] font-medium tracking-[-0.015em]"}>{outcome.title}</h2>
-          <p className={inChat ? "outcome-status" : "outcome-status mt-2"} data-outcome-status={outcome.status}>
-            {translateCurrent(
-              prereviewPending ? "Preliminary review in progress" : outcomeStatusLabels[outcome.status]
+          <div className={inChat ? "outcome-detail-meta" : "outcome-detail-meta mt-2"}>
+            <span className="outcome-status" data-outcome-status={outcome.status}>
+              {translateCurrent(
+                prereviewPending ? "Preliminary review in progress" : outcomeStatusLabels[outcome.status]
+              )}
+            </span>
+            {!inChat && outcome.kind !== "standard" && (
+              <span className="outcome-kind-badge" data-kind={outcome.kind}>
+                {translateCurrent(KIND_LABELS[outcome.kind])}
+              </span>
             )}
-          </p>
+            {!inChat && outcome.kind === "todo" && outcome.urgency !== "normal" && (
+              <span className="outcome-todo-pill" data-urgency={outcome.urgency}>
+                {translateCurrent(outcome.urgency === "high" ? "High urgency" : "Low urgency")}
+              </span>
+            )}
+            {!inChat && <OutcomeParentPill outcome={outcome} onSelectOutcome={onSelectOutcome} />}
+            {!inChat && outcome.tags.map((tag) => (
+              <span key={tag} className="outcome-todo-tag">#{tag}</span>
+            ))}
+          </div>
           {outcome.kind === "tracked" ? (
-            <div className="mt-1 text-[12px] opacity-70" data-outcome-tracked={outcome.autoClosedAt ? "closed" : "open"}>
+            <div className="mt-1.5 text-[12px] opacity-70" data-outcome-tracked={outcome.autoClosedAt ? "closed" : "open"}>
               {translateCurrent(
                 outcome.autoClosedAt ? "Closed automatically by its Bot" : "Tracked by its Bot"
               )}
               {outcome.closeSummary && <> · <MessageResponse textOnly>{outcome.closeSummary}</MessageResponse></>}
             </div>
           ) : null}
-          {!inChat && outcome.kind === "todo" && goalDue}
           {!inChat && dueNotice && (
             <p className="mt-2 text-[12px] text-foreground-secondary" data-goal-due-notice>
               {translateCurrent(dueTime < Date.now() ? "Overdue" : "Due")}: {new Date(dueTime).toLocaleString()}
@@ -607,7 +654,7 @@ export function OutcomeDetail({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <OutcomeRefresh
             busy={busy}
             onRefresh={() => void mutate("refresh", {}, () => client.get(outcomeId))}
@@ -621,26 +668,28 @@ export function OutcomeDetail({
               {inspectionPending() ? translateCurrent("Analyzing…") : translateCurrent("Analyze now")}
             </OutcomeButton>
           )}
-          <OutcomeButton
-            variant="ghost"
-            iconOnly
-            aria-label={translateCurrent(onOpenDetails ? "View goal details" : "More details")}
-            aria-expanded={onOpenDetails ? undefined : sections.get("records") === true}
-            aria-haspopup={onOpenDetails ? "dialog" : undefined}
-            title={translateCurrent(onOpenDetails ? "View goal details" : "More details")}
-            onClick={() => {
-              if (onOpenDetails) {
-                onOpenDetails();
-                return;
-              }
-              setSections((previous) =>
-                new Map(previous).set("goal-details", true).set("records", previous.get("records") !== true)
-              );
-            }}
-          >
-            <Info size={16} aria-hidden="true" />
-          </OutcomeButton>
-          {outcome.status !== "accepted" && typeof client.cancel === "function" && (
+          {isContractGoal && (
+            <OutcomeButton
+              variant="ghost"
+              iconOnly
+              aria-label={translateCurrent(onOpenDetails ? "View goal details" : "More details")}
+              aria-expanded={onOpenDetails ? undefined : sections.get("records") === true}
+              aria-haspopup={onOpenDetails ? "dialog" : undefined}
+              title={translateCurrent(onOpenDetails ? "View goal details" : "More details")}
+              onClick={() => {
+                if (onOpenDetails) {
+                  onOpenDetails();
+                  return;
+                }
+                setSections((previous) =>
+                  new Map(previous).set("goal-details", true).set("records", previous.get("records") !== true)
+                );
+              }}
+            >
+              <Info size={16} aria-hidden="true" />
+            </OutcomeButton>
+          )}
+          {((isContractGoal && outcome.status !== "accepted" && typeof client.cancel === "function") || canEvolveTodo) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button type="button" className="outcome-control" aria-label={translateCurrent("Goal actions")}>
@@ -648,9 +697,16 @@ export function OutcomeDetail({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={busy} className="text-destructive" onSelect={() => setStopping(true)}>
-                  {translateCurrent(outcome.status === "cancelled" ? "Retry stopping goal" : "End goal")}
-                </DropdownMenuItem>
+                {canEvolveTodo && (
+                  <DropdownMenuItem disabled={busy} onSelect={() => setEvolveOpen((value) => !value)}>
+                    {translateCurrent("Change type")}
+                  </DropdownMenuItem>
+                )}
+                {isContractGoal && outcome.status !== "accepted" && typeof client.cancel === "function" && (
+                  <DropdownMenuItem disabled={busy} className="text-destructive" onSelect={() => setStopping(true)}>
+                    {translateCurrent(outcome.status === "cancelled" ? "Retry stopping goal" : "End goal")}
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -670,11 +726,6 @@ export function OutcomeDetail({
         </section>
       )}
       {error && <p role="alert">{error}</p>}
-      {!inChat && <OutcomeRelationsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />}
-      {!inChat && <OutcomeMaterialsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />}
-      {outcome.attachments.length > 0 && (
-        <MessageFileAttachments attachments={outcome.attachments} />
-      )}
       {outcome.kind === "todo" && (
         <TodoDetailPanel
           outcome={outcome}
@@ -685,29 +736,53 @@ export function OutcomeDetail({
             outcomeRef.current = next;
             setOutcome(next);
           }}
+          onAddSubtask={
+            !inChat && !terminal && (outcome.children?.length ?? 0) === 0 && !addingSubtask
+              ? () => setAddingSubtask(true)
+              : undefined
+          }
+          onRequestBrief={
+            !inChat && !terminal && !historicalReview && Boolean(client.plan)
+              ? requestUnifiedPlan
+              : undefined
+          }
+          briefBusy={planBusy || planPending}
         />
       )}
-      {outcome.kind !== "standard" && !terminal && (
-        <OutcomeEvolutionPanel
+      {!isContractGoal && outcome.kind !== "todo" && outcome.description && (
+        <section className="outcome-card">
+          <div className="break-words text-sm"><MessageResponse textOnly>{outcome.description}</MessageResponse></div>
+        </section>
+      )}
+      {!inChat && (
+        <OutcomeRelationsPanel
           outcome={outcome}
+          onSelectOutcome={onSelectOutcome}
           client={client}
-          bots={bots}
           busy={busy}
-          onConverted={(next) => {
-            outcomeRef.current = next;
-            setOutcome(next);
-            setRefreshVersion((value) => value + 1);
+          hideParent
+          addingOpen={addingSubtask}
+          onAddingOpenChange={setAddingSubtask}
+          onRefresh={async () => {
+            const latest = await client.get(outcomeId);
+            outcomeRef.current = latest;
+            setOutcome(latest);
           }}
         />
       )}
-      {/* Planning belongs to earlier stages; acceptance shows results and the owner's decision only. */}
-      {!inChat && !accepting && (
+      {!inChat && <OutcomeMaterialsPanel outcome={outcome} onSelectOutcome={onSelectOutcome} />}
+      {outcome.attachments.length > 0 && (
+        <MessageFileAttachments attachments={outcome.attachments} />
+      )}
+      {/* Planning belongs to earlier stages; only show on todos/goals when advice exists, or on ideas. */}
+      {showUnifiedPlan && (
         <UnifiedPlanPanel
           turns={adviceTurns}
           advice={outcome.latestAdvice}
           pending={planPending}
           busy={planBusy}
           canPlan={Boolean(client.plan) && !terminal && !historicalReview}
+          todo={outcome.kind === "todo"}
           onPlan={() => void requestUnifiedPlan()}
         />
       )}
@@ -814,6 +889,7 @@ export function OutcomeDetail({
           {translateCurrent("Goal details")}
         </OutcomeButton>
       )}
+      {isContractGoal && (
       <div data-outcome-section="goal-details" id={`${sectionId}-goal-details`} hidden={!goalDetailsOpen} className="space-y-5">
         <OutcomeBriefView outcome={outcome} client={client} hideFacts={inChat}>
           {(brief) => {
@@ -1289,6 +1365,22 @@ export function OutcomeDetail({
           </section>
         )}
       </div>
+      )}
+      {outcome.kind !== "standard" && !terminal && (outcome.kind !== "todo" || evolveOpen) && (
+        <OutcomeEvolutionPanel
+          outcome={outcome}
+          client={client}
+          bots={bots}
+          busy={busy}
+          collapsible={outcome.kind !== "todo"}
+          onConverted={(next) => {
+            setEvolveOpen(false);
+            outcomeRef.current = next;
+            setOutcome(next);
+            setRefreshVersion((value) => value + 1);
+          }}
+        />
+      )}
       {!historicalReview && visibleInspectionTurns.length > 0 && (
         <section aria-label={translateCurrent("Analysis results")} className="space-y-2">
           <h3 className="text-sm font-medium">{translateCurrent("Analysis results")}</h3>
@@ -1301,7 +1393,7 @@ export function OutcomeDetail({
           ))}
         </section>
       )}
-      {!historicalReview && !inChat && (
+      {showPlannerThread && (
         <OutcomeThreadPanel key={outcomeId} outcomeId={outcomeId} client={client} closed={terminal} compact />
       )}
     </article>
