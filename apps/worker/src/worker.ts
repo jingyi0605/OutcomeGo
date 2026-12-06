@@ -23,7 +23,7 @@ import { MAX_TURN_INLINE_IMAGE_BYTES, MAX_TURN_INLINE_IMAGES, SEND_TO_USER_REPLY
 import { MEMORY_CURATION_SLUG } from "@outcomego/contracts/memory-curation";
 import { isOutcomeResearchTurn, type TurnAccessMode } from "@outcomego/contracts/outcome-plan";
 import { CLIENT_CAPABILITIES, formatPiModelRef, normalizePiReasoningLevel } from "@outcomego/contracts";
-import { checkComputerModelAvailable, resolveRunInference } from "./inference-selection";
+import { checkComputerModelAvailable, resolveRunInference, resolveUtilityInference } from "./inference-selection";
 import {
   canClaimThreadTurn,
   countThreadLeasesByRole,
@@ -597,9 +597,18 @@ export class WakeWorker {
     this.controlToken = process.env.OUTCOMEGO_CONTROL_TOKEN ?? "local-compose-only-change-me";
     this.workspaceRoot = process.env.OUTCOMEGO_WORKSPACE_ROOT ?? "/workspace";
     this.agentData = new AgentDataStore(this.prisma, {
-      // Memory extraction runs on the main model, like the turn it reviews.
+      // Memory extraction uses the configured utility model when available, falling back to global inference.
       memoryInference: async (request) => {
-        const inference = await this.agentData.loadInferenceSettings();
+        const [globalInference, featureSettings] = await Promise.all([
+          this.agentData.loadInferenceSettings(),
+          readFeatureSettings(this.prisma).catch(() => null),
+        ]);
+        const inference = await resolveUtilityInference({
+          utilityModel: featureSettings?.utilityModel ?? null,
+          fallback: globalInference,
+          checkAvailability: (candidate) =>
+            checkComputerModelAvailable(this.computerUrl, this.controlToken, candidate),
+        });
         const { signal, ...inferenceRequest } = request;
         const response = await fetch(`${this.computerUrl}${COMPUTER_API_PATHS.inference}`, {
           method: "POST",
@@ -2044,12 +2053,18 @@ export class WakeWorker {
         borrowedBot ? `The associated Bot is ${JSON.stringify(borrowedBot.name)} (ID ${borrowedBot.id}). When relevant, use this Bot ID with ReadTranscript; its available connection tools and memory access are read-only.` : "",
       ].filter(Boolean).join("\n\n") : [platformPrompt.instructions, curation].filter(Boolean).join("\n\n");
       // A room turn is woken by a synthetic clientId, so its spoken origin is the message that started the round.
-      const triggeringMessage = claimed.deliveryId
-        ? await this.prisma.channelDelivery
-            .findUnique({ where: { id: claimed.deliveryId }, select: { round: { select: { rootMessageId: true } } } })
-            .then((delivery) => delivery
-              ? this.prisma.channelMessage.findUnique({ where: { id: delivery.round.rootMessageId }, select: { metadata: true } })
-              : null)
+      const triggeringDelivery = claimed.deliveryId
+        ? await this.prisma.channelDelivery.findUnique({
+            where: { id: claimed.deliveryId },
+            select: { round: { select: { rootMessageId: true } } },
+          })
+        : null;
+      const triggeringRootMessageId = triggeringDelivery?.round.rootMessageId ?? null;
+      const triggeringMessage = triggeringRootMessageId
+        ? await this.prisma.channelMessage.findUnique({
+            where: { id: triggeringRootMessageId },
+            select: { metadata: true },
+          })
         : claimed.channelId
           ? await this.prisma.channelMessage.findUnique({
               where: { channelId_clientId: { channelId: claimed.channelId, clientId: claimed.clientId } },
@@ -2075,7 +2090,7 @@ export class WakeWorker {
         : null;
       // Subagents run on the parent run's recorded model and reasoning, so a
       // settings change mid-run never switches models inside one task tree.
-      const [inferenceParent, botInferenceRow, activeThreadTurn] = await Promise.all([
+      const [inferenceParent, botInferenceRow, activeThreadTurn, featureSettings, routineExecution] = await Promise.all([
         claimed.inferenceParentRunId
           ? this.prisma.run.findUnique({ where: { id: claimed.inferenceParentRunId } })
           : null,
@@ -2089,6 +2104,26 @@ export class WakeWorker {
               select: { id: true, model: true },
             })
           : null,
+        readFeatureSettings(this.prisma).catch(() => null),
+        claimed.origin === "routine"
+          ? this.prisma.routineExecution.findUnique({
+              where: { runId: claimed.automationContextRunId ?? claimed.runId },
+              select: {
+                routine: {
+                  select: { inferenceProvider: true, inferenceModel: true, inferenceReasoning: true },
+                },
+              },
+            })
+          : triggeringRootMessageId
+            ? this.prisma.routineExecution.findUnique({
+                where: { channelMessageId: triggeringRootMessageId },
+                select: {
+                  routine: {
+                    select: { inferenceProvider: true, inferenceModel: true, inferenceReasoning: true },
+                  },
+                },
+              })
+            : null,
       ]);
       const turnModel =
         activeThreadTurn?.model && typeof activeThreadTurn.model === "object" && !Array.isArray(activeThreadTurn.model)
@@ -2096,6 +2131,8 @@ export class WakeWorker {
         : null;
       const resolvedInference = await resolveRunInference({
         parentRun: inferenceParent,
+        routineModel: routineExecution?.routine ?? null,
+        routineDefaultModel: routineExecution ? (featureSettings?.routineModel ?? null) : null,
         turnModel,
         botModel: botInferenceRow,
         globalInference: inference,
@@ -2103,6 +2140,18 @@ export class WakeWorker {
           checkComputerModelAvailable(this.computerUrl, this.controlToken, candidate),
       });
       const selectedInference = resolvedInference.settings;
+      const narrationModelRef =
+        narrationSetting === null
+          ? null
+          : narrationSetting ||
+            formatPiModelRef(
+              await resolveUtilityInference({
+                utilityModel: featureSettings?.utilityModel ?? null,
+                fallback: selectedInference,
+                checkAvailability: (candidate) =>
+                  checkComputerModelAvailable(this.computerUrl, this.controlToken, candidate),
+              })
+            );
       await this.prisma.$transaction(async (tx) => {
         await lockWakeAttempt(tx, claimed);
         if (!(await ownsWakeAttempt(tx, claimed))) throw new Error("Wake attempt was superseded before dispatch");
@@ -2193,8 +2242,8 @@ export class WakeWorker {
         ...(claimed.origin === "group" ? { groupTurn: true } : {}),
         model: formatPiModelRef(selectedInference),
         reasoning: selectedInference.reasoning,
-        ...(narrationSetting !== null
-          ? { voiceNarration: { model: narrationSetting || formatPiModelRef(selectedInference), reasoning: "off" as const } }
+        ...(narrationModelRef !== null
+          ? { voiceNarration: { model: narrationModelRef, reasoning: "off" as const } }
           : {}),
         // A turn in a voice-call room: no narrator, but each sentence of the reply is spoken as it is written.
         ...(voiceTurn && claimed.deliveryId && !claimed.subagentType ? { voiceSpeech: true as const } : {}),

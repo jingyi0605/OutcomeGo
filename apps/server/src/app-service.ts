@@ -274,7 +274,11 @@ export class AppService {
       this.prisma,
       (path, init) => this.computerFetch(path, init)
     );
-    const inferOutcome = outcomeInference(this.agentData, (path, init) => this.computerJson(path, init));
+    const inferOutcome = outcomeInference(
+      this.agentData,
+      (path, init) => this.computerJson(path, init),
+      () => readFeatureSettings(this.prisma).then((settings) => settings.utilityModel ?? null)
+    );
     this.outcomeBriefs = new OutcomeBriefService(inferOutcome, prismaOutcomeBriefStore(this.prisma));
     this.outcomeThreads = new OutcomeThreadService(this.prisma, this.messaging);
     this.outcomes = new OutcomeService(this.prisma, this.messaging, this.runs, withdrawSupersededDecisions,
@@ -687,30 +691,34 @@ export class AppService {
         throw new ApiError(409, "bot_not_runnable", "Choose an active, runnable bot for the review role");
       }
     }
-    const plannerModel =
-      input.plannerModel === undefined
+    const verifyOptionalModel = async (
+      selection: UpdateFeatureSettingsInput["plannerModel"]
+    ) =>
+      selection === undefined
         ? undefined
-        : input.plannerModel === null
+        : selection === null
           ? null
-          : await verifyInferenceModelSelection((path, init) => this.computerFetch(path, init), this.agentData, input.plannerModel).then((v) => ({
+          : verifyInferenceModelSelection(
+              (path, init) => this.computerFetch(path, init),
+              this.agentData,
+              selection
+            ).then((v) => ({
               providerId: v.providerId,
               modelId: v.modelId,
               ...(v.reasoning ? { reasoning: v.reasoning } : {}),
             }));
-    const reviewerModel =
-      input.reviewerModel === undefined
-        ? undefined
-        : input.reviewerModel === null
-          ? null
-          : await verifyInferenceModelSelection((path, init) => this.computerFetch(path, init), this.agentData, input.reviewerModel).then((v) => ({
-              providerId: v.providerId,
-              modelId: v.modelId,
-              ...(v.reasoning ? { reasoning: v.reasoning } : {}),
-            }));
+    const [plannerModel, reviewerModel, utilityModel, routineModel] = await Promise.all([
+      verifyOptionalModel(input.plannerModel),
+      verifyOptionalModel(input.reviewerModel),
+      verifyOptionalModel(input.utilityModel),
+      verifyOptionalModel(input.routineModel),
+    ]);
     const settings = await updateFeatureSettings(this.prisma, {
       ...input,
       ...(plannerModel !== undefined ? { plannerModel } : {}),
       ...(reviewerModel !== undefined ? { reviewerModel } : {}),
+      ...(utilityModel !== undefined ? { utilityModel } : {}),
+      ...(routineModel !== undefined ? { routineModel } : {}),
     });
     if (input.streamBotReplies === false) this.replyPreviews.clear();
     return settings;
@@ -750,12 +758,30 @@ export class AppService {
       this.automationWebhooks.routineWebhook(routineId, await this.routines.owner(routineId))
     );
 
+  private verifyRoutineModelInput = async (
+    model: RoutineMutationInput["model"]
+  ): Promise<RoutineMutationInput["model"]> => {
+    if (model === undefined || model === null) return model;
+    const verified = await verifyInferenceModelSelection(
+      (path, init) => this.computerFetch(path, init),
+      this.agentData,
+      model
+    );
+    return {
+      providerId: verified.providerId,
+      modelId: verified.modelId,
+      ...(verified.reasoning ? { reasoning: verified.reasoning } : {}),
+    };
+  };
+
   createGroupRoutine = (channelId: string, clientId: string, input: RoutineMutationInput) =>
     serviceEffect(async () => {
       const owner = { kind: "group" as const, id: channelId };
       this.validateRoutineWebhookInput(input.trigger);
+      const model = await this.verifyRoutineModelInput(input.model);
       const created = await this.routines.mutateOwner(owner, clientId, null, {
         ...input,
+        ...(model !== undefined ? { model } : {}),
         action: "create",
         source: "ui",
       });
@@ -766,9 +792,11 @@ export class AppService {
   createRoutine = (botId: string, clientId: string, input: RoutineMutationInput) =>
     serviceEffect(async () => {
       this.validateRoutineWebhookInput(input.trigger);
+      const model = await this.verifyRoutineModelInput(input.model);
       const owner = { kind: "bot" as const, id: botId };
       const created = await this.routines.mutate(botId, clientId, null, {
         ...input,
+        ...(model !== undefined ? { model } : {}),
         action: "create",
         source: "ui",
       });
@@ -781,8 +809,10 @@ export class AppService {
       const owner = await this.routines.owner(routineId);
       const previous = await this.routines.detailOwner(owner, routineId);
       if (input.trigger !== undefined) this.validateRoutineWebhookInput(input.trigger);
+      const model = await this.verifyRoutineModelInput(input.model);
       await this.routines.mutateOwner(owner, clientId, null, {
         ...input,
+        ...(model !== undefined ? { model } : {}),
         id: routineId,
         action: "update",
         source: "ui",

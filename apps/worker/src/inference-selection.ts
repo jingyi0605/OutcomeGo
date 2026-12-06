@@ -21,6 +21,16 @@ export interface ResolveRunInferenceInput {
     inferenceModel: string | null;
     inferenceReasoning: string | null;
   } | null;
+  routineModel?: {
+    inferenceProvider: string | null;
+    inferenceModel: string | null;
+    inferenceReasoning: string | null;
+  } | null;
+  routineDefaultModel?: {
+    providerId?: string | null;
+    modelId?: string | null;
+    reasoning?: string | null;
+  } | null;
   turnModel?: {
     providerId?: string | null;
     modelId?: string | null;
@@ -38,7 +48,7 @@ export interface ResolveRunInferenceInput {
 export interface ResolvedRunInference {
   settings: ServerInferenceSettings;
   fallback: InferenceFallbackRecord | null;
-  source: "parent" | "role" | "bot" | "global";
+  source: "parent" | "routine" | "routine_default" | "role" | "bot" | "global";
 }
 
 const safeReasoning = (raw: string | null | undefined, fallback: PiReasoningLevel): PiReasoningLevel => {
@@ -52,13 +62,21 @@ const safeReasoning = (raw: string | null | undefined, fallback: PiReasoningLeve
 
 /**
  * Resolves the effective model for a run in priority order:
- * subagent parent > role turn override > bot model > global inference.
+ * subagent parent > per-routine override > global routine default > role turn override > bot model > global inference.
  * Falls back down the chain if a configured model is unavailable.
  */
 export async function resolveRunInference(
   input: ResolveRunInferenceInput
 ): Promise<ResolvedRunInference> {
-  const { parentRun, turnModel, botModel, globalInference, checkAvailability } = input;
+  const {
+    parentRun,
+    routineModel,
+    routineDefaultModel,
+    turnModel,
+    botModel,
+    globalInference,
+    checkAvailability,
+  } = input;
   if (parentRun?.inferenceProvider && parentRun.inferenceModel) {
     return {
       settings: {
@@ -72,10 +90,30 @@ export async function resolveRunInference(
   }
 
   const candidates: Array<{
-    level: "role" | "bot";
+    level: "routine" | "routine_default" | "role" | "bot";
     settings: ServerInferenceSettings;
   }> = [];
 
+  if (routineModel?.inferenceProvider && routineModel.inferenceModel) {
+    candidates.push({
+      level: "routine",
+      settings: {
+        providerId: routineModel.inferenceProvider,
+        modelId: routineModel.inferenceModel,
+        reasoning: safeReasoning(routineModel.inferenceReasoning, globalInference.reasoning),
+      },
+    });
+  }
+  if (routineDefaultModel?.providerId && routineDefaultModel.modelId) {
+    candidates.push({
+      level: "routine_default",
+      settings: {
+        providerId: routineDefaultModel.providerId,
+        modelId: routineDefaultModel.modelId,
+        reasoning: safeReasoning(routineDefaultModel.reasoning, globalInference.reasoning),
+      },
+    });
+  }
   if (turnModel?.providerId && turnModel.modelId) {
     candidates.push({
       level: "role",
@@ -98,7 +136,7 @@ export async function resolveRunInference(
   }
 
   let firstFailure: {
-    level: "role" | "bot";
+    level: "routine" | "routine_default" | "role" | "bot";
     providerId: string;
     modelId: string;
     reason: string;
@@ -112,7 +150,7 @@ export async function resolveRunInference(
         fallback: firstFailure
           ? {
               fromLevel: firstFailure.level,
-              toLevel: candidate.level === "role" ? "bot" : candidate.level,
+              toLevel: candidate.level === "routine" ? "routine_default" : candidate.level,
               requestedProviderId: firstFailure.providerId,
               requestedModelId: firstFailure.modelId,
               reason: firstFailure.reason,
@@ -142,6 +180,30 @@ export async function resolveRunInference(
       : null,
     source: "global",
   };
+}
+
+/**
+ * Resolves the model for background utility inference (memory extraction, voice narration, digests).
+ * Uses the configured `utilityModel` when available, otherwise falls back to `fallback`.
+ */
+export async function resolveUtilityInference(input: {
+  utilityModel?: {
+    providerId?: string | null;
+    modelId?: string | null;
+    reasoning?: string | null;
+  } | null;
+  fallback: ServerInferenceSettings;
+  checkAvailability: ModelAvailabilityChecker;
+}): Promise<ServerInferenceSettings> {
+  const { utilityModel, fallback, checkAvailability } = input;
+  if (!utilityModel?.providerId || !utilityModel.modelId) return fallback;
+  const candidate: ServerInferenceSettings = {
+    providerId: utilityModel.providerId,
+    modelId: utilityModel.modelId,
+    reasoning: safeReasoning(utilityModel.reasoning, fallback.reasoning),
+  };
+  const check = await checkAvailability(candidate);
+  return check.available ? candidate : fallback;
 }
 
 /** Checks model availability against the computer's /health/authenticated?model=... endpoint. */

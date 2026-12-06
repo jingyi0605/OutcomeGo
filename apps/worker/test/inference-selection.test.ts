@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { checkComputerModelAvailable, resolveRunInference } from "../src/inference-selection";
+import {
+  checkComputerModelAvailable,
+  resolveRunInference,
+  resolveUtilityInference,
+} from "../src/inference-selection";
 
 const globalInference = {
   providerId: "openai-codex",
@@ -157,4 +161,160 @@ test("checkComputerModelAvailable detects unauthenticated or missing models from
       })) as unknown as typeof fetch
   );
   expect(ready).toEqual({ available: true });
+});
+
+test("resolveRunInference prioritizes routine override > global routine default > bot > global with fallbacks", async () => {
+  const available = async () => ({ available: true });
+
+  // Per-routine override beats routine default and bot model.
+  const perRoutine = await resolveRunInference({
+    routineModel: {
+      inferenceProvider: "anthropic",
+      inferenceModel: "claude-sonnet-4",
+      inferenceReasoning: "low",
+    },
+    routineDefaultModel: {
+      providerId: "openai",
+      modelId: "gpt-5-mini",
+      reasoning: "minimal",
+    },
+    botModel: {
+      inferenceProvider: "openrouter",
+      inferenceModel: "google/gemini-2.5-pro",
+      inferenceReasoning: "high",
+    },
+    globalInference,
+    checkAvailability: available,
+  });
+  expect(perRoutine).toEqual({
+    settings: { providerId: "anthropic", modelId: "claude-sonnet-4", reasoning: "low" },
+    fallback: null,
+    source: "routine",
+  });
+
+  // Global routine default beats bot model when routine itself has no override.
+  const routineDefault = await resolveRunInference({
+    routineDefaultModel: {
+      providerId: "openai",
+      modelId: "gpt-5-mini",
+      reasoning: "low",
+    },
+    botModel: {
+      inferenceProvider: "openrouter",
+      inferenceModel: "google/gemini-2.5-pro",
+      inferenceReasoning: "high",
+    },
+    globalInference,
+    checkAvailability: available,
+  });
+  expect(routineDefault).toEqual({
+    settings: { providerId: "openai", modelId: "gpt-5-mini", reasoning: "low" },
+    fallback: null,
+    source: "routine_default",
+  });
+
+  // Subagent spawned inside a routine inherits parentRun even if routineModel is passed.
+  const subagentInRoutine = await resolveRunInference({
+    parentRun: {
+      inferenceProvider: "anthropic",
+      inferenceModel: "claude-sonnet-4",
+      inferenceReasoning: "low",
+    },
+    routineModel: {
+      inferenceProvider: "openai",
+      inferenceModel: "gpt-5",
+      inferenceReasoning: "high",
+    },
+    globalInference,
+    checkAvailability: available,
+  });
+  expect(subagentInRoutine.source).toBe("parent");
+  expect(subagentInRoutine.settings.modelId).toBe("claude-sonnet-4");
+
+  // Unavailable per-routine override falls back to global routine default.
+  const routineToDefault = await resolveRunInference({
+    routineModel: {
+      inferenceProvider: "anthropic",
+      inferenceModel: "retired-routine-model",
+      inferenceReasoning: "high",
+    },
+    routineDefaultModel: {
+      providerId: "openai",
+      modelId: "gpt-5-mini",
+      reasoning: "low",
+    },
+    globalInference,
+    checkAvailability: async (candidate) =>
+      candidate.modelId === "retired-routine-model"
+        ? { available: false, reason: "Model retired" }
+        : { available: true },
+  });
+  expect(routineToDefault).toEqual({
+    settings: { providerId: "openai", modelId: "gpt-5-mini", reasoning: "low" },
+    fallback: {
+      fromLevel: "routine",
+      toLevel: "routine_default",
+      requestedProviderId: "anthropic",
+      requestedModelId: "retired-routine-model",
+      reason: "Model retired",
+    },
+    source: "routine_default",
+  });
+
+  // Unavailable routine default falls back to bot model.
+  const defaultToBot = await resolveRunInference({
+    routineDefaultModel: {
+      providerId: "openai",
+      modelId: "missing-default",
+      reasoning: "low",
+    },
+    botModel: {
+      inferenceProvider: "openrouter",
+      inferenceModel: "google/gemini-2.5-pro",
+      inferenceReasoning: "medium",
+    },
+    globalInference,
+    checkAvailability: async (candidate) =>
+      candidate.modelId === "missing-default"
+        ? { available: false, reason: "Provider disconnected" }
+        : { available: true },
+  });
+  expect(defaultToBot).toEqual({
+    settings: { providerId: "openrouter", modelId: "google/gemini-2.5-pro", reasoning: "medium" },
+    fallback: {
+      fromLevel: "routine_default",
+      toLevel: "bot",
+      requestedProviderId: "openai",
+      requestedModelId: "missing-default",
+      reason: "Provider disconnected",
+    },
+    source: "bot",
+  });
+});
+
+test("resolveUtilityInference uses configured utilityModel when available and falls back otherwise", async () => {
+  const chosen = await resolveUtilityInference({
+    utilityModel: { providerId: "openrouter", modelId: "openai/gpt-4.1-mini", reasoning: "off" },
+    fallback: globalInference,
+    checkAvailability: async () => ({ available: true }),
+  });
+  expect(chosen).toEqual({
+    providerId: "openrouter",
+    modelId: "openai/gpt-4.1-mini",
+    reasoning: "off",
+  });
+
+  const fallenBack = await resolveUtilityInference({
+    utilityModel: { providerId: "openrouter", modelId: "openai/gpt-4.1-mini", reasoning: "off" },
+    fallback: globalInference,
+    checkAvailability: async () => ({ available: false, reason: "Key revoked" }),
+  });
+  expect(fallenBack).toEqual(globalInference);
+
+  const unset = await resolveUtilityInference({
+    utilityModel: null,
+    fallback: globalInference,
+    checkAvailability: async () => ({ available: true }),
+  });
+  expect(unset).toEqual(globalInference);
 });
