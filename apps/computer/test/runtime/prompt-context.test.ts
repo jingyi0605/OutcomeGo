@@ -246,16 +246,18 @@ test("Task, Stop and web schemas ride in the catalog without an extra discovery 
 
   const tools = new RuntimeTools({} as never, "http://127.0.0.1", "fixture", "/tmp", "/tmp");
   const turn = { requestSource: "turn", runtimeProfile: "agent", subagentType: null, pluginNamespaces: [] } as unknown as ActiveTurn;
+  const direct = tools.customTools(turn);
+  const promoted = direct.filter((tool) => ["StopSubagent", "Task", "WebFetch", "WebSearch"].includes(tool.name));
+  expect(promoted.map((tool) => tool.name).sort()).toEqual(["StopSubagent", "Task", "WebFetch", "WebSearch"]);
+  expect(JSON.stringify(promoted.find((tool) => tool.name === "Task")!.parameters)).toContain("subagent_type");
+  // A quick lookup is one direct call away too: promoting these schemas to top-level tools avoids CallDynamicTool wrappers and raw-text leaks.
+  expect(JSON.stringify(promoted.find((tool) => tool.name === "WebSearch")!.parameters)).toContain("search_term");
+  expect(JSON.stringify(promoted.find((tool) => tool.name === "WebFetch")!.parameters)).toContain("url");
+  const stop = promoted.find(tool => tool.name === "StopSubagent")!;
+  expect(JSON.stringify(stop.parameters)).toContain("all");
   const cursor = tools.contextCatalog(turn).find((namespace) => namespace.name === "cursor")!;
-  const preloaded = cursor.tools.filter((tool) => tool.inputSchema !== undefined);
-  expect(preloaded.map((tool) => tool.name).sort()).toEqual(["StopSubagent", "Task", "WebFetch", "WebSearch"]);
-  expect(JSON.stringify(preloaded.find((tool) => tool.name === "Task")!.inputSchema)).toContain("subagent_type");
-  // A quick lookup is one call away too: without these schemas the main agent handed one-question research to an executor.
-  expect(JSON.stringify(preloaded.find((tool) => tool.name === "WebSearch")!.inputSchema)).toContain("search_term");
-  expect(JSON.stringify(preloaded.find((tool) => tool.name === "WebFetch")!.inputSchema)).toContain("url");
-  const stop = preloaded.find(tool => tool.name === "StopSubagent")!;
-  expect(JSON.stringify(stop.inputSchema)).toContain("all");
-  expect(renderDynamicToolCatalog([cursor])).toContain('"tool":"StopSubagent"');
+  expect(cursor.tools.filter((tool) => tool.inputSchema !== undefined)).toEqual([]);
+  expect(renderDynamicToolCatalog([cursor])).not.toContain('"tool":"StopSubagent"');
 });
 
 const group = { requestSource: "agent", subagentType: null, groupTurn: true } as const;

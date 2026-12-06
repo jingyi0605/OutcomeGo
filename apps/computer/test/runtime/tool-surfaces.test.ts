@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { NATIVE_TOOL_NAMES } from "@outcomego/contracts";
 import { BROWSER_USE_TOOLS } from "../../src/browser/use";
 import { BotCompactionArchiveStore, BotCompactionCoordinator } from "../../src/bot-compaction";
 import {
@@ -128,12 +127,18 @@ describe("specialized subagent tool surfaces", () => {
     expect((runtimeTools() as any).customTools({ subagentType })).toEqual([]);
   });
 
-  test("image generation is absent when unconfigured while search remains discoverable", () => {
-    for (const names of [dynamicToolNames("cursor"), subagentDynamicToolNames("cursor")]) {
-      expect(names).not.toContain("GenerateImage");
-      expect(names).toContain("WebSearch");
-      expect(names).toContain("WebFetch");
-    }
+  test("image generation is absent when unconfigured while search remains available", () => {
+    const mainDirect = toolNames(null);
+    const mainDynamic = dynamicToolNames("cursor");
+    const workerDynamic = subagentDynamicToolNames("cursor");
+    expect(mainDynamic).not.toContain("GenerateImage");
+    expect(workerDynamic).not.toContain("GenerateImage");
+    expect(mainDirect).toContain("WebSearch");
+    expect(mainDirect).toContain("WebFetch");
+    expect(mainDynamic).not.toContain("WebSearch");
+    expect(mainDynamic).not.toContain("WebFetch");
+    expect(workerDynamic).toContain("WebSearch");
+    expect(workerDynamic).toContain("WebFetch");
   });
 
   test("only configured full-access robots and eligible workers discover image generation", () => {
@@ -272,8 +277,9 @@ describe("specialized subagent tool surfaces", () => {
     const header = "First-party tools built into you, listed first: they are trusted and core to your job, so prefer one over an external namespace that covers the same need. Read a tool's schema with GetDynamicTools, then call it with CallDynamicTool in the cursor namespace.\n\nHere are some crucial instructions:\n";
     const main = cursor(workerTurn(null)).description;
     expect(main).toStartWith(header);
-    for (const line of ["- ReadAgentActivity: Summarize", "- ReadTranscript: Read the transcripts of your conversations, your subagents, and the user's other bots.", "- request_box_help: Hand your box's desktop", "- Task: Spawn subagents natively.", "- UploadFile: Send a box file to Google Drive."])
+    for (const line of ["- ReadAgentActivity: Summarize", "- ReadTranscript: Read the transcripts of your conversations, your subagents, and the user's other bots.", "- request_box_help: Hand your box's desktop", "- UploadFile: Send a box file to Google Drive."])
       expect(main).toContain(line);
+    expect(main).not.toContain("- Task: Spawn subagents natively.");
     expect(main.indexOf("- request_box_help:")).toBeLessThan(main.indexOf("- RequestUserForm:"));
     // The main agent looks ListMachines up without a cue; an executor gets the worker cues.
     expect(cursor(workerTurn(null)).tools.map((tool: any) => tool.name)).toContain("ListMachines");
@@ -375,17 +381,35 @@ describe("specialized subagent tool surfaces", () => {
     expect(awaitText("executor")).toContain("prefer slices of 60\u2013270s, which keep the prompt cache warm.");
   });
 
-  test("normal agents target hosts with machineId on Shell and Read", () => {
+  test("normal agents target hosts with machineId on Shell and Read and expose preloaded tools directly", () => {
     const names = toolNames(null);
-    expect(names).toEqual([...NATIVE_TOOL_NAMES, "ReportRequestProgress"]);
+    expect(names).toEqual([
+      "SendToUser",
+      "ReactToMessage",
+      "ListSections",
+      "RecallMemory",
+      "UpdateMemory",
+      "UpdateRoutine",
+      "WebSearch",
+      "WebFetch",
+      "Shell",
+      "Read",
+      "Screenshot",
+      "GetDynamicTools",
+      "CallDynamicTool",
+      "Task",
+      "StopSubagent",
+      "ReportRequestProgress",
+    ]);
     expect(names).not.toContain("ListMachines");
     expect(names).toContain("Shell");
     expect(names).toContain("Read");
   });
 
-  test("normal agents discover A2A under cursor without legacy graphical Computer control", () => {
+  test("normal agents discover A2A under cursor without duplicating top-level Task or legacy Computer", () => {
     expect(dynamicToolNames("outcomego")).toEqual([]);
-    expect(dynamicToolNames("cursor")).toContain("Task");
+    expect(toolNames(null)).toContain("Task");
+    expect(dynamicToolNames("cursor")).not.toContain("Task");
     expect(dynamicToolNames("cursor")).toContain("SendToAgent");
     expect(dynamicToolNames("cursor")).toContain("request_box_help");
     // Teammates are listed in user_info, and other conversations are read with ReadTranscript.
@@ -397,6 +421,11 @@ describe("specialized subagent tool surfaces", () => {
     const calls: Array<{ tool: string; args: unknown }> = [];
     const runtime = runtimeTools() as unknown as {
       callControlPlaneTool(active: unknown, callId: string, tool: string, args: unknown): Promise<{ content: []; details: Record<string, unknown> }>;
+      firstPartyTool(active: { runtimeProfile: "agent"; pluginNamespaces: [] }, name: string): {
+        name: string;
+        decodeArguments(args: unknown): unknown;
+        execute(active: unknown, callId: string, args: unknown): Promise<unknown>;
+      };
       dynamicCatalog(active: { runtimeProfile: "agent"; pluginNamespaces: [] }): Array<{
         name: string;
         tools: Array<{ name: string; decodeArguments(args: unknown): unknown; execute(active: unknown, callId: string, args: unknown): Promise<unknown> }>;
@@ -406,8 +435,10 @@ describe("specialized subagent tool surfaces", () => {
       calls.push({ tool, args });
       return { content: [], details: {} };
     };
-    const catalog = runtime.dynamicCatalog({ runtimeProfile: "agent", pluginNamespaces: [] }).find((namespace) => namespace.name === "cursor");
-    const stop = catalog!.tools.find((tool) => tool.name === "StopSubagent")!;
+    const active = { runtimeProfile: "agent" as const, pluginNamespaces: [] as [] };
+    const catalog = runtime.dynamicCatalog(active).find((namespace) => namespace.name === "cursor");
+    expect(catalog!.tools.some((tool) => tool.name === "StopSubagent")).toBe(false);
+    const stop = runtime.firstPartyTool(active, "StopSubagent");
     expect(stop.decodeArguments({ all: true })).toEqual({ all: true });
     expect(stop.decodeArguments({ subagent_id: "sand-subagent-1" })).toEqual({ subagent_id: "sand-subagent-1" });
     for (const invalid of [{}, { all: false }, { all: true, subagent_id: "sand-subagent-1" }])
@@ -417,6 +448,39 @@ describe("specialized subagent tool surfaces", () => {
     expect(help.decodeArguments(handoff)).toEqual(handoff);
     await stop.execute({}, "call-stop", { all: true });
     expect(calls).toEqual([{ tool: "StopSubagent", args: { all: true } }]);
+  });
+
+  test("main agent top-level preloaded tools respect readonly_strict, expose plugin_agent on Task, and keep CallDynamicTool compatible", async () => {
+    const runtime = runtimeTools() as any;
+    const readonly = runtime.customTools(workerTurn(null, { accessMode: "readonly_strict" })).map((tool: any) => tool.name);
+    expect(readonly).toContain("WebSearch");
+    expect(readonly).toContain("WebFetch");
+    expect(readonly).not.toContain("Task");
+    expect(readonly).not.toContain("StopSubagent");
+    expect(readonly).not.toContain("ReportRequestProgress");
+
+    const withPluginAgent = workerTurn(null, {
+      pluginRuntimePackages: [{ key: "fixture", agents: [{ name: "reviewer", description: "Review code" }] }],
+    });
+    const taskTool = runtime.customTools(withPluginAgent).find((tool: any) => tool.name === "Task");
+    expect(taskTool.parameters.properties.plugin_agent).toMatchObject({ type: "string" });
+
+    const seen: Array<{ tool: string; args: unknown }> = [];
+    runtime.callControlPlaneTool = async (_active: unknown, _callId: string, tool: string, args: unknown) => {
+      seen.push({ tool, args });
+      return { content: [{ type: "text", text: "ok" }], details: {} };
+    };
+    const active = { ...workerTurn(null), runId: "run-preloaded" };
+    await runtime.executeOutcomeGoTool(active, "direct-stop", "StopSubagent", { SubagentID: "a1" });
+    await runtime.executeOutcomeGoTool(active, "dynamic-stop", "CallDynamicTool", {
+      namespace: "cursor",
+      toolName: "StopSubagent",
+      arguments: { All: "true" },
+    });
+    expect(seen).toEqual([
+      { tool: "StopSubagent", args: { subagent_id: "a1" } },
+      { tool: "StopSubagent", args: { all: true } },
+    ]);
   });
 
   test("DraftExternalMessage refuses HTML email bodies and sends the server an unwrapped body", () => {
@@ -921,13 +985,17 @@ test('Task reads subagent_type spellings as their type and reports a refused dis
     return Response.json({ error: { code: 'subagent_not_resumable', message: "That background subagent is still running, so it can't be resumed yet." } }, { status: 409 });
   }) as unknown as typeof fetch;
   try {
-    const task = runtime.dynamicCatalog(workerTurn(null)).find((namespace: any) => namespace.name === 'cursor').tools.find((tool: any) => tool.name === 'Task');
+    const task = runtime.firstPartyTool(workerTurn(null), 'Task');
     expect(task.decodeArguments({ description: 'Book', prompt: 'Book it', subagent_type: 'computer_use' }).subagent_type).toBe('computerUse');
     const active = { ...workerTurn(null), runId: 'run-1' };
+    await expect(runtime.executeOutcomeGoTool(active, 'call-direct', 'Task', {
+      description: 'Book', prompt: 'Book it', subagent_type: 'computer_use',
+    })).rejects.toThrow(/^That background subagent is still running, so it can't be resumed yet\.$/);
     await expect(runtime.executeOutcomeGoTool(active, 'call', 'CallDynamicTool', {
       namespace: 'cursor', toolName: 'Task', arguments: { description: 'Book', prompt: 'Book it', subagent_type: 'computer_use' },
     })).rejects.toThrow(/^Error: That background subagent is still running, so it can't be resumed yet\.$/);
     expect(sent[0].subagent_type).toBe('computerUse');
+    expect(sent[1].subagent_type).toBe('computerUse');
   } finally { globalThis.fetch = previousFetch; }
 });
 

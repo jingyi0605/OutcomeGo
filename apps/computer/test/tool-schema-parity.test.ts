@@ -45,8 +45,9 @@ describe("captured tool contract wiring", () => {
       { name: "quick", description: "Small jobs", providerId: "openai", modelId: "fixture", reasoning: "low" as const },
     ] };
     const active = { runtimeProfile: "agent", pluginNamespaces: [], taskConfiguration } as unknown as ActiveTurn;
-    const task = (runtime as any).dynamicCatalog(active).flatMap((namespace: any) => namespace.tools).find((tool: any) => tool.name === "Task");
-    expect(task.inputSchema).toEqual(taskToolContract(taskConfiguration).inputSchema);
+    const task = runtime.customTools(active).find((tool) => tool.name === "Task")!;
+    expect(task.parameters).toEqual(taskToolContract(taskConfiguration).inputSchema);
+    expect((runtime as any).dynamicCatalog(active).flatMap((namespace: any) => namespace.tools).some((tool: any) => tool.name === "Task")).toBe(false);
     const userInfo = enrichUserInfo("<user_info></user_info>", { cwd: "/tmp", catalog: null, taskConfiguration });
     expect(userInfo).toContain("computerUse: Delegate a self-contained browser or desktop task");
     // Worker inference is server-controlled; profiles are not model-selectable.
