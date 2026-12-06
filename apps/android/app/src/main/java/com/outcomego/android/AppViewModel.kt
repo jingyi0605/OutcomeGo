@@ -40,7 +40,12 @@ import com.outcomego.features.CHANNEL_LIBRARY_PIN_LIMIT
 import com.outcomego.features.ChannelLibraryItem
 import com.outcomego.features.ChannelLibraryState
 import com.outcomego.features.FeatureGateway
+import com.outcomego.android.data.botInferenceFallback
+import com.outcomego.android.data.botModelSelection
+import com.outcomego.android.data.imageGenerationEnabled
 import com.outcomego.features.ImageGenerationSettings
+import com.outcomego.features.InferenceModelSelection
+import com.outcomego.features.ServerInferenceCatalog
 import com.outcomego.features.ImageModelRef
 import com.outcomego.features.ImageTestMode
 import com.outcomego.features.FeatureLoadState
@@ -93,6 +98,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
@@ -1347,11 +1353,43 @@ class AppViewModel @JvmOverloads constructor(
 
     fun setBotImageGeneration(conversation: Conversation, enabled: Boolean) {
         val botId = conversation.botId ?: return
+        val payload = buildJsonObject { put("imageGenerationEnabled", enabled) }
         runConversationMutation {
-            request(
+            val updated = request(
                 HttpMethod.PATCH,
                 "/api/v0/bots/${Uri.encode(botId)}",
-                buildJsonObject { put("imageGenerationEnabled", enabled) },
+                payload,
+            )
+            applyLocalBotUpdate(conversation.id, updated, payload)
+        }
+    }
+
+    suspend fun loadServerInferenceSettings(providerId: String? = null): Result<ServerInferenceCatalog> =
+        activeFeatureGateway.loadServerInferenceSettings(providerId)
+
+    suspend fun setBotModel(conversation: Conversation, model: InferenceModelSelection?): Result<Unit> {
+        val botId = conversation.botId ?: return Result.failure(IllegalArgumentException("Bot is unavailable."))
+        val payload = buildBotModelPayload(model)
+        return runCatching {
+            val updated = request(
+                HttpMethod.PATCH,
+                "/api/v0/bots/${Uri.encode(botId)}",
+                payload,
+            )
+            applyLocalBotUpdate(conversation.id, updated, payload)
+            loadDirectory()
+        }
+    }
+
+    private fun applyLocalBotUpdate(conversationId: String, updated: JsonObject, payload: JsonObject) {
+        mutableState.update { state ->
+            state.copy(
+                conversations = state.conversations.map { row ->
+                    if (row.id == conversationId) row.applyBotUpdate(updated, payload) else row
+                },
+                hiddenConversations = state.hiddenConversations.map { row ->
+                    if (row.id == conversationId) row.applyBotUpdate(updated, payload) else row
+                },
             )
         }
     }
@@ -2401,6 +2439,18 @@ internal fun buildUpdateBotPayload(
     }
 }
 
+internal fun buildBotModelPayload(model: InferenceModelSelection?): JsonObject = buildJsonObject {
+    if (model == null) {
+        put("model", JsonNull)
+    } else {
+        put("model", buildJsonObject {
+            put("providerId", model.providerId.trim())
+            put("modelId", model.modelId.trim())
+            model.reasoning?.trim()?.takeIf { it.isNotBlank() }?.let { put("reasoning", it) }
+        })
+    }
+}
+
 internal fun Conversation.applyBotUpdate(updated: JsonObject, payload: JsonObject): Conversation {
     fun field(name: String): String? = updated[name]?.jsonPrimitive?.contentOrNull
     val nextName = field("name")?.takeIf(String::isNotBlank)
@@ -2409,6 +2459,23 @@ internal fun Conversation.applyBotUpdate(updated: JsonObject, payload: JsonObjec
         ?: title
     val nextHasAvatar = updated["hasAvatar"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()
         ?: if ("icon" in payload || "color" in payload) false else hasAvatar
+    val nextImageGenerationEnabled = updated.imageGenerationEnabled()
+        ?: payload.imageGenerationEnabled()
+        ?: imageGenerationEnabled
+    val nextBotModel = when {
+        "model" in updated -> updated.botModelSelection("model")
+        "model" in payload -> payload.botModelSelection("model")
+        else -> botModel
+    }
+    val nextBotEffectiveModel = when {
+        "effectiveModel" in updated -> updated.botModelSelection("effectiveModel")
+        else -> botEffectiveModel
+    }
+    val nextBotInferenceFallback = when {
+        "inferenceFallback" in updated -> updated.botInferenceFallback()
+        "model" in updated || "model" in payload -> null
+        else -> botInferenceFallback
+    }
     return copy(
         title = nextName,
         botTitle = field("title") ?: payload["title"]?.jsonPrimitive?.contentOrNull ?: botTitle,
@@ -2419,5 +2486,9 @@ internal fun Conversation.applyBotUpdate(updated: JsonObject, payload: JsonObjec
         avatarColor = field("color") ?: payload["color"]?.jsonPrimitive?.contentOrNull ?: avatarColor,
         hasAvatar = nextHasAvatar,
         avatarPath = if (nextHasAvatar) avatarPath else null,
+        imageGenerationEnabled = nextImageGenerationEnabled,
+        botModel = nextBotModel,
+        botEffectiveModel = nextBotEffectiveModel,
+        botInferenceFallback = nextBotInferenceFallback,
     )
 }

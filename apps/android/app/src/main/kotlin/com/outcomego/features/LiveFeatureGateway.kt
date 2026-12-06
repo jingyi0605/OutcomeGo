@@ -504,7 +504,12 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
     }
 
     override suspend fun listProviderConnections(): Result<List<ProviderConnection>> = runCatching {
-        client.request(HttpMethod.GET, "/api/v0/server-settings").providerList()
+        client.request(HttpMethod.GET, SERVER_SETTINGS_PATH).serverInferenceCatalog().providers
+    }
+
+    override suspend fun loadServerInferenceSettings(providerId: String?): Result<ServerInferenceCatalog> = runCatching {
+        val path = if (providerId.isNullOrBlank()) SERVER_SETTINGS_PATH else "$SERVER_SETTINGS_PATH?provider=${segment(providerId)}"
+        client.request(HttpMethod.GET, path).serverInferenceCatalog()
     }
 
     override suspend fun saveProvider(provider: ProviderConnection, apiKey: String?): Result<ProviderConnection> = runCatching {
@@ -739,8 +744,8 @@ private fun Map<String, String>.toJson() = buildJsonObject { forEach { (key, val
 
 private fun ProviderConnection.toJson() = buildJsonObject {
     put("providerId", id)
-    put("model", selectedModel.orEmpty())
-    put("reasoning", selectedReasoning.orEmpty())
+    put("modelId", selectedModel.orEmpty())
+    put("reasoning", selectedReasoning?.takeIf { it.isNotBlank() } ?: "medium")
 }
 
 private fun AppSettings.toJson() = buildJsonObject {
@@ -923,11 +928,77 @@ private fun oauthState(url: String): String? = runCatching {
         ?.let { URLDecoder.decode(it, "UTF-8") }
 }.getOrNull()
 
-private fun JsonObject.providerList(): List<ProviderConnection> = array("providers").mapNotNull { it.jsonObjectOrNull()?.let { row ->
-    val models = row.array("models").mapNotNull { model -> model.jsonObjectOrNull()?.string("modelId", "id", "name") ?: model.jsonPrimitive.contentOrNull }
-    val reasoning = row.array("reasoningLevels").mapNotNull { level -> level.jsonObjectOrNull()?.string("id", "name") ?: level.jsonPrimitive.contentOrNull }
-    ProviderConnection(row.string("id", "providerId"), row.string("name"), row.boolean("connected"), if (row.string("authType") == "oauth") AuthMode.OAuth else AuthMode.ApiKey, row.boolean("apiKeySaved"), models, row.string("model", "selectedModel").ifBlank { null }, reasoning, row.string("reasoning", "selectedReasoning").ifBlank { null }, row.string("error").ifBlank { null }, row.string("authorizationUrl").ifBlank { null }, custom = row.boolean("custom"), icon = row.string("icon").ifBlank { null })
-} }
+private fun JsonObject.serverInferenceCatalog(): ServerInferenceCatalog {
+    val inferenceObj = objectAt("inference")
+    val inference = InferenceModelSelection(
+        providerId = inferenceObj.string("providerId"),
+        modelId = inferenceObj.string("modelId"),
+        reasoning = inferenceObj.string("reasoning").ifBlank { null },
+    )
+    val modelProviderId = string("modelProviderId").ifBlank { inference.providerId }
+    val topModels = array("models").mapNotNull { element ->
+        val entry = element.jsonObjectOrNull() ?: return@mapNotNull null
+        val id = entry.string("modelId", "id")
+        if (id.isBlank()) return@mapNotNull null
+        InferenceModelOption(
+            providerId = entry.string("providerId").ifBlank { modelProviderId },
+            modelId = id,
+            name = entry.string("name").ifBlank { id },
+            reasoning = entry.boolean("reasoning"),
+            reasoningLevels = entry.array("reasoningLevels").mapNotNull { level ->
+                level.jsonObjectOrNull()?.string("id", "name") ?: level.jsonPrimitive.contentOrNull
+            },
+            defaultReasoningLevel = entry.string("defaultReasoningLevel").ifBlank { "off" },
+            recommended = entry.boolean("recommended"),
+        )
+    }
+    val providers = array("providers").mapNotNull { element ->
+        val row = element.jsonObjectOrNull() ?: return@mapNotNull null
+        val id = row.string("id", "providerId")
+        val rowModels = row.array("models").mapNotNull { model ->
+            model.jsonObjectOrNull()?.string("modelId", "id", "name") ?: model.jsonPrimitive.contentOrNull
+        }
+        val providerTopModels = topModels.filter { it.providerId == id }
+        val models = if (rowModels.isNotEmpty()) rowModels else providerTopModels.map { it.modelId }
+        val selectedModel = row.string("modelId", "model", "selectedModel").ifBlank {
+            if (inference.providerId == id) inference.modelId.ifBlank { null } else null
+        }
+        val matchedModel = providerTopModels.firstOrNull { it.modelId == selectedModel } ?: providerTopModels.firstOrNull()
+        val rowReasoning = row.array("reasoningLevels").mapNotNull { level ->
+            level.jsonObjectOrNull()?.string("id", "name") ?: level.jsonPrimitive.contentOrNull
+        }
+        val reasoning = if (rowReasoning.isNotEmpty()) rowReasoning else matchedModel?.reasoningLevels.orEmpty()
+        val selectedReasoning = row.string("reasoning", "selectedReasoning").ifBlank {
+            if (inference.providerId == id) inference.reasoning else matchedModel?.defaultReasoningLevel
+        }
+        val authType = row.string("authType").ifBlank {
+            row.array("authMethods").firstOrNull()?.jsonObjectOrNull()?.string("type").orEmpty()
+        }
+        ProviderConnection(
+            id = id,
+            name = row.string("name"),
+            connected = row.boolean("connected"),
+            authMode = if (authType == "oauth") AuthMode.OAuth else AuthMode.ApiKey,
+            apiKeySaved = row.boolean("apiKeySaved") || (row.boolean("connected") && authType == "api_key"),
+            models = models,
+            selectedModel = selectedModel,
+            reasoningLevels = reasoning,
+            selectedReasoning = selectedReasoning,
+            error = row.string("error").ifBlank { null },
+            authorizationUrl = row.string("authorizationUrl").ifBlank { null },
+            custom = row.boolean("custom"),
+            icon = row.string("icon").ifBlank { null },
+            modelStatus = row.string("modelStatus").ifBlank { null },
+            modelMessage = row.string("modelMessage").ifBlank { null },
+        )
+    }
+    return ServerInferenceCatalog(
+        inference = inference,
+        providers = providers,
+        models = topModels,
+        modelProviderId = modelProviderId,
+    )
+}
 
 private fun JsonObject.authFinished(): Boolean = string("status") in setOf("connected", "failed", "cancelled")
 

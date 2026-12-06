@@ -1,6 +1,8 @@
 package com.outcomego.android.data
 
 import com.outcomego.features.Attachment
+import com.outcomego.features.InferenceFallbackInfo
+import com.outcomego.features.InferenceModelSelection
 import com.outcomego.features.Reaction
 import com.outcomego.features.RichMessage
 import kotlinx.serialization.json.JsonElement
@@ -41,6 +43,9 @@ data class Conversation(
     val working: Boolean = false,
     val notificationsMuted: Boolean = false,
     val imageGenerationEnabled: Boolean? = null,
+    val botModel: InferenceModelSelection? = null,
+    val botEffectiveModel: InferenceModelSelection? = null,
+    val botInferenceFallback: InferenceFallbackInfo? = null,
     val notificationState: ConversationNotificationState? = null,
 ) {
     /** Text shown under the title: the latest message, else the bot/channel description. */

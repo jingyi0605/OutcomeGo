@@ -4,6 +4,8 @@ import android.content.Context
 import android.provider.OpenableColumns
 import android.net.Uri
 import com.outcomego.features.Attachment
+import com.outcomego.features.InferenceFallbackInfo
+import com.outcomego.features.InferenceModelSelection
 import com.outcomego.features.Reaction
 import com.outcomego.features.RichFormField
 import com.outcomego.features.RichMessage
@@ -232,6 +234,9 @@ class HttpMobileGateway(context: Context) :
                     isBot = true,
                     notificationsEnabled = bot.boolean("notificationsEnabled", true),
                     imageGenerationEnabled = bot.imageGenerationEnabled(),
+                    botModel = bot.botModelSelection("model"),
+                    botEffectiveModel = bot.botModelSelection("effectiveModel"),
+                    botInferenceFallback = bot.botInferenceFallback(),
                     botIcon = bot.string("icon"),
                     botInstructions = bot.string("instructions"),
                     botVoice = bot.string("voice"),
@@ -558,6 +563,9 @@ class HttpMobileGateway(context: Context) :
                     notificationsEnabled = bot?.boolean("notificationsEnabled", true) ?: true,
                     notificationState = channel.objectAt("notificationState").conversationNotificationState(),
                     imageGenerationEnabled = bot?.imageGenerationEnabled(),
+                    botModel = bot?.botModelSelection("model"),
+                    botEffectiveModel = bot?.botModelSelection("effectiveModel"),
+                    botInferenceFallback = bot?.botInferenceFallback(),
                     botIcon = bot?.string("icon").orEmpty(),
                     botInstructions = bot?.string("instructions").orEmpty(),
                     botVoice = bot?.string("voice").orEmpty(),
@@ -877,6 +885,31 @@ private fun JsonElement.jsonObjectOrNull(): JsonObject? = runCatching { jsonObje
 
 internal fun JsonObject.imageGenerationEnabled(): Boolean? =
     (this["imageGenerationEnabled"] as? JsonPrimitive)?.booleanOrNull
+
+internal fun JsonObject.botModelSelection(field: String = "model"): InferenceModelSelection? {
+    val obj = this[field]?.jsonObjectOrNull() ?: return null
+    val providerId = obj.string("providerId")
+    val modelId = obj.string("modelId")
+    if (providerId.isBlank() || modelId.isBlank()) return null
+    return InferenceModelSelection(
+        providerId = providerId,
+        modelId = modelId,
+        reasoning = obj.string("reasoning").ifBlank { null },
+    )
+}
+
+internal fun JsonObject.botInferenceFallback(): InferenceFallbackInfo? {
+    val obj = this["inferenceFallback"]?.jsonObjectOrNull() ?: return null
+    val reason = obj.string("reason")
+    if (reason.isBlank()) return null
+    return InferenceFallbackInfo(
+        fromLevel = obj.string("fromLevel"),
+        toLevel = obj.string("toLevel"),
+        requestedProviderId = obj.string("requestedProviderId"),
+        requestedModelId = obj.string("requestedModelId"),
+        reason = reason,
+    )
+}
 private fun JsonElement.jsonArrayOrEmpty(): List<JsonElement>? = runCatching { jsonArray }.getOrNull()
 
 internal fun JsonObject.conversationNotificationState(): ConversationNotificationState? {
