@@ -1,4 +1,4 @@
-import { parseGroupMentions } from "@outcomego/messaging";
+import { parseGroupMentions, replyQuoteText } from "@outcomego/messaging";
 import { metadataRecord } from "../service-utils";
 
 export type ReplyTarget = {
@@ -20,13 +20,14 @@ export const replyGoalHint = (reply: ReplyTarget): string => {
   return typeof card.outcomeId === "string" ? `; goal notice for Outcome ${card.outcomeId}` : "";
 };
 
+export const formatReplyContext = (reply: ReplyTarget): string =>
+  `[In reply to ${messageAddress(reply)}: ${JSON.stringify(replyQuoteText(reply))}${replyGoalHint(reply)}]`;
+
 /** As in the reference, the address and each leading note sit on their own line above the message. */
 export const formatUserPrompt = (address: string, content: string, reply?: ReplyTarget | null) =>
   [
     `[${address}]`,
-    ...(reply
-      ? [`[In reply to ${messageAddress(reply)}: ${JSON.stringify(reply.content)}${replyGoalHint(reply)}]`]
-      : []),
+    ...(reply ? [formatReplyContext(reply)] : []),
     ...(content ? [content] : []),
   ].join("\n");
 

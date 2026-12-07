@@ -21,7 +21,7 @@ const ASSET_KINDS: ReadonlySet<AssetKind> = new Set([
   "file",
 ]);
 
-export const messageMetadata = (message: ChannelMessageView): Record<string, unknown> =>
+export const messageMetadata = (message: { metadata: unknown }): Record<string, unknown> =>
   message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
     ? (message.metadata as Record<string, unknown>)
     : {};
@@ -67,7 +67,7 @@ export const parseAssetRef = (candidate: unknown): AssetRef | null => {
   };
 };
 
-export const messageAssets = (message: ChannelMessageView): AssetRef[] => {
+export const messageAssets = (message: { metadata: unknown }): AssetRef[] => {
   const metadata = messageMetadata(message);
   const candidates = [
     ...(Array.isArray(metadata.attachments) ? metadata.attachments : []),
@@ -83,6 +83,9 @@ export const messageAssets = (message: ChannelMessageView): AssetRef[] => {
     return [asset];
   });
 };
+
+export const replyQuoteText = (message: { content: string; metadata: unknown }): string =>
+  message.content.trim() ? message.content : messageAssets(message).map((asset) => asset.fileName).join(", ");
 
 export const messageStagedAttachments = (
   message: ChannelMessageView

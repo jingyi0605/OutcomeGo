@@ -54,6 +54,8 @@ export {
 } from "./quiet-revival";
 import { automationContextRoutine, quietRoutineOriginNote, renderQuietRevivalBatchPrompt } from "./quiet-revival";
 import { mediaReviewPrompt, renderMainBoxSection, renderWorkerBoxSection, renderWorkerTimeSection, WORKER_READONLY_LINE, USER_IDENTITY_LINE } from "./worker-prompts";
+import { replyQuoteText } from "@outcomego/product-core/messages";
+export { replyQuoteText };
 import { attachedFilesContext } from "./attachment-context";
 import { listSiblingThreads, renderOtherActiveConversations } from "./sibling-threads";
 import { nextMessageAddress, resolveMessageAddress } from "./message-address";
@@ -1863,7 +1865,7 @@ export class AgentMessaging {
                   sender: reply.sender,
                   senderId: reply.senderBotId,
                   senderName: reply.senderBot?.name,
-                  content: reply.content,
+                  content: replyQuoteText(reply),
                 }
               : null,
           };

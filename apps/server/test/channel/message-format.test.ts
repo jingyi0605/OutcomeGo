@@ -45,6 +45,16 @@ describe("channel message interaction prompts", () => {
     ).toBe('[t18u]\n[In reply to t17s0: "Test 2 received."]\nWhat user prompt do you see?');
   });
 
+  test("quotes filenames for a captionless message with current and legacy attachment metadata", () => {
+    const image = { assetId: "a".repeat(64), fileName: "photo.png", mimeType: "image/png", byteSize: 42, kind: "image" };
+    const pdf = { assetId: "b".repeat(64), fileName: "report.pdf", mimeType: "application/pdf", byteSize: 99, kind: "pdf" };
+    const prompt = formatUserPrompt("t2u", "Compare these", {
+      id: "message-1", sequence: 1n, sender: "user", content: "",
+      metadata: { address: "t1u", attachments: [image, pdf], attachment: image },
+    });
+    expect(prompt).toBe('[t2u]\n[In reply to t1u: "photo.png, report.pdf"]\nCompare these');
+  });
+
   test("uses the hidden reaction wrapper delivered to the authoring agent", () => {
     expect(formatUserReactionPrompt("❤️", "Nothing in the transcripts looks inbound.")).toBe(
       "[SAND_HIDDEN_PROMPT][The user reacted ❤️ to your message: \"Nothing in the transcripts looks inbound.\". You don't need to reply; act on it only if it's useful (e.g. acknowledge, adjust, or continue).][SAND_HIDDEN_PROMPT]"
