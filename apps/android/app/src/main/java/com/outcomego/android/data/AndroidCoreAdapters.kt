@@ -91,8 +91,11 @@ class AndroidMobileStateStore(context: Context) : com.outcomego.mobile.core.Mobi
             .joinToString("") { "%02x".format(it) }
 }
 
-internal fun readTimeoutMillis(path: String): Int =
-    if (path.substringBefore('?') == "$IMAGE_GENERATION_SETTINGS_PATH/test") 135_000 else 35_000
+internal fun readTimeoutMillis(path: String): Int = when (path.substringBefore('?')) {
+    "$IMAGE_GENERATION_SETTINGS_PATH/test" -> 135_000
+    "/api/v0/system/version", "/api/v0/system/update", "/api/v0/system/busy-bots" -> 8_000
+    else -> 35_000
+}
 
 /** Android owns socket, redirect, and timeout policy; the shared core owns request semantics. */
 class AndroidOutcomeGoTransport : OutcomeGoTransport {

@@ -798,6 +798,35 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
         }
     }.onFailure { if (it is CancellationException) throw it }
 
+    override suspend fun loadServerRelease(): Result<com.outcomego.platform.ServerRelease> = runCatching {
+        client.request(HttpMethod.GET, "/api/v0/system/version").serverRelease()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun loadServerUpdateStatus(): Result<com.outcomego.platform.ServerUpdateStatus> = runCatching {
+        client.request(HttpMethod.GET, "/api/v0/system/update").serverUpdateStatus()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun loadBusyBots(): Result<List<com.outcomego.platform.BusyBot>> = runCatching {
+        client.request(HttpMethod.GET, "/api/v0/system/busy-bots").busyBots()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun startServerUpdate(targetVersion: String): Result<com.outcomego.platform.ServerUpdateStatus> =
+        runCatching {
+            val body = buildJsonObject { put("targetVersion", targetVersion) }
+            client.request(HttpMethod.POST, "/api/v0/system/update", body).serverUpdateStatus()
+        }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun setServerUpdateChannel(channel: String): Result<String> = runCatching {
+        val body = buildJsonObject { put("channel", channel) }
+        val response = client.request(HttpMethod.PUT, "/api/v0/system/update-channel", body)
+        response.nullableString("updateChannel")?.takeIf { it == "stable" || it == "beta" } ?: channel
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun stopBot(botId: String): Result<Unit> = runCatching {
+        client.request(HttpMethod.POST, "/api/v0/bots/${segment(botId)}/stop")
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
     override suspend fun saveImageGeneration(settings: ImageGenerationSettings): Result<ImageGenerationSettings> = runCatching {
         val body = buildJsonObject {
             put("model", settings.model?.json() ?: JsonNull)
@@ -1270,6 +1299,38 @@ private fun JsonObject.voiceSettings(): VoiceSettings {
         narrationModel = string("narrationModel"),
     )
 }
+private fun JsonObject.serverRelease() = com.outcomego.platform.ServerRelease(
+    releaseVersion = string("releaseVersion"),
+    apiProtocolVersion = nullableInt("apiProtocolVersion"),
+    minimumClientVersion = nullableString("minimumClientVersion"),
+    maximumClientVersionExclusive = nullableString("maximumClientVersionExclusive"),
+    recommendedClientVersion = nullableString("recommendedClientVersion"),
+    updateChannel = nullableString("updateChannel"),
+)
+
+private fun JsonObject.serverUpdateStatus() = com.outcomego.platform.ServerUpdateStatus(
+    updaterAvailable = boolean("updaterAvailable"),
+    status = string("status").ifBlank { "unavailable" },
+    targetVersion = nullableString("targetVersion"),
+    jobId = nullableString("jobId"),
+    phase = nullableString("phase"),
+    message = nullableString("message"),
+    safeToCloseDesktop = boolean("safeToCloseDesktop"),
+)
+
+private fun JsonObject.busyBots(): List<com.outcomego.platform.BusyBot> =
+    array("bots").mapNotNull { element ->
+        val obj = element.jsonObjectOrNull() ?: return@mapNotNull null
+        val botId = obj.string("botId")
+        val name = obj.string("name")
+        if (botId.isBlank() && name.isBlank()) return@mapNotNull null
+        com.outcomego.platform.BusyBot(
+            botId = botId,
+            name = name.ifBlank { botId },
+            runIds = obj.array("runIds").mapNotNull { it.jsonPrimitive.contentOrNull },
+        )
+    }
+
 private fun JsonObject.reactions() = array("reactions").mapNotNull { element -> element.jsonObjectOrNull()?.let { Reaction(it.string("emoji"), it.int("count"), it.boolean("selected")) } }
 
 private fun JsonObject.array(name: String): List<JsonElement> = this[name]?.jsonArray ?: emptyList()

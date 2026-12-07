@@ -68,8 +68,11 @@ import com.outcomego.platform.SharePayload
 import com.outcomego.platform.AndroidPersistentSearchIndex
 import com.outcomego.platform.AndroidAppSearchIndex
 import com.outcomego.platform.AndroidLauncherShortcuts
+import com.outcomego.platform.AndroidServerUpdateCache
 import com.outcomego.platform.AndroidUpdateManager
 import com.outcomego.platform.AndroidUpdateState
+import com.outcomego.platform.ServerUpdateController
+import com.outcomego.platform.ServerUpdateUiState
 import com.outcomego.platform.SearchableItem
 import com.outcomego.platform.AndroidVoiceCapture
 import com.outcomego.platform.AndroidLiveVoiceSnapshot
@@ -231,6 +234,15 @@ class AppViewModel @JvmOverloads constructor(
 
     val androidUpdateChannel: StateFlow<String> = androidUpdateManager.channel
 
+    val androidVersionName: String
+        get() = androidUpdateManager.currentVersionName
+
+    private val serverUpdateController = ServerUpdateController(
+        clientVersionProvider = { androidUpdateManager.currentVersionName },
+        cache = AndroidServerUpdateCache(application),
+    )
+    val serverUpdateState: StateFlow<ServerUpdateUiState> = serverUpdateController.state
+
     fun checkForAndroidUpdateIfDue() = androidUpdateManager.checkIfDue()
 
     fun checkForAndroidUpdate() = androidUpdateManager.checkNow()
@@ -239,7 +251,40 @@ class AppViewModel @JvmOverloads constructor(
 
     fun installAndroidUpdate() = androidUpdateManager.install()
 
-    fun setAndroidUpdateChannel(channel: String) = androidUpdateManager.setChannel(channel)
+    fun setAndroidUpdateChannel(channel: String) {
+        androidUpdateManager.setChannel(channel)
+        androidUpdateManager.checkNow()
+        val server = mutableState.value.session?.server?.takeIf(String::isNotBlank) ?: return
+        if (serverUpdateController.state.value.updating) return
+        viewModelScope.launch {
+            serverUpdateController.setChannel(activeFeatureGateway, server, channel)
+            serverUpdateController.refresh(activeFeatureGateway, server)
+        }
+    }
+
+    fun refreshServerUpdate() {
+        val server = mutableState.value.session?.server?.takeIf(String::isNotBlank) ?: run {
+            serverUpdateController.reset()
+            return
+        }
+        viewModelScope.launch {
+            serverUpdateController.refresh(activeFeatureGateway, server)
+        }
+    }
+
+    fun startServerUpdate() {
+        val server = mutableState.value.session?.server?.takeIf(String::isNotBlank) ?: return
+        viewModelScope.launch {
+            serverUpdateController.startUpdate(activeFeatureGateway, server)
+        }
+    }
+
+    fun stopBusyBotForServerUpdate(botId: String) {
+        val server = mutableState.value.session?.server?.takeIf(String::isNotBlank) ?: return
+        viewModelScope.launch {
+            serverUpdateController.stopBusyBot(activeFeatureGateway, server, botId)
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -283,6 +328,7 @@ class AppViewModel @JvmOverloads constructor(
             }
             loadDirectory()
             loadFeatureData()
+            refreshServerUpdate()
             startLiveSync()
             flushOutbox()
         }
@@ -494,6 +540,7 @@ class AppViewModel @JvmOverloads constructor(
                     }
                     loadDirectory()
                     loadFeatureData()
+                    refreshServerUpdate()
                     mutableState.update { it.copy(outbox = outboxStore.read(accountScope(session))) }
                     startLiveSync()
                     flushOutbox()
@@ -571,6 +618,7 @@ class AppViewModel @JvmOverloads constructor(
         if (syncJob?.isActive != true) startLiveSync()
         scheduleDirectoryRefresh()
         scheduleActivityRefresh()
+        refreshServerUpdate()
         mutableState.value.activeConversationId?.let(::scheduleConversationRefresh)
     }
 
@@ -1587,6 +1635,7 @@ class AppViewModel @JvmOverloads constructor(
         viewModelScope.launch { runCatching { activeGateway.signOut() } }
         activeGateway = gateway
         confirmedSidebarVersion = SidebarVersion()
+        serverUpdateController.reset()
         mutableState.value = AppState()
     }
 

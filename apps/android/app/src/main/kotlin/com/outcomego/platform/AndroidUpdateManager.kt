@@ -65,6 +65,11 @@ class AndroidUpdateManager(context: Context) {
     private val _channel = MutableStateFlow(preferences.getString(UPDATE_CHANNEL, CHANNEL_STABLE) ?: CHANNEL_STABLE)
     val channel: StateFlow<String> = _channel.asStateFlow()
 
+    val currentVersionName: String
+        get() = runCatching { currentPackageInfo().versionName.orEmpty() }
+            .getOrDefault("")
+            .ifBlank { "0.0.0" }
+
     fun setChannel(newChannel: String) {
         require(newChannel == CHANNEL_STABLE || newChannel == CHANNEL_BETA) {
             "channel must be \"stable\" or \"beta\""

@@ -728,4 +728,16 @@ interface FeatureGateway {
     suspend fun testPluginTool(pluginId: String, toolName: String, input: String): Result<String>
     suspend fun configurePlugin(pluginId: String, configuration: JsonObject): Result<Plugin>
     suspend fun loadChannelLibrary(channelId: String, before: String? = null): Result<ChannelLibraryPage>
+    suspend fun loadServerRelease(): Result<com.outcomego.platform.ServerRelease> =
+        Result.failure(UnsupportedOperationException("Server version check is not available for this session."))
+    suspend fun loadServerUpdateStatus(): Result<com.outcomego.platform.ServerUpdateStatus> =
+        Result.failure(UnsupportedOperationException("Server updates are not available for this session."))
+    suspend fun loadBusyBots(): Result<List<com.outcomego.platform.BusyBot>> =
+        Result.failure(UnsupportedOperationException("Busy bot checks are not available for this session."))
+    suspend fun startServerUpdate(targetVersion: String): Result<com.outcomego.platform.ServerUpdateStatus> =
+        Result.failure(UnsupportedOperationException("Server updates are not available for this session."))
+    suspend fun setServerUpdateChannel(channel: String): Result<String> =
+        Result.failure(UnsupportedOperationException("Server update channel changes are not available for this session."))
+    suspend fun stopBot(botId: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Stopping bots is not available for this session."))
 }
