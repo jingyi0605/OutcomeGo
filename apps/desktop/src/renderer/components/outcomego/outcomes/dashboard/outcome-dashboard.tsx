@@ -235,19 +235,22 @@ function PluginWorkRow({ item, onAcknowledge, acknowledging }: {
     : item.state === "completed" ? "Completed" : item.attention === "permission" ? "Waiting for permission"
     : item.attention === "question" ? "Waiting for an answer" : "Needs you";
   const since = new Date(item.since).toLocaleString(locale);
+  const title = item.digest?.title ?? item.title;
+  const detail = item.reason ?? item.digest?.brief ?? null;
   return (
     <li data-needs-me-plugin-work={item.key} data-zone={item.zone}>
       <div className="outcome-row outcome-dash-step">
         <span className="min-w-0 flex-1">
-          <span className="outcome-row-title">{item.title}</span>
+          <span className="outcome-row-title" title={item.digest?.title ? item.title : undefined}>{title}</span>
           <span className="outcome-row-meta">
             {item.zone === "review" && <span className="outcome-dash-tag" data-zone={item.zone}>{t("To review")}</span>}{" "}
             <span className="outcome-dash-tag" data-zone={item.zone}>{t(reason)}</span>
             {` · ${source} · ${pluginWorkWorkspace(item)}`}
             {` · ${t(item.origin === "bot" ? "Started by a bot" : "Started outside OutcomeGo")}`}
+            {item.agentType && <>{" "}<span className="outcome-activity-agent-pill" data-plugin-agent={item.agentType}>{item.agentType}</span></>}
           </span>
-          {!interrupted && item.reason && <span className="outcome-row-meta break-words">
-            {item.reason}{` (${t("From {source}", { source })})`}
+          {!interrupted && detail && <span className="outcome-row-meta break-words">
+            {detail}{` (${t("From {source}", { source })})`}
           </span>}
           <time className="outcome-row-meta" dateTime={item.since}>{t("State since {time}", { time: since })}</time>
         </span>

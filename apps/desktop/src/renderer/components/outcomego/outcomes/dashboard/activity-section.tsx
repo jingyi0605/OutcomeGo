@@ -10,6 +10,7 @@ import {
   activityPresentation,
   groupActivityByBot,
   groupActivityByPlugin,
+  pluginWorkCardText,
   pluginWorkName,
   pluginWorkWorkspace,
   styleForActivity,
@@ -150,12 +151,25 @@ function PluginGroupTitle({ group }: { group: PluginActivityGroup }) {
   </>;
 }
 
-function PluginActivityText({ item, showWorkspace }: { item: PluginWorkActivityItem; showWorkspace?: boolean }) {
+function PluginAgentTag({ agentType }: { agentType?: string }) {
+  if (!agentType?.trim()) return null;
+  return <span className="outcome-activity-agent-pill" data-plugin-agent={agentType} title={agentType}>{agentType}</span>;
+}
+
+function PluginActivityText({ item, showWorkspace, showAgentTag, text = pluginWorkCardText(item) }: {
+  item: PluginWorkActivityItem;
+  showWorkspace?: boolean;
+  showAgentTag?: boolean;
+  text?: ReturnType<typeof pluginWorkCardText>;
+}) {
   const { t, locale } = useI18n();
   const source = pluginWorkName(item.plugin);
+  const titleNode = showAgentTag && item.agentType?.trim()
+    ? <span className="outcome-activity-title-row"><PluginAgentTag agentType={item.agentType} /><span className="outcome-activity-title" title={text.full}>{text.title}</span></span>
+    : <span className="outcome-activity-title" title={text.full}>{text.title}</span>;
   return <>
-    <span className="outcome-activity-title">{item.title}</span>
-    {item.display !== "interrupted" && item.summary && <span className="outcome-activity-brief">{item.summary}</span>}
+    {titleNode}
+    {text.brief && <span className="outcome-activity-brief">{text.brief}</span>}
     <span className="outcome-activity-brief">
       {t("From {source}", { source })}{showWorkspace && ` · ${pluginWorkWorkspace(item)}`}
     </span>
@@ -168,10 +182,15 @@ function PluginActivityText({ item, showWorkspace }: { item: PluginWorkActivityI
 }
 
 function PluginActivityCard({ item, showWorkspace }: { item: PluginWorkActivityItem; showWorkspace?: boolean }) {
+  const text = pluginWorkCardText(item);
   return <li className="outcome-activity-card-item" data-plugin-activity={item.id}>
-    <div className="outcome-activity-card" title={item.display === "interrupted" ? item.title : [item.title, item.summary].filter(Boolean).join("\n")}>
-      <span className="outcome-activity-head"><PluginStateBadge item={item} /><Age at={item.lastActivityAt} /></span>
-      <PluginActivityText item={item} showWorkspace={Boolean(showWorkspace)} />
+    <div className="outcome-activity-card" title={text.full}>
+      <span className="outcome-activity-head">
+        <PluginStateBadge item={item} />
+        <PluginAgentTag agentType={item.agentType} />
+        <Age at={item.lastActivityAt} />
+      </span>
+      <PluginActivityText item={item} text={text} showWorkspace={Boolean(showWorkspace)} />
     </div>
   </li>;
 }
@@ -478,7 +497,7 @@ export function ActivitySection({
               </tr>
               {group.items.map((item) => (
                 <tr key={item.id} data-plugin-activity={item.id}>
-                  <td><PluginActivityText item={item} /></td>
+                  <td><PluginActivityText item={item} showAgentTag /></td>
                   <td><PluginStateBadge item={item} /></td>
                   <td><Age at={item.lastActivityAt} /></td>
                   {showNextCheck && <td>—</td>}

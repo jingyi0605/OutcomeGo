@@ -154,6 +154,16 @@ export function activityCardText(item: ActivityItem): ActivityCardText & { full:
   };
 }
 
+/** The words on one plugin session card: summarized digest when available, otherwise raw title and summary. */
+export function pluginWorkCardText(item: PluginWorkActivityItem): ActivityCardText & { full: string } {
+  const summary = item.display === "interrupted" ? null : item.summary;
+  return {
+    title: item.digest?.title ?? item.title,
+    brief: item.digest?.brief || summary || "",
+    full: [...new Set([item.title, item.digest?.title, item.digest?.brief, summary].filter(Boolean))].join("\n"),
+  };
+}
+
 const AGE_UNITS = [["day", 86_400], ["hour", 3_600], ["minute", 60]] as const;
 
 /** How long ago, in whole minutes, hours or days. Null under a minute (including a slightly fast server clock). */

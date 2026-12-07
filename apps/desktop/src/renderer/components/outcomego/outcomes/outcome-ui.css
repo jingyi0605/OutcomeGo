@@ -2510,6 +2510,7 @@ button.outcome-activity-card:focus-visible {
 }
 .outcome-activity-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.375rem;
   min-width: 0;
@@ -2576,6 +2577,33 @@ button.outcome-activity-card:focus-visible {
   font-size: 0.8125rem;
   font-weight: 600;
   word-break: break-all;
+}
+.outcome-activity-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.outcome-activity-title-row > .outcome-activity-title {
+  min-width: 0;
+  flex: 1;
+}
+.outcome-activity-agent-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 8.5rem;
+  flex-shrink: 0;
+  padding: 0 0.4375rem;
+  border: 0.5px solid color-mix(in srgb, var(--foreground) 14%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.7;
+  color: var(--foreground-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .outcome-activity-brief {
   -webkit-line-clamp: 3;

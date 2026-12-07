@@ -139,6 +139,29 @@ describe("plugin work in activity", () => {
       await click(recent.querySelector('button[aria-expanded="false"]')!);
       expect(recent.textContent).toContain("Done session");
     });
+
+    test(`shows agentType pill and summarized digest title in card and table modes (card limit ${cardMaxItems})`, async () => {
+      await mount({
+        cardMaxItems,
+        activity: async () => ({
+          items: [],
+          pluginWork: [
+            pluginSession("目前本项目的bot机器人对话都", {
+              agentType: "Codex",
+              digest: { title: "优化 DSH 会话标题与标签", brief: "正在修改工作流与卡片样式" },
+            }),
+            pluginSession("Second session", { agentType: "DSH" }),
+          ],
+        }),
+      });
+      const active = section("In progress")!;
+      const card = active.querySelector('[data-plugin-activity="plugin_work:目前本项目的bot机器人对话都"]')!;
+      expect(card.textContent).toContain("Codex");
+      expect(card.textContent).toContain("优化 DSH 会话标题与标签");
+      expect(card.textContent).toContain("正在修改工作流与卡片样式");
+      expect(card.querySelector('[data-plugin-agent="Codex"]')?.textContent).toBe("Codex");
+      expect(card.querySelector('[title*="目前本项目的bot机器人对话都"]')).not.toBeNull();
+    });
   }
 
   test("stale status is shown by the workspace name and matching account only", async () => {

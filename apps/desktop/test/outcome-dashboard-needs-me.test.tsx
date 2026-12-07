@@ -182,6 +182,24 @@ describe("plugin work in the owner's queue", () => {
     expect(workRows()[0]!.textContent).toContain("Waiting for permission");
     expect(queue().querySelector('[role="alert"]')).toBeNull();
   });
+
+  test("shows agentType pill and summarized title when present", async () => {
+    await mount({
+      needsMe: async () => ({
+        items: [],
+        pluginWork: [
+          session({
+            title: "目前本项目的bot机器人对话都",
+            agentType: "Claude Code",
+            digest: { title: "确认是否保留旧字段", brief: "等待确认兼容策略" },
+          }),
+        ],
+      }),
+    });
+    const row = workRows()[0]!;
+    expect(row.textContent).toContain("确认是否保留旧字段");
+    expect(row.querySelector('[data-plugin-agent="Claude Code"]')?.textContent).toBe("Claude Code");
+  });
 });
 
 describe("requests in the owner's queue", () => {
