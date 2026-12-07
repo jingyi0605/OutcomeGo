@@ -1107,11 +1107,14 @@ private fun SessionAskCard(
         else -> localizedText("Needs you", "需要你") to colors.warning
     }
     val since = overviewTimeLabel(item.since, now, zone, chinese)
+    val title = item.digest?.title?.takeIf { it.isNotBlank() } ?: item.title
+    val detail = item.reason?.takeIf { it.isNotBlank() } ?: item.digest?.brief?.takeIf { it.isNotBlank() }
     OverviewCard(onClick = null) {
-        CardTitle(item.title.ifBlank { source })
+        CardTitle(title.ifBlank { source })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (item.zone == "review") OverviewTag(localizedText("To review", "待查看"), colors.accent)
             OverviewTag(label, tint)
+            item.agentType?.takeIf { it.isNotBlank() }?.let { OverviewTag(it, colors.accent) }
             OverviewTag("$source · ${sessionWorkspace(item.workspaceName, item.workspaceId)}", colors.textSecondary)
             OverviewTag(
                 if (item.origin == "bot") localizedText("Started by a bot", "由 Bot 发起")
@@ -1121,7 +1124,7 @@ private fun SessionAskCard(
         }
         // An interruption's own text only repeats the label above.
         if (item.state != "interrupted") {
-            item.reason?.takeIf { it.isNotBlank() }?.let { CardDetail(localizedText("$it (From $source)", "$it（来自 $source）")) }
+            detail?.let { CardDetail(localizedText("$it (From $source)", "$it（来自 $source）")) }
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             since?.let {
@@ -1148,15 +1151,18 @@ private fun SessionBody(session: PluginSession, now: Instant, zone: ZoneId, chin
     val source = pluginSourceName(session.plugin)
     // The plugin says "working"; the rest of the page says "in progress".
     val state = if (session.display == "working") "in_progress" else session.display
+    val title = session.digest?.title?.takeIf { it.isNotBlank() } ?: session.title
+    val detail = session.digest?.brief?.takeIf { it.isNotBlank() } ?: session.summary.orEmpty()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SpatialSpacing.xs)) {
         OutcomeStatusPill(state, label = activityStateLabel(state))
+        session.agentType?.takeIf { it.isNotBlank() }?.let { OverviewTag(it, colors.textSecondary) }
         Spacer(Modifier.weight(1f))
         overviewWaiting(session.lastActivityAt, now)?.let {
             Text(text = relativeAge(it, chinese), style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
         }
     }
-    CardTitle(session.title.ifBlank { source })
-    if (session.display != "interrupted") CardDetail(session.summary.orEmpty())
+    CardTitle(title.ifBlank { source })
+    if (session.display != "interrupted") CardDetail(detail)
     val place = if (showWorkspace) " · ${sessionWorkspace(session.workspaceName, session.workspaceId)}" else ""
     val synced = overviewTimeLabel(session.syncedAt, now, zone, chinese)
     Text(
