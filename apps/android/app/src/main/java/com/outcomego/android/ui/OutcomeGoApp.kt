@@ -425,7 +425,6 @@ fun OutcomeGoApp(
                             navController.navigate("chat/${conversation.id}")
                         },
                         onRoutines = { navController.navigate(CREATE) },
-                        onOutbox = { navController.navigate(OUTBOX) },
                         onOutcomes = if (outcomesSupported) ({ outcomeOpening = null; navController.navigate(OUTCOMES) { launchSingleTop = true } }) else null,
                         hasPendingOutcomes = hasPendingOutcomes,
                         onSettings = { navController.navigate(SETTINGS) { launchSingleTop = true } },

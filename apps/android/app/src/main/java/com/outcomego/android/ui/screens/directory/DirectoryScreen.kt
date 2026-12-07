@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +81,6 @@ internal fun DirectoryScreen(
     sidebar: SidebarPreferences,
     onOpen: (Conversation) -> Unit,
     onRoutines: () -> Unit,
-    onOutbox: () -> Unit,
     onSettings: () -> Unit,
     onPlugins: () -> Unit,
     onSearch: (String, String) -> Unit,
@@ -357,11 +355,6 @@ internal fun DirectoryScreen(
                                 )
                             }
                         }
-                        SpatialIconOrb(
-                            icon = Icons.Default.Refresh,
-                            contentDescription = localizedText("Outbox", "发件箱"),
-                            onClick = onOutbox,
-                        )
                         SpatialIconOrb(
                             icon = Icons.Default.Add,
                             contentDescription = localizedText("Create conversation", "创建对话"),
