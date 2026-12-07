@@ -24,8 +24,10 @@ const calls = {
   delete: [] as string[],
   upload: [] as File[],
   tags: [] as string[][],
+  hiddenBotIds: [] as string[][],
 };
 let entries: LibraryEntryView[] = [];
+let serverHiddenBotIds: string[] = [];
 let listMaterials: (input: Record<string, unknown>) => Promise<LibraryListResponse>;
 let viewportWidth = 1100;
 let materializedAsset: AssetRef;
@@ -100,6 +102,7 @@ const materialPage = (items = entries): LibraryListResponse => ({
   nextCursor: null,
   facets: [{ key: "research", kind: "custom", count: 1 }, { key: "sys:doc", kind: "system", count: 1 }],
   scopeCounts: { all: items.length, notes: 1, user_sent: 1, bot_sent: 0, trash: 0 },
+  hiddenBotIds: [...serverHiddenBotIds],
 });
 
 const fixtureApi = {
@@ -111,6 +114,12 @@ const fixtureApi = {
     recent: async () => {
       calls.recent++;
       return { items: entries, total: entries.length };
+    },
+    preferences: async () => ({ hiddenBotIds: [...serverHiddenBotIds] }),
+    updatePreferences: async (input: { hiddenBotIds: string[] }) => {
+      serverHiddenBotIds = [...new Set(input.hiddenBotIds)];
+      calls.hiddenBotIds.push([...serverHiddenBotIds]);
+      return { hiddenBotIds: [...serverHiddenBotIds] };
     },
     markOpened: async () => ({ ok: true, lastOpenedAt: "2026-01-02T00:00:00.000Z" }),
     materializeEntry: async (id: string) => {
@@ -273,6 +282,7 @@ beforeAll(async () => {
 beforeEach(() => {
   storage.clear();
   entries = [noteEntry({ outcomeId: "note-1" }), fileEntry()];
+  serverHiddenBotIds = [];
   listMaterials = async () => materialPage();
   materializedAsset = asset;
   for (const values of Object.values(calls)) if (Array.isArray(values)) values.length = 0;
@@ -468,6 +478,35 @@ describe("Materials workspace interactions", () => {
     expect(menu.querySelector('[aria-checked="true"]')?.textContent).toBe("创建时间");
     await click(menu.querySelectorAll('[role="menuitemradio"]')[2]!);
     expect(calls.list.at(-1)?.sort).toBe("opened");
+  });
+
+  test("hides and restores bot attachments via the bot filter popover and syncs with the server", async () => {
+    serverHiddenBotIds = [];
+    await mount(workspace());
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Bot filter"]')!;
+    expect(trigger.textContent).toBe("All Bots");
+
+    await click(trigger);
+    const popover = document.querySelector('[role="dialog"]')!;
+    const hideToggle = popover.querySelector<HTMLButtonElement>('button[aria-label="Hide Research Bot attachments"]')!;
+    expect(hideToggle.getAttribute("aria-pressed")).toBe("false");
+
+    await click(hideToggle);
+    expect(calls.hiddenBotIds).toEqual([["bot-1"]]);
+    expect(trigger.textContent).toBe("All Bots");
+    expect(popover.querySelector<HTMLButtonElement>('button[aria-label="Show Research Bot attachments"]')?.getAttribute("aria-pressed")).toBe("true");
+
+    await clickText("Research Bot", popover);
+    expect(calls.list.at(-1)?.botId).toBe("bot-1");
+    expect(trigger.textContent).toBe("Research Bot");
+
+    await click(trigger);
+    const reopened = document.querySelector('[role="dialog"]')!;
+    await clickText("Show all bots", reopened);
+    expect(calls.hiddenBotIds.at(-1)).toEqual([]);
+    await clickText("All Bots", reopened);
+    expect(calls.list.at(-1)?.botId).toBeUndefined();
+    expect(trigger.textContent).toBe("All Bots");
   });
 
   test("discards an older page that resolves after the selected scope", async () => {

@@ -64,6 +64,60 @@
 .library-tag-pill:hover, .library-tag-pill.is-selected, .library-filter-more:hover { background: var(--selected); color: var(--foreground); }
 .library-filter-spacer { flex: 1; }
 .library-filter-row select { max-width: 150px; border: 0.5px solid var(--border); border-radius: 7px; background: var(--background); padding: 5px 8px; color: var(--foreground-secondary); font-size: 11px; }
+.library-bot-filter-trigger {
+  display: inline-flex;
+  max-width: 190px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  border: 0.5px solid var(--border);
+  border-radius: 7px;
+  background: var(--background);
+  padding: 5px 8px;
+  color: var(--foreground-secondary);
+  font-size: 11px;
+}
+.library-bot-filter-trigger:hover, .library-bot-filter-trigger.is-active { background: var(--selected); color: var(--foreground); }
+.library-bot-filter-popover { width: 224px; padding: 6px; }
+.library-bot-filter-list { display: grid; max-height: 300px; gap: 2px; overflow-y: auto; }
+.library-bot-filter-divider { height: 0.5px; margin: 4px 2px; background: var(--border); }
+.library-bot-filter-row { display: flex; min-width: 0; align-items: center; gap: 2px; border-radius: 6px; }
+.library-bot-filter-row:hover { background: var(--hover); }
+.library-bot-filter-row.is-hidden .library-bot-filter-option { color: var(--foreground-tertiary); text-decoration: line-through; }
+.library-bot-filter-option {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--foreground);
+}
+.library-bot-filter-option.is-selected { font-weight: 500; }
+.library-bot-filter-check { display: grid; width: 14px; height: 14px; flex: 0 0 14px; place-items: center; }
+.library-bot-show-all {
+  flex: 0 0 auto;
+  border-radius: 5px;
+  padding: 3px 6px;
+  color: var(--foreground-secondary);
+  font-size: 11px;
+}
+.library-bot-show-all:hover { background: var(--selected); color: var(--foreground); }
+.library-bot-hide-toggle {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--foreground-tertiary);
+  opacity: 0.65;
+}
+.library-bot-filter-row:hover .library-bot-hide-toggle, .library-bot-hide-toggle:focus-visible { opacity: 1; color: var(--foreground-secondary); }
+.library-bot-hide-toggle:hover { background: var(--selected); color: var(--foreground); }
+.library-bot-hide-toggle.is-hidden { opacity: 1; color: var(--foreground-secondary); }
 .library-view-toggle { display: flex; border: 0.5px solid var(--border); border-radius: 7px; overflow: hidden; }
 .library-view-toggle button { display: grid; place-items: center; padding: 6px; color: var(--foreground-secondary); }
 .library-view-toggle button[aria-pressed="true"] { background: var(--selected); color: var(--foreground); }
