@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -47,6 +48,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val MAX_ZOOM = 5f
@@ -259,10 +262,14 @@ private suspend fun PointerInputScope.detectZoomGestures(
     onFling: (velocity: Offset) -> Unit,
     onPinchEnd: () -> Unit,
     onDoubleTap: (Offset) -> Unit,
-) {
+    onSingleTap: (() -> Unit)? = null,
+) = coroutineScope {
     var previousTap: PointerInputChange? = null
+    var pendingSingleTap: Job? = null
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        pendingSingleTap?.cancel()
+        pendingSingleTap = null
         val center = Offset(size.width / 2f, size.height / 2f)
         onStart(down.position - center)
         val velocity = VelocityTracker().apply { addPointerInputChange(down) }
@@ -312,7 +319,18 @@ private suspend fun PointerInputScope.detectZoomGestures(
             val doubled = first != null &&
                 down.uptimeMillis - first.uptimeMillis <= viewConfiguration.doubleTapTimeoutMillis &&
                 (down.position - first.position).getDistance() <= DOUBLE_TAP_DISTANCE.toPx()
-            if (doubled) onDoubleTap(down.position - center) else previousTap = last
+            if (doubled) {
+                onDoubleTap(down.position - center)
+            } else {
+                previousTap = last
+                if (onSingleTap != null) {
+                    pendingSingleTap = launch {
+                        delay(viewConfiguration.doubleTapTimeoutMillis)
+                        previousTap = null
+                        onSingleTap()
+                    }
+                }
+            }
         }
     }
 }
@@ -332,6 +350,7 @@ internal fun ZoomableViewport(
     selectableText: Boolean = false,
     transformContent: Boolean = true,
     yieldsSideSwipes: Boolean = false,
+    onTap: (() -> Unit)? = null,
     content: @Composable (ZoomController) -> Unit,
 ) {
     BoxWithConstraints(modifier.clipToBounds()) {
@@ -343,6 +362,8 @@ internal fun ZoomableViewport(
         }
         val scope = rememberCoroutineScope()
         val decay = rememberSplineBasedDecay<Offset>()
+        val currentOnTap by rememberUpdatedState(onTap)
+        val hasTap = onTap != null
         // How far the layout is spread beyond the viewport: only below 1x.
         val shrink by remember(controller) { derivedStateOf { controller.zoom.scale.coerceAtMost(1f) } }
         // The detector sits outside the scaled layer, so it reports untransformed viewport coordinates.
@@ -350,7 +371,7 @@ internal fun ZoomableViewport(
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { scrollers.viewport = it }
-                .pointerInput(controller, selectableText, yieldsSideSwipes) {
+                .pointerInput(controller, selectableText, yieldsSideSwipes, hasTap) {
                     var motion: Job? = null
                     detectZoomGestures(
                         selectableText = selectableText,
@@ -364,6 +385,11 @@ internal fun ZoomableViewport(
                         onFling = { motion = scope.launch { controller.fling(it, decay) } },
                         onPinchEnd = { motion = scope.launch { controller.settle() } },
                         onDoubleTap = { motion = scope.launch { controller.doubleTap(it) } },
+                        onSingleTap = if (hasTap) {
+                            { currentOnTap?.invoke() }
+                        } else {
+                            null
+                        },
                     )
                 },
         ) {

@@ -184,6 +184,7 @@ class AppViewModel @JvmOverloads constructor(
     private val settingsPreferences = application.getSharedPreferences("outcomego-settings", 0)
     private val libraryPinPreferences = application.getSharedPreferences("outcomego-library-pins", 0)
     private val inFlightLibraryDownloads = mutableSetOf<String>()
+    private val inFlightChatDownloads = mutableSetOf<String>()
     private val systemSearch = AndroidPersistentSearchIndex(application)
     private val appSearch = AndroidAppSearchIndex(application)
     private val launcherShortcuts = AndroidLauncherShortcuts(application)
@@ -1166,11 +1167,33 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun downloadChatAttachment(messageId: String, attachment: Attachment) {
-        if (!attachment.localUri.isNullOrBlank()) return
-        runFeatureOperation {
-            activeFeatureGateway.downloadAttachment(attachment.id)
-                .onSuccess { uri -> updateMessageAttachment(messageId, attachment.id) { it.copy(localUri = uri) } }
-                .onFailure(::reportFeatureFailure)
+        if (messageId.isBlank() || attachment.id.isBlank()) return
+        cachedAttachmentPath(attachment)?.let { cachedPath ->
+            updateMessageAttachment(messageId, attachment.id) {
+                it.copy(localUri = cachedPath, state = AttachmentState.Available)
+            }
+            return
+        }
+        val key = "$messageId:${attachment.id}"
+        if (!inFlightChatDownloads.add(key)) return
+        updateMessageAttachment(messageId, attachment.id) { it.copy(state = AttachmentState.Downloading) }
+        viewModelScope.launch {
+            try {
+                activeFeatureGateway.downloadAttachment(attachment.id)
+                    .onSuccess { uri ->
+                        updateMessageAttachment(messageId, attachment.id) {
+                            it.copy(localUri = uri, state = AttachmentState.Available)
+                        }
+                    }
+                    .onFailure { error ->
+                        updateMessageAttachment(messageId, attachment.id) {
+                            it.copy(state = AttachmentState.Failed)
+                        }
+                        reportFeatureFailure(error)
+                    }
+            } finally {
+                inFlightChatDownloads.remove(key)
+            }
         }
     }
 
@@ -1532,6 +1555,7 @@ class AppViewModel @JvmOverloads constructor(
             indexedAccount = null
         }
         inFlightLibraryDownloads.clear()
+        inFlightChatDownloads.clear()
         runLocalIndexUpdate("launcher shortcuts") { launcherShortcuts.clear() }
         syncJob?.cancel()
         outboxJob?.cancel()

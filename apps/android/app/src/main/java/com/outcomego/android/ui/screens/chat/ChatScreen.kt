@@ -61,6 +61,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -106,6 +107,7 @@ import com.outcomego.features.MessageAction
 import com.outcomego.features.localizedText
 import com.outcomego.platform.AndroidLiveVoiceSnapshot
 import com.outcomego.platform.AndroidLiveVoiceState
+import com.outcomego.platform.NativeAttachmentPreview
 import com.outcomego.platform.VoiceRecordingState
 import com.outcomego.mobile.core.OutcomeGoRequestException
 import kotlinx.coroutines.CancellationException
@@ -170,7 +172,9 @@ internal fun ChatScreen(
     bot: Conversation? = null,
 ) {
     val listState = rememberLazyListState()
+    val context = LocalContext.current
     var forwardingAttachment by remember { mutableStateOf<Attachment?>(null) }
+    var previewTarget by remember(conversationId) { mutableStateOf<ConversationGalleryTarget?>(null) }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { onUpload(it.toString()) }
     }
@@ -228,6 +232,9 @@ internal fun ChatScreen(
         )
     }
     val displayedRows = if (streamingMessage == null) chatRows else chatRows + ChatRow.Single(streamingMessage)
+    val visibleMessages = remember(displayedRows) {
+        displayedRows.mapNotNull { (it as? ChatRow.Single)?.message }
+    }
     val newest = messages.lastOrNull()
     val committedPreview = newest != null && chatMessageListKey(newest) == lastPreviewKey
     val finishingStream = previewsVisible && committedPreview && replyPreview != null &&
@@ -325,6 +332,25 @@ internal fun ChatScreen(
         if (highlightedMessageId == id) highlightedMessageId = null
     }
     val colors = SpatialTheme.colors
+    previewTarget?.let { target ->
+        val resolved = remember(visibleMessages, target) {
+            resolveConversationGallery(visibleMessages, target)
+        }
+        AttachmentEntryGalleryDialog(
+            entries = resolved.entries,
+            initialKey = resolved.initialKey,
+            onDismiss = { previewTarget = null },
+            onOpenDocument = { entry ->
+                NativeAttachmentPreview.open(context, entry.attachment).onFailure {
+                    previewTarget = null
+                }
+            },
+            onSave = { entry -> onSaveAttachment(entry.messageId ?: target.messageId, entry.attachment) },
+            onShare = { entry -> onShareAttachment(entry.attachment) },
+            onForward = { entry -> forwardingAttachment = entry.attachment },
+            onEnsureDownloaded = { entry -> onDownload(entry.messageId ?: target.messageId, entry.attachment) },
+        )
+    }
     forwardingAttachment?.let { attachment ->
         AlertDialog(
             onDismissRequest = { forwardingAttachment = null },
@@ -584,6 +610,14 @@ internal fun ChatScreen(
                     openedAgentExchange = exchange
                     focusedAgentMessageId = null
                 },
+                onPreviewAttachment = { messageId, attachmentIndex, attachment ->
+                    previewTarget = ConversationGalleryTarget(
+                        messageId = messageId,
+                        attachmentId = attachment.id,
+                        attachmentIndex = attachmentIndex,
+                        fallbackAttachment = attachment,
+                    )
+                },
             )
         }
 
@@ -725,6 +759,7 @@ private fun ChatMessageList(
     onDismissComposerFocus: () -> Unit,
     conversations: List<Conversation>,
     onOpenAgentExchange: (ChatRow.AgentExchange) -> Unit,
+    onPreviewAttachment: (messageId: String, attachmentIndex: Int, attachment: Attachment) -> Unit,
 ) {
     val messagesById = remember(messages) { messages.associateBy(ChatMessage::id) }
     val currentMessages by rememberUpdatedState(messages)
@@ -814,6 +849,7 @@ private fun ChatMessageList(
                         replyOriginal = message.replyToMessageId?.let(messagesById::get),
                         onOpenOriginal = onOpenOriginal,
                         streaming = streamingKey != null && chatMessageListKey(message) == streamingKey,
+                        onPreviewAttachment = onPreviewAttachment,
                     )
                 }
             }
