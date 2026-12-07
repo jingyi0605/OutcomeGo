@@ -63,14 +63,18 @@ import { NativeActionReceipts } from "./host/action-receipts";
 import { isAddressInUseError } from "./host/bridge-listener";
 import { HostJobManager } from "./host/job-manager";
 import {
+  compactNotificationId,
   DesktopNotificationManager,
   type DesktopNotificationSnapshot,
+  outcomeNotificationGroupId,
+  outcomeNotificationId,
   parseNotificationChannels,
   parseNotificationTarget,
   DesktopOutcomeNotificationManager,
   parseOutcomeNotifications,
   parseNotificationReadState,
 } from "./notifications";
+import { showNativeNotification } from "./native-notification";
 import { parseDesktopOutcomeLink, type DesktopOutcomeTarget } from "../renderer/lib/outcome-target";
 import {
   createComputerSettingsStore,
@@ -1909,76 +1913,155 @@ if (!hasSingleInstanceLock) {
         onMessagesArrived: () => botDock.notifyMessageArrival(),
         setBadge: (label) => app.dock?.setBadge(label),
         dismiss: (id) => {
-          activityNotifications.get(id)?.close();
-          activityNotifications.delete(id);
+          const notificationId = compactNotificationId(id);
+          try {
+            activityNotifications.get(notificationId)?.close();
+          } catch (error) {
+            console.error(
+              "OutcomeGo native notification dismiss error (chat)",
+              safeErrorMessage(error)
+            );
+          } finally {
+            activityNotifications.delete(notificationId);
+          }
         },
         deliver: (notificationEvent) => {
           const debugNotifications = process.env.OUTCOMEGO_NOTIFICATION_DEBUG === "1";
-          const notification = new Notification({
-            id: notificationEvent.notificationId,
-            groupId: notificationEvent.channelId,
-            title: notificationEvent.title,
-            body: notificationEvent.body,
-            icon: notificationEvent.sender?.avatarDataUrl
-              ? nativeImage.createFromDataURL(notificationEvent.sender.avatarDataUrl)
-              : undefined,
-            silent: true,
-          });
-          activeNotifications.add(notification);
-          activityNotifications.set(notificationEvent.notificationId, notification);
-          const release = () => {
-            activeNotifications.delete(notification);
-            activityNotifications.delete(notificationEvent.notificationId);
-          };
-          notification.once("close", release);
-          notification.once("show", () => {
-            notificationDeliveryFailed = false;
-            if (debugNotifications) {
-              console.info(
-                "OutcomeGo native notification shown",
-                notificationEvent.kind,
-                notificationEvent.title
+          const notificationId = compactNotificationId(notificationEvent.notificationId);
+          const groupId = compactNotificationId(
+            notificationEvent.groupId ?? notificationEvent.channelId
+          );
+          let icon: Electron.NativeImage | undefined;
+          if (notificationEvent.sender?.avatarDataUrl) {
+            try {
+              icon = nativeImage.createFromDataURL(notificationEvent.sender.avatarDataUrl);
+            } catch (error) {
+              console.error(
+                "OutcomeGo native notification icon error (chat)",
+                safeErrorMessage(error)
               );
             }
+          }
+          showNativeNotification({
+            context: "chat",
+            options: {
+              id: notificationId,
+              groupId,
+              title: notificationEvent.title,
+              body: notificationEvent.body,
+              icon,
+              silent: true,
+            },
+            configure: (notification) => {
+              activeNotifications.add(notification);
+              activityNotifications.set(notificationId, notification);
+              const release = () => {
+                activeNotifications.delete(notification);
+                if (activityNotifications.get(notificationId) === notification) {
+                  activityNotifications.delete(notificationId);
+                }
+              };
+              notification.once("close", release);
+              notification.once("show", () => {
+                notificationDeliveryFailed = false;
+                if (debugNotifications) {
+                  console.info(
+                    "OutcomeGo native notification shown",
+                    notificationEvent.kind,
+                    notificationEvent.title
+                  );
+                }
+              });
+              notification.once("failed", (_event, error) => {
+                notificationDeliveryFailed = true;
+                mainWindow?.webContents.send("outcomego:notifications:activity-changed");
+                console.error("OutcomeGo native notification failed", error);
+                release();
+              });
+              notification.on("click", () => {
+                focusMainWindow();
+                mainWindow?.webContents.send(
+                  "outcomego:notification-click",
+                  parseNotificationTarget(notificationEvent)
+                );
+              });
+            },
+            onError: (_error, notification) => {
+              notificationDeliveryFailed = true;
+              mainWindow?.webContents.send("outcomego:notifications:activity-changed");
+              if (notification) {
+                activeNotifications.delete(notification);
+                if (activityNotifications.get(notificationId) === notification) {
+                  activityNotifications.delete(notificationId);
+                }
+              }
+            },
           });
-          notification.once("failed", (_event, error) => {
-            notificationDeliveryFailed = true;
-            mainWindow?.webContents.send("outcomego:notifications:activity-changed");
-            console.error("OutcomeGo native notification failed", error);
-            release();
-          });
-          notification.on("click", () => {
-            focusMainWindow();
-            mainWindow?.webContents.send(
-              "outcomego:notification-click",
-              parseNotificationTarget(notificationEvent)
-            );
-          });
-          notification.show();
         },
       });
       outcomeNotifications = new DesktopOutcomeNotificationManager({
         isFocused: () => mainWindow?.isFocused() ?? false,
         isSupported: () => Notification.isSupported(),
-        dismiss: id => { activityNotifications.get(`outcome:${id}`)?.close(); activityNotifications.delete(`outcome:${id}`); },
+        dismiss: (id) => {
+          const notificationId = outcomeNotificationId(id);
+          try {
+            activityNotifications.get(notificationId)?.close();
+          } catch (error) {
+            console.error(
+              "OutcomeGo native notification dismiss error (outcome)",
+              safeErrorMessage(error)
+            );
+          } finally {
+            activityNotifications.delete(notificationId);
+          }
+        },
         deliver: (id, target) => {
-          const notificationId = `outcome:${id}`;
+          const notificationId = outcomeNotificationId(id);
+          const groupId = outcomeNotificationGroupId(target.outcomeId);
           const chinese = applicationMenuLocale === "zh-CN";
-          const notification = new Notification({
-            id: notificationId, groupId: `outcome:${target.outcomeId}`,
-            title: target.category === "completed" ? chinese ? "Outcome 已完成" : "Outcome completed" : chinese ? "一个 Outcome 需要你处理" : "An Outcome needs your attention",
-            body: target.category === "decision_pending" ? chinese ? "打开 OutcomeGo 决定下一步。" : "Open OutcomeGo to decide the next step."
-              : target.category === "failed" ? chinese ? "打开 OutcomeGo 查看停止的原因。" : "Open OutcomeGo to see why it stopped."
-              : target.category === "blocked" ? chinese ? "打开 OutcomeGo 查看阻塞的原因。" : "Open OutcomeGo to see what is blocking it."
-              : chinese ? "打开 OutcomeGo 查看结果。" : "Open OutcomeGo to view the outcome.",
-            silent: true,
+          showNativeNotification({
+            context: "outcome",
+            options: {
+              id: notificationId,
+              groupId,
+              title: target.category === "completed" ? chinese ? "Outcome 已完成" : "Outcome completed" : chinese ? "一个 Outcome 需要你处理" : "An Outcome needs your attention",
+              body: target.category === "decision_pending" ? chinese ? "打开 OutcomeGo 决定下一步。" : "Open OutcomeGo to decide the next step."
+                : target.category === "failed" ? chinese ? "打开 OutcomeGo 查看停止的原因。" : "Open OutcomeGo to see why it stopped."
+                : target.category === "blocked" ? chinese ? "打开 OutcomeGo 查看阻塞的原因。" : "Open OutcomeGo to see what is blocking it."
+                : chinese ? "打开 OutcomeGo 查看结果。" : "Open OutcomeGo to view the outcome.",
+              silent: true,
+            },
+            configure: (notification) => {
+              activeNotifications.add(notification);
+              activityNotifications.set(notificationId, notification);
+              const release = () => {
+                activeNotifications.delete(notification);
+                if (activityNotifications.get(notificationId) === notification) {
+                  activityNotifications.delete(notificationId);
+                }
+              };
+              notification.once("close", release);
+              notification.once("failed", (_event, error) => {
+                console.error(
+                  "OutcomeGo native notification failed (outcome)",
+                  safeErrorMessage(error)
+                );
+                release();
+              });
+              notification.on("click", () => {
+                queueOutcomeTarget(target);
+                focusMainWindow();
+              });
+            },
+            onError: (_error, notification) => {
+              if (notification) {
+                activeNotifications.delete(notification);
+                if (activityNotifications.get(notificationId) === notification) {
+                  activityNotifications.delete(notificationId);
+                }
+              }
+            },
           });
-          activeNotifications.add(notification); activityNotifications.set(notificationId, notification);
-          const release = () => { activeNotifications.delete(notification); activityNotifications.delete(notificationId); };
-          notification.once("close", release);
-          notification.once("failed", release);
-          notification.on("click", () => { queueOutcomeTarget(target); focusMainWindow(); });
-          notification.show();
         },
       });
       await Promise.all([createWindow(), authStorageWarmup]);
