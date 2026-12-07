@@ -22,6 +22,7 @@ export function PluginAccountRow({
   onConnect,
   onRemove,
   onCancelAuthentication,
+  onPaired,
   children,
 }: {
   connection: PluginConnectionView;
@@ -30,6 +31,7 @@ export function PluginAccountRow({
   onConnect: (force?: boolean) => void;
   onRemove: () => void;
   onCancelAuthentication: () => void;
+  onPaired?: () => Promise<unknown>;
   children: React.ReactNode;
 }) {
   const { t } = useI18n();
@@ -183,7 +185,7 @@ export function PluginAccountRow({
       ) : null}
       <AnimatedCollapse open={expanded} id={settingsId}>
         <div className="px-3 pb-3">
-          {supportsDshWorkWebhook(connection) && <DshWorkWebhookSettings connection={connection} busy={busy} />}
+          {supportsDshWorkWebhook(connection) && <DshWorkWebhookSettings connection={connection} busy={busy} onPaired={onPaired} />}
           {children}
         </div>
       </AnimatedCollapse>

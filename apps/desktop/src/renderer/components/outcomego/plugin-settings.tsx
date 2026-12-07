@@ -698,6 +698,7 @@ export function PluginDialog({
                 onToggle={toggleConnection}
                 plugin={selected}
                 onDingTalkStatusChange={onDingTalkStatusChange}
+                onPaired={refresh}
                 onUseRecipe={onUseRecipe ? (prompt) => {
                   recipeChosen.current = true;
                   onOpenChange(false);

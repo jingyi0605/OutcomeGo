@@ -168,7 +168,7 @@ export function ConnectionConfiguration({
         </p>
         {connection.statusMessage && <p className="mt-2 text-[12px]">{connection.statusMessage}</p>}
       </div>
-      {showWorkWebhook && <DshWorkWebhookSettings connection={connection} busy={operation.busy} />}
+      {showWorkWebhook && <DshWorkWebhookSettings connection={connection} busy={operation.busy} onPaired={async () => { await load(); await refresh(); }} />}
       {displaySetup && connection.status !== "ready" && (
         <section className="rounded-xl bg-black/5 p-4 dark:bg-white/5">
           <h4 className="text-[13px] font-medium">{displaySetup.title}</h4>

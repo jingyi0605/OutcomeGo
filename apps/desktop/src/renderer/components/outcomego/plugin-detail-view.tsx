@@ -39,6 +39,7 @@ const PluginAuthSelect = lazy(() =>
 
 import { AddPluginAccount, PluginAccountRow } from "./plugins/plugin-accounts";
 import { isDshWorkField, supportsDshWorkWebhook } from "./plugins/dsh-work-webhook";
+import { DshPairing } from "./plugins/dsh-pairing";
 import { DeviceLinkPanel } from "./plugins/device-link-panel";
 import { ExternalBotChoice, useExternalBotChoice } from "./plugins/external-bot-choice";
 import { PluginMark } from "./plugins/plugin-mark";
@@ -1131,6 +1132,7 @@ export function PluginDetail({
   onUpdateEnvironment,
   onUseRecipe,
   onDingTalkStatusChange,
+  onPaired,
 }: {
   busy: string | null;
   data: PluginSettingsView;
@@ -1160,6 +1162,7 @@ export function PluginDetail({
   advancedSettings?: React.ReactNode;
   onUseRecipe?: (prompt: string) => void;
   onDingTalkStatusChange?: (status: DingTalkStatus) => void;
+  onPaired?: () => Promise<unknown>;
 }) {
   const { locale, t } = useI18n();
   const plugin = localizePlugin(sourcePlugin, locale, t);
@@ -1191,6 +1194,24 @@ export function PluginDetail({
   const recentActivity = data.activity
     .filter((entry) => entry.pluginKey === plugin.key)
     .slice(0, 8);
+  const dshSetup = setupConnection && supportsDshWorkWebhook(setupConnection);
+  const setupCard = setupConnection && plugin.setup ? <PluginSetupCard
+    key={setupConnection.id}
+    busy={busy === setupConnection.id}
+    connection={setupConnection}
+    focusRequest={!dshSetup && setupRequest?.accountId === setupConnection.id ? setupRequest.sequence : 0}
+    onAuthenticate={() => onAuthenticate(setupConnection)}
+    onConfigureOAuth={input => onConfigureOAuth(setupConnection, input)}
+    onConfigureToken={token => onConfigureToken(setupConnection, token)}
+    onConfigureValues={values => onConfigureValues(setupConnection, values)}
+    onDismiss={() => {
+      setDismissedSetupIds(ids => [...ids, setupConnection.id]);
+      setSetupRequest(null);
+    }}
+    onRestart={() => onRestart(setupConnection)}
+    onCancelLink={sessionId => onCancelDeviceLink(setupConnection, sessionId)}
+    plugin={plugin}
+  /> : null;
   return (
     <div className="bot-scrollbar min-h-0 flex-1 overflow-y-auto px-8 pb-8 max-sm:px-5">
       <div className="group/plugin-heading flex items-center gap-3 pt-1">
@@ -1416,6 +1437,7 @@ export function PluginDetail({
                 onRename={(alias) => onRename(connection, alias)}
                 onRemove={() => onRemoveAccount(connection)}
                 onCancelAuthentication={() => onCancelAuthentication(connection)}
+                onPaired={onPaired}
                 onConnect={(force = false) => {
                   if (!connection.configured && plugin.setup) {
                     setSetupRequest((request) => ({
@@ -1466,27 +1488,10 @@ export function PluginDetail({
               onAdd={onAddAccount}
             />
           </div>
-          {setupConnection && plugin.setup ? (
-            <PluginSetupCard
-              key={setupConnection.id}
-              busy={busy === setupConnection.id}
-              connection={setupConnection}
-              focusRequest={
-                setupRequest?.accountId === setupConnection.id ? setupRequest.sequence : 0
-              }
-              onAuthenticate={() => onAuthenticate(setupConnection)}
-              onConfigureOAuth={(input) => onConfigureOAuth(setupConnection, input)}
-              onConfigureToken={(token) => onConfigureToken(setupConnection, token)}
-              onConfigureValues={(values) => onConfigureValues(setupConnection, values)}
-              onDismiss={() => {
-                setDismissedSetupIds((ids) => [...ids, setupConnection.id]);
-                setSetupRequest(null);
-              }}
-              onRestart={() => onRestart(setupConnection)}
-              onCancelLink={(sessionId) => onCancelDeviceLink(setupConnection, sessionId)}
-              plugin={plugin}
-            />
-          ) : null}
+          {dshSetup && setupConnection ? <>
+            <DshPairing key={setupConnection.id} id={setupConnection.id} busy={busy === setupConnection.id} onPaired={onPaired} />
+            <details className="mt-3"><summary className="cursor-pointer text-[12px]">{t("Manual setup")}</summary>{setupCard}</details>
+          </> : setupCard}
         </section>
       ) : null}
       {connections.some((connection) => connection.tools.length > 0) ? (
