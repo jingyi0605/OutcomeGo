@@ -729,3 +729,12 @@ describe("OutcomeRelationsPanel and TodoDetailPanel", () => {
     expect(delegated.payload.instruction).toContain("- Deliverable:");
   });
 });
+
+describe("dashboard row layout", () => {
+  // .outcome-row lives in another stylesheet that may load later, so these overrides cannot rely on source order.
+  test("row variants outrank the shared row rule regardless of stylesheet order", async () => {
+    const css = await Bun.file(new URL("../src/renderer/components/outcomego/outcomes/outcome-dashboard-detail.css", import.meta.url)).text();
+    expect(css).toMatch(/\.outcome-row\.outcome-todo-row\s*\{[^}]*align-items: stretch;/);
+    expect(css).toMatch(/\.outcome-row\.outcome-upcoming-row\s*\{[^}]*padding: 11px 14px;/);
+  });
+});

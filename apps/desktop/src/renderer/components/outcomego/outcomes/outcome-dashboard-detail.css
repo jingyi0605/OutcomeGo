@@ -236,7 +236,8 @@ select.outcome-control.outcome-dt-select {
   gap: 4px 6px;
   white-space: normal;
 }
-.outcome-todo-row {
+/* Compound selector: must beat .outcome-row whichever stylesheet loads last. */
+.outcome-row.outcome-todo-row {
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
@@ -337,7 +338,7 @@ select.outcome-control.outcome-dt-select {
   display: flex;
   flex-direction: column;
 }
-.outcome-upcoming-row {
+.outcome-row.outcome-upcoming-row {
   padding: 11px 14px;
 }
 .outcome-upcoming-body {
