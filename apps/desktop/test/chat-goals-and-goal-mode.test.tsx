@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import { parseHTML } from "linkedom";
 import { act, createRef, useState, type ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import type { BotView, ChannelView } from "@outcomego/contracts";
+import type { BotView, ChannelMessageView, ChannelView } from "@outcomego/contracts";
 import { CLIENT_CAPABILITIES } from "@outcomego/contracts/capabilities";
 import type { OutcomeListPage } from "@outcomego/contracts/outcomes";
 import { GOAL_MODE_OPTION_ID, type MentionOption } from "../src/renderer/lib/mentions";
@@ -153,6 +153,11 @@ beforeAll(async () => {
     Element: dom.window.Element,
     Node: dom.window.Node,
     DocumentFragment: dom.window.DocumentFragment,
+    DOMRect: {
+      fromRect: ({ x = 0, y = 0, width = 0, height = 0 }: DOMRectInit) => ({
+        x, y, width, height, left: x, top: y, right: x + width, bottom: y + height,
+      }),
+    },
     MutationObserver: dom.window.MutationObserver,
     NodeFilter: { SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_SKIP: 3 },
     Range: dom.window.Range,
@@ -248,6 +253,22 @@ const botFixture: BotView = {
   onboardingStatus: "completed",
   onboardingVersion: 1,
   createdAt: "2026-11-20T00:00:00.000Z",
+  updatedAt: "2026-11-22T00:00:00.000Z",
+};
+
+const chatChannel: ChannelView = {
+  id: "dm-1",
+  kind: "bot_dm",
+  name: "哆哆",
+  description: "",
+  directKey: "bot:bot-1",
+  workingDirectory: "/workspace",
+  archivedAt: null,
+  hiddenFromSidebar: false,
+  notificationsMuted: false,
+  unreadCount: 0,
+  members: [{ botId: "bot-1", ordinal: 0, joinedAt: "2026-11-22T00:00:00.000Z" }],
+  createdAt: "2026-11-22T00:00:00.000Z",
   updatedAt: "2026-11-22T00:00:00.000Z",
 };
 
@@ -463,21 +484,6 @@ test("MentionEditor pins Goal mode at the top of / picker and activates mode wit
 test("ChatPane consumes goalModeRequest so cancelling and returning from another thread never re-enables Goal mode", async () => {
   const originalPluginComposer = api.pluginComposer;
   api.pluginComposer = async () => ({ items: [] });
-  const channel: ChannelView = {
-    id: "dm-1",
-    kind: "bot_dm",
-    name: "哆哆",
-    description: "",
-    directKey: "bot:bot-1",
-    workingDirectory: "/workspace",
-    archivedAt: null,
-    hiddenFromSidebar: false,
-    notificationsMuted: false,
-    unreadCount: 0,
-    members: [{ botId: "bot-1", ordinal: 0, joinedAt: "2026-11-22T00:00:00.000Z" }],
-    createdAt: "2026-11-22T00:00:00.000Z",
-    updatedAt: "2026-11-22T00:00:00.000Z",
-  };
   const botById = new Map([[botFixture.id, botFixture]]);
   const emptyMap = new Map();
 
@@ -507,7 +513,7 @@ test("ChatPane consumes goalModeRequest so cancelling and returning from another
             <ChatPane
               active
               goalsEnabled
-              channel={channel}
+              channel={chatChannel}
               selectedBot={botFixture}
               botById={botById}
               agentNameById={emptyMap}
@@ -572,5 +578,108 @@ test("ChatPane consumes goalModeRequest so cancelling and returning from another
     expect(host.querySelector("[data-goal-mode-tag]")).toBeNull();
   } finally {
     api.pluginComposer = originalPluginComposer;
+  }
+});
+
+test("an image uses the standard message action menu and Reply quotes its message", async () => {
+  const originalPluginComposer = api.pluginComposer;
+  const originalAssetUrl = api.assetUrl;
+  api.pluginComposer = async () => ({ items: [] });
+  api.assetUrl = () => "blob:photo";
+  const bounds = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    return this.classList.contains("group-message-body")
+      ? DOMRect.fromRect({ width: 640, height: 200 })
+      : bounds.call(this);
+  };
+
+  const photo: ChannelMessageView = {
+    id: "photo-message",
+    channelId: chatChannel.id,
+    sequence: "2",
+    sender: "agent",
+    senderBotId: botFixture.id,
+    sourceRunId: null,
+    content: "",
+    metadata: { attachments: [{
+      assetId: "a".repeat(64),
+      fileName: "photo.png",
+      mimeType: "image/png",
+      kind: "image",
+      byteSize: 10,
+    }] },
+    createdAt: "2026-11-22T00:01:00.000Z",
+  };
+  const text: ChannelMessageView = {
+    ...photo,
+    id: "text-message",
+    sequence: "1",
+    content: "Text message",
+    metadata: {},
+  };
+
+  try {
+    await mount(
+      <TooltipProvider>
+        <ChatPane
+          active
+          channel={chatChannel}
+          selectedBot={botFixture}
+          botById={new Map([[botFixture.id, botFixture]])}
+          agentNameById={new Map()}
+          itemsByRun={new Map()}
+          capabilities={CLIENT_CAPABILITIES}
+          messages={[text, photo]}
+          runs={[]}
+          subagents={[]}
+          runtime={{
+            server: "ready",
+            database: "ready",
+            queue: "ready",
+            computer: "ready",
+            inference: "ready",
+          }}
+          mutate={async (operation) => operation()}
+          focusMessage={null}
+        />
+      </TooltipProvider>
+    );
+    await settle();
+    const openMenu = (target: Element) => act(async () => {
+      const event = new dom.window.Event("contextmenu", { bubbles: true, cancelable: true });
+      Object.assign(event, { clientX: 20, clientY: 45 });
+      target.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+    const getMenu = () => document.querySelector('[role="menu"][data-state="open"]')!;
+    const actionLabels = () =>
+      Array.from(getMenu().querySelectorAll('[role="menuitem"]'), (item) => item.textContent?.trim());
+
+    await openMenu(host.querySelector('[data-message-bubble-id="text-message"]')!);
+    const textActions = actionLabels();
+    expect(textActions).toContain("Reply");
+    expect(textActions).toContain("Copy");
+    await act(async () => {
+      const event = new dom.window.Event("keydown", { bubbles: true, cancelable: true });
+      Object.assign(event, { key: "Escape" });
+      getMenu().dispatchEvent(event);
+    });
+
+    const image = host.querySelector('[data-message-id="photo-message"] img[alt="photo.png"]');
+    expect(image).not.toBeNull();
+    await openMenu(image!);
+    expect(actionLabels()).toEqual(textActions);
+    expect(getMenu().querySelector('[aria-label="React with 👍"]')).not.toBeNull();
+    expect(host.querySelector("[data-reply-preview-id]")).toBeNull();
+    await act(async () => {
+      const reply = Array.from(getMenu().querySelectorAll<HTMLDivElement>('[role="menuitem"]'))
+        .find((item) => item.textContent?.trim() === "Reply")!;
+      reply.click();
+    });
+    expect(host.querySelector('[data-reply-preview-id="photo-message"]')?.textContent).toContain("photo.png");
+  } finally {
+    api.pluginComposer = originalPluginComposer;
+    api.assetUrl = originalAssetUrl;
+    HTMLElement.prototype.getBoundingClientRect = bounds;
   }
 });

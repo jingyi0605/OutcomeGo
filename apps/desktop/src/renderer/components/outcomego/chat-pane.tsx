@@ -45,6 +45,7 @@ import {
   messageSenderLabel,
   ownReactionEmojiSet,
   projectOutgoingMessages,
+  replyQuoteText,
   replyTargetFor,
 } from "@outcomego/product-core";
 import {
@@ -732,7 +733,7 @@ const MessageRow = memo(function MessageRow({
                     }`}
                     data-message-bubble-id={message.id}
                   >
-                    <MessageImageGallery images={images} />
+                    <MessageImageGallery images={images} onReply={canReply ? () => onReply(message) : undefined} />
                     {fileAttachments.length > 0 && (
                       <MessageRendererBoundary
                         content={t("Attachment previews unavailable.\n{files}", {
@@ -747,7 +748,10 @@ const MessageRow = memo(function MessageRow({
                             />
                           }
                         >
-                          <MessageFileAttachments attachments={fileAttachments} />
+                          <MessageFileAttachments
+                            attachments={fileAttachments}
+                            onReply={canReply ? () => onReply(message) : undefined}
+                          />
                         </Suspense>
                       </MessageRendererBoundary>
                     )}
@@ -2094,9 +2098,7 @@ export const ChatPane = memo(function ChatPane({
                               const preview = replyTargetFor(entry.message, messagesById);
                               if (!preview) return null;
                               return {
-                                content:
-                                  preview.content ||
-                                  (messageImages(preview).length > 0 ? t("Image") : ""),
+                                content: replyQuoteText(preview),
                                 senderLabel: messageSenderLabel(preview, botById),
                               };
                             })()}
@@ -2234,9 +2236,7 @@ export const ChatPane = memo(function ChatPane({
               replyingTo
                 ? {
                     id: replyingTo.id,
-                    content:
-                      replyingTo.content ||
-                      (messageImages(replyingTo).length > 0 ? t("Image") : ""),
+                    content: replyQuoteText(replyingTo),
                   }
                 : null
             }
