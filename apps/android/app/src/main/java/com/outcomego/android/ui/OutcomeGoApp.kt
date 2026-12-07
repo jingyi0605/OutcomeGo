@@ -83,6 +83,8 @@ import com.outcomego.android.ui.designsystem.SpatialTheme
 import com.outcomego.android.ui.screens.auth.SignInScreen
 import com.outcomego.android.ui.screens.chat.ChatScreen
 import com.outcomego.android.ui.screens.details.BotDetailsScreen
+import com.outcomego.android.data.BotMemoryApi
+import com.outcomego.android.ui.screens.details.BotMemoryScreen
 import com.outcomego.android.ui.screens.details.BotLibraryScreen
 import com.outcomego.android.ui.screens.details.ComputerViewerScreen
 import com.outcomego.android.ui.screens.details.ConversationProfileScreen
@@ -128,6 +130,7 @@ private const val LOGIN = "login"
 private const val DIRECTORY = "directory"
 private const val CHAT = "chat/{conversationId}"
 private const val BOT_DETAILS = "bot/{conversationId}/details"
+private const val BOT_MEMORY = "bot/{conversationId}/memory"
 private const val BOT_LIBRARY = "bot/{conversationId}/library"
 private const val PROFILE = "conversation/{conversationId}/profile"
 private const val CREATE = "conversation/create"
@@ -488,6 +491,10 @@ fun OutcomeGoApp(
                             navController.navigate(ROUTINES)
                         },
                         onLibrary = { navController.navigate("bot/$id/library") },
+                        onMemories = if (botId.isNullOrBlank() || conversation?.isGroup != false || pluginClient == null) null else {
+                            { navController.navigate("bot/${android.net.Uri.encode(id)}/memory") }
+                        },
+                        memoryUpdated = botId in state.unseenMemoryBots,
                         onEdit = { navController.navigate("conversation/$id/profile") },
                         onHide = { appViewModel.setConversationHidden(it, true); navController.popBackStack() },
                         onDelete = {
@@ -552,6 +559,28 @@ fun OutcomeGoApp(
                         onGroupNotificationMute = appViewModel::setGroupNotificationMute,
                         onBack = { navController.popBackStack() },
                     )
+                }
+                spatialComposable(BOT_MEMORY, arguments = listOf(navArgument("conversationId") { type = NavType.StringType })) { entry ->
+                    val id = entry.arguments?.getString("conversationId").orEmpty()
+                    val conversation = state.conversations.firstOrNull { it.id == id }
+                        ?: state.hiddenConversations.firstOrNull { it.id == id }
+                    val botId = conversation?.botId?.takeIf { it.isNotBlank() }
+                    val api = remember(pluginClient, botId) {
+                        if (pluginClient != null && botId != null) BotMemoryApi(pluginClient, botId) else null
+                    }
+                    if (api != null && botId != null) {
+                        BotMemoryScreen(
+                            api = api,
+                            botName = conversation.title,
+                            eventVersion = state.memoryRefresh[botId] ?: 0,
+                            reconnectVersion = state.memoryReconnect,
+                            unseen = botId in state.unseenMemoryBots,
+                            onAcknowledge = { appViewModel.acknowledgeMemoryChanges(botId) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { navController.popBackStack() }
+                    }
                 }
                 spatialComposable(BOT_LIBRARY, arguments = listOf(navArgument("conversationId") { type = NavType.StringType })) { entry ->
                     val id = entry.arguments?.getString("conversationId").orEmpty()

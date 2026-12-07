@@ -431,6 +431,7 @@ internal fun OutcomeTopSegmentBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = SpatialTheme.colors
     val haptic = LocalAppHaptics.current
@@ -465,7 +466,7 @@ internal fun OutcomeTopSegmentBar(
                             if (selected) Modifier.border(0.75.dp, colors.glassBorderMid, CircleShape)
                             else Modifier,
                         )
-                        .clickable(role = Role.Tab) {
+                        .clickable(enabled = enabled, role = Role.Tab) {
                             if (!selected) {
                                 haptic.play(HapticEffect.Selection)
                                 onSelect(index)

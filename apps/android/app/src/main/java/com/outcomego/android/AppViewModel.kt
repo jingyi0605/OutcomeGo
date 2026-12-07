@@ -157,6 +157,9 @@ data class AppState(
     val pendingOutgoingShare: OutgoingShare? = null,
     val outbox: List<PendingSend> = emptyList(),
     val features: FeatureState = FeatureState(),
+    val memoryRefresh: Map<String, Long> = emptyMap(),
+    val memoryReconnect: Long = 0,
+    val unseenMemoryBots: Set<String> = emptySet(),
 )
 
 data class FeatureState(
@@ -480,6 +483,8 @@ class AppViewModel @JvmOverloads constructor(
                         it.copy(
                             session = session,
                             loading = false,
+                            memoryRefresh = emptyMap(),
+                            unseenMemoryBots = emptySet(),
                             features = it.features.copy(
                                 routines = FeatureLoadState.Loading,
                                 routinesByBotId = emptyMap(),
@@ -1008,6 +1013,7 @@ class AppViewModel @JvmOverloads constructor(
             while (isActive && mutableState.value.session != null) {
                 try {
                     live.syncEvents(::handleProductEvent)
+                    if (failureDelay > 500L) refreshMemoryAfterReconnect()
                     flushOutbox()
                     failureDelay = 500L
                 } catch (_: Throwable) {
@@ -1018,9 +1024,28 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
+    fun acknowledgeMemoryChanges(botId: String) {
+        mutableState.update { it.copy(unseenMemoryBots = it.unseenMemoryBots - botId) }
+    }
+
+    private fun refreshMemoryAfterReconnect() {
+        mutableState.update { it.copy(memoryReconnect = it.memoryReconnect + 1) }
+    }
+
     private fun handleProductEvent(event: ProductEvent) {
+        if (event.topic == "memory.changed" || event.topic == "memory.curation.changed") {
+            val botId = event.entityId ?: return
+            mutableState.update { state ->
+                state.copy(
+                    memoryRefresh = state.memoryRefresh + (botId to ((state.memoryRefresh[botId] ?: 0) + 1)),
+                    unseenMemoryBots = if (event.topic == "memory.changed") state.unseenMemoryBots + botId else state.unseenMemoryBots,
+                )
+            }
+            return
+        }
         if (!shouldRefreshForEvent(event)) return
         if (event.topic == "snapshot.required") {
+            refreshMemoryAfterReconnect()
             // The server dropped events we had not seen; the cursor jumps to its latest, so
             // re-read everything the events would have told us.
             scheduleDirectoryRefresh()

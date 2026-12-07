@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
@@ -111,6 +112,8 @@ internal fun BotDetailsScreen(
     onComputer: () -> Unit,
     onRoutines: () -> Unit,
     onLibrary: () -> Unit = onOpenChat,
+    onMemories: (() -> Unit)? = null,
+    memoryUpdated: Boolean = false,
     onEdit: () -> Unit,
     onHide: (Conversation) -> Unit,
     onDelete: (Conversation) -> Unit,
@@ -314,6 +317,15 @@ internal fun BotDetailsScreen(
                     status = libraryStatus,
                     onClick = onLibrary,
                 )
+                if (onMemories != null) {
+                    SpatialHairlineDivider(insetStart = 54.dp)
+                    CapabilityRow(
+                        icon = Icons.Default.Psychology,
+                        title = localizedText("Memories", "记忆"),
+                        status = if (memoryUpdated) localizedText("Updated", "有更新") else null,
+                        onClick = onMemories,
+                    )
+                }
                 SpatialHairlineDivider(insetStart = 54.dp)
                 CapabilityRow(
                     icon = Icons.Default.Computer,
