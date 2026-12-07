@@ -82,7 +82,7 @@ test("DSH-WEB 0.2.0 preserves its work tracking mapping through package export a
     },
     list: {
       tool: "session_list", itemsPath: "sessions", idPath: "sessionId", workspacePath: "workspaceId",
-      titlePath: "title", updatedAtPath: "updatedAt", actorPath: "agentId",
+      titlePath: "title", updatedAtPath: "updatedAt", actorPath: "agentId", agentTypePath: "adapterName",
       running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
       waitingWhen: { path: "waiting", equals: true },
       skipWhen: [{ path: "origin", equals: "subagent" }, { path: "blank", equals: true }],
@@ -91,6 +91,10 @@ test("DSH-WEB 0.2.0 preserves its work tracking mapping through package export a
     questions: {
       tool: "session_questions", idArg: "sessionId", itemsPath: "questions", refPath: "callId",
       openWhen: { path: "state", equals: "open" },
+    },
+    history: {
+      tool: "session_history", idArg: "sessionId", limitArg: "limit", limit: 8,
+      itemsPath: "messages", rolePath: "role", textPath: "text",
     },
     createdBy: { tool: "session_create", idPath: "sessionId" },
     webhook: {
@@ -101,6 +105,7 @@ test("DSH-WEB 0.2.0 preserves its work tracking mapping through package export a
       },
       eventIdPath: "eventId", typePath: "eventType", occurredAtPath: "occurredAt",
       sessionIdPath: "session.id", sessionTitlePath: "session.title", actorPath: "agentId",
+      agentTypePath: "session.adapterName",
       workspaceIdPath: "workspace.id", workspaceNamePath: "workspace.name",
       events: {
         "session.completed": { state: "completed", summaryPath: "data.lastMessage" },

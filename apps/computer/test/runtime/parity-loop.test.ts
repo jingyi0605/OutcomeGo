@@ -25,8 +25,8 @@ const model: Model<"openai-completions"> = {
 };
 
 async function runParity({
-  handoff = false, batch = false, textMode, mixed = false, fixtureCwd,
-}: { handoff?: boolean; batch?: boolean; textMode?: "normal" | "voice" | "branch" | "external"; mixed?: boolean; fixtureCwd?: string }) {
+  handoff = false, batch = false, textMode, mixed = false, fixtureCwd, sendPreview = false,
+}: { handoff?: boolean; batch?: boolean; textMode?: "normal" | "voice" | "branch" | "external"; mixed?: boolean; fixtureCwd?: string; sendPreview?: boolean }) {
     const streaming = textMode !== undefined;
     const preview = textMode === "normal";
     const root = await mkdtemp(join(tmpdir(), "pi-parity-"));
@@ -145,12 +145,19 @@ async function runParity({
                 },
               }));
             }
+            if (sendPreview) {
+              const call = (chunks[0]!.choices[0]!.delta as any).tool_calls[0];
+              call.function.arguments = '{"type":"text","content":"Fixture';
+              chunks.splice(1, 0, { choices: [{ index: 0, finish_reason: null, delta: {
+                tool_calls: [{ index: 0, function: { arguments: ' result","end_turn":true}' } }],
+              } }] } as any);
+            }
             const frames = chunks.map(chunk =>
               `data: ${JSON.stringify({ id: "chatcmpl-fixture", object: "chat.completion.chunk", created: 1, model: model.id, ...chunk })}\n\n`
             );
             frames.push("data: [DONE]\n\n");
             return new Response(
-              preview ? new ReadableStream({
+              preview || sendPreview ? new ReadableStream({
                 async start(controller) {
                   const encoder = new TextEncoder();
                   controller.enqueue(encoder.encode(frames[0]!));
@@ -209,7 +216,7 @@ async function runParity({
         ...(textMode === "voice" ? {
           speech: new SendToUserSpeech(async (callId, text) => { spoken.push({ callId, text }); }),
         } : {}),
-        ...(preview ? {
+        ...(preview || sendPreview ? {
           replyPreview: new ReplyPreviewPublisher(async (_callId, content) => {
             previewUpdates.push({ content, deliveries: sent.length });
             firstPreview.resolve();
@@ -238,7 +245,7 @@ async function runParity({
         if (event.type === "message_end" && event.message.role === "user") {
           expect(readFileSync(manager.getSessionFile()!, "utf8")).toContain("Read the result");
         }
-        if (streaming || event.type === "message_end" && event.message.role === "user")
+        if (streaming || sendPreview || event.type === "message_end" && event.message.role === "user")
           internals.routeEvent(active, event);
       });
       internals.bindTurnStop(active, session!);
@@ -266,6 +273,13 @@ async function runParity({
         await expect(shell.execute("too-late", { command: "false" }, undefined, undefined, {} as never)).rejects.toThrow("turn has ended");
       }
       const payload = requests[0];
+      if (sendPreview) {
+        // The ordinary send, shown while its arguments were still arriving.
+        expect(previewUpdates[0]).toEqual({ content: "Fixture", deliveries: 0 });
+        expect(sent[0]).toMatchObject({ callId: "send-1", tool: "SendToUser", arguments: { content: "Fixture result", end_turn: true } });
+        expect(payload.tools.some((entry: any) => entry.function.name === "SendToUser")).toBe(true);
+        expect(payload.tools.some((entry: any) => entry.function.name === RICH_REPLY_TOOL)).toBe(false);
+      }
       if (streaming) {
         expect(payload.tools.find((entry: any) => entry.function.name === "SendToUser")).toBeUndefined();
         expect(payload.tools.find((entry: any) => entry.function.name === RICH_REPLY_TOOL).function.parameters.properties)
@@ -339,6 +353,7 @@ async function runParity({
 }
 
 test("real Pi loop persists tool replies and stops on end_turn with the feature disabled", () => runParity({}), 15000);
+test("real Pi loop previews a SendToUser message while it is written", () => runParity({ sendPreview: true }), 15000);
 test("real Pi loop persists before handing off to the parent", () => runParity({ handoff: true }), 15000);
 test("real Pi loop persists three legacy replies in call order", () => runParity({ batch: true }), 15000);
 test("real Pi loop sends plain text before a sibling question widget", () => runParity({ textMode: "normal", mixed: true }), 15000);

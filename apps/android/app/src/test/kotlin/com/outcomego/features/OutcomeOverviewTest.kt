@@ -741,6 +741,35 @@ class OutcomeOverviewTest {
         assertEquals(emptyList<PluginSession>(), LiveFeatureGateway(api).foldedPluginWork(FoldTarget.Goal("g")).getOrThrow())
     }
 
+    @Test
+    fun pluginSessionsDecodeAgentTypeAndDigest() = runBlocking {
+        val api = object : MobileFeatureApi {
+            override suspend fun request(method: HttpMethod, path: String, body: JsonObject?): JsonObject =
+                mobileJson.parseToJsonElement(
+                    """
+                    {
+                      "items": [
+                        {
+                          "id": "plugin_work:1",
+                          "plugin": "dsh-web",
+                          "account": "local",
+                          "workspaceId": "ws-1",
+                          "title": "目前本项目的bot",
+                          "agentType": "Codex",
+                          "digest": { "title": "优化 DSH 会话标题", "brief": "正在同步历史记录" },
+                          "display": "working"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ).jsonObject
+            override suspend fun upload(path: String, uri: String): JsonObject = error("Unexpected upload")
+        }
+        val session = LiveFeatureGateway(api).foldedPluginWork(FoldTarget.Goal("g")).getOrThrow().single()
+        assertEquals("Codex", session.agentType)
+        assertEquals(ActivityCardText(title = "优化 DSH 会话标题", brief = "正在同步历史记录"), session.digest)
+    }
+
     // --- the loader ------------------------------------------------------------------------------------------
 
     private class FakeGateway : FeatureGateway by UnsupportedFeatureGateway {

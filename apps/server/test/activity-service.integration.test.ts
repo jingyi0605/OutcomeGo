@@ -4,6 +4,7 @@ import { ACTIVITY_LIST_LIMIT, ACTIVITY_TITLE_LIMIT } from "@outcomego/contracts/
 import type { Prisma } from "@outcomego/db";
 import { ensureRequestForTask, notifyRequestsNeedingOwner, settleRequestProgress, updateFeatureSettings } from "@outcomego/messaging";
 import { outcomeThreadFixture } from "../../../packages/messaging/test/fixtures/outcome-thread";
+import { ActivityDigestService, prismaActivityDigestStore } from "../src/services/activity-digest-service";
 import { ActivityService } from "../src/services/activity-service";
 import { PluginWorkSyncer } from "../src/services/plugin/work-sync";
 import { ScheduleService } from "../src/services/schedule-service";
@@ -258,6 +259,61 @@ describe.skipIf(!url)("plugin work in the owner's activity and queue", () => {
     await syncer.pollDue();
     expect((await service.needsMe(now)).pluginWork).toEqual([]);
     expect((await service.list({}, now)).pluginWork).toEqual([expect.objectContaining({ title: "Question", display: "working" })]);
+  });
+
+  test("attaches agentType and summarized digest for plugin work in activity and needsMe", async () => {
+    const { h } = await setup();
+    const { create } = await pluginWorkFixture(h);
+    const digests = new ActivityDigestService(
+      async ({ prompt }) => {
+        const rows = JSON.parse(prompt) as Array<{ key: string; title: string; context?: string }>;
+        return {
+          text: JSON.stringify({
+            items: rows.map((row) => ({
+              key: row.key,
+              title: row.context?.includes("PR #35") ? "合并 PR #35 并修复冲突" : "优化 DSH 会话标题总结",
+              brief: "正在修改工作流与卡片样式",
+            })),
+          }),
+        };
+      },
+      prismaActivityDigestStore(h.db),
+    );
+    const service = new ActivityService(h.db, undefined, undefined, digests);
+    await create("active-codex", {
+      title: "目前本项目的bot机器人对话都",
+      agentType: "Codex",
+      historyContext: "user: 请帮忙优化 DSH-WEB 进行中会话标题\nassistant: 正在修改卡片样式",
+      state: "working",
+    });
+    await create("waiting-dsh", {
+      title: "合并 PR #35",
+      agentType: "DSH",
+      state: "waiting_owner",
+      attention: "question",
+      summary: "需要确认是否保留旧字段",
+    });
+
+    await service.list({}, workNow);
+    await service.needsMe(workNow);
+    await digests.settled();
+
+    const listed = await service.list({}, workNow);
+    expect(listed.pluginWork).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        title: "目前本项目的bot机器人对话都",
+        agentType: "Codex",
+        digest: { title: "优化 DSH 会话标题总结", brief: "正在修改工作流与卡片样式" },
+      }),
+    ]));
+    const queue = await service.needsMe(workNow);
+    expect(queue.pluginWork).toEqual([
+      expect.objectContaining({
+        title: "合并 PR #35",
+        agentType: "DSH",
+        digest: { title: "优化 DSH 会话标题总结", brief: "正在修改工作流与卡片样式" },
+      }),
+    ]);
   });
 });
 

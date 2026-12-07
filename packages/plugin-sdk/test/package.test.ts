@@ -70,7 +70,7 @@ describe("work tracking manifests", () => {
     },
     list: {
       tool: "list_jobs", itemsPath: "jobs", idPath: "id", workspacePath: "project.id",
-      titlePath: "title", updatedAtPath: "updatedAt", actorPath: "worker",
+      titlePath: "title", updatedAtPath: "updatedAt", actorPath: "worker", agentTypePath: "agentType",
       running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
       waitingWhen: { path: "pending", equals: true },
       skipWhen: [{ path: "parent.kind", equals: "child" }, { path: "messageCount", equals: 0 }],
@@ -79,6 +79,10 @@ describe("work tracking manifests", () => {
     questions: {
       tool: "list_questions", idArg: "jobId", itemsPath: "questions",
       refPath: "id", openWhen: { path: "state", equals: "open" },
+    },
+    history: {
+      tool: "session_history", idArg: "jobId", limitArg: "limit", limit: 8,
+      itemsPath: "messages", rolePath: "role", textPath: "text",
     },
     createdBy: { tool: "create_job", idPath: "job.id" },
     webhook: {
@@ -89,7 +93,7 @@ describe("work tracking manifests", () => {
       },
       eventIdPath: "id", typePath: "type", occurredAtPath: "timestamp", sessionIdPath: "job.id",
       sessionTitlePath: "job.title", workspaceIdPath: "project.id", workspaceNamePath: "project.name",
-      actorPath: "worker",
+      actorPath: "worker", agentTypePath: "job.agentType",
       events: {
         "job.finished": { state: "completed", summaryPath: "data.outputs.0.text" },
         "job.failed": {
@@ -145,7 +149,7 @@ describe("work tracking manifests", () => {
   });
 
   test("rejects unknown keys in fixed-shape objects at every level", () => {
-    const { scope, list, questions, createdBy, webhook } = workTracking;
+    const { scope, list, questions, history, createdBy, webhook } = workTracking;
     const unknownKey = { unexpected: true };
     for (const additions of [
       unknownKey,
@@ -154,6 +158,7 @@ describe("work tracking manifests", () => {
       { list: { ...list, ...unknownKey } },
       { list: { ...list, skipWhen: [{ ...list.skipWhen[0], ...unknownKey }] } },
       { questions: { ...questions, ...unknownKey } },
+      { history: { ...history, ...unknownKey } },
       { createdBy: { ...createdBy, ...unknownKey } },
       { webhook: { ...webhook, ...unknownKey } },
       { webhook: { ...webhook, signature: { ...webhook.signature, ...unknownKey } } },

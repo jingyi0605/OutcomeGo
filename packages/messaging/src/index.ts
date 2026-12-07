@@ -124,7 +124,6 @@ import {
   renderAgentProfileFiles,
   renderAgentIdentity,
   renderPlatformBaseSystemPrompt,
-  DIRECT_TEXT_DELEGATING_SECTION,
   renderSkillsSection,
 } from "./platform-system-prompt";
 import { formatFriendlyDate, resolveTimeZone, retimestampUserTurn, timestampUserTurn } from "./timestamps";
@@ -205,6 +204,7 @@ export const MAIN_AGENT_GRAPHICAL_DELEGATION_INSTRUCTIONS = graphicalDelegationI
 export interface PlatformPrompt {
   instructions: string;
   directTextReply?: true;
+  replyPreview?: true;
   agentProfileUpdate: string | null;
   userInfo: string | null;
   userInfoEpoch: number | null;
@@ -2184,7 +2184,7 @@ export class AgentMessaging {
   }
 
   /** channelId is the run's channel (null for a home run); undefined renders no pending automation results. */
-  async platformPrompt(botId: string, contextSessionId: string, connectorInstructions = "", channelId?: string | null, taskConfigurationSnapshot?: TaskConfiguration, wakeOrigin?: string, outcomeWorkItemId?: string, outcomeThreadId?: string, allowDirectTextReply = false): Promise<PlatformPrompt> {
+  async platformPrompt(botId: string, contextSessionId: string, connectorInstructions = "", channelId?: string | null, taskConfigurationSnapshot?: TaskConfiguration, wakeOrigin?: string, outcomeWorkItemId?: string, outcomeThreadId?: string, allowReplyPreview = false): Promise<PlatformPrompt> {
     const timeZone = await this.userTimeZone();
     const bot = await this.prisma.bot.findUniqueOrThrow({
       where: { id: botId },
@@ -2251,7 +2251,8 @@ export class AgentMessaging {
     const automation = context?.scope === "automation" || outcome || goalThread;
     const { outcomesEnabled, streamBotReplies } = await readFeatureSettings(this.prisma);
     const plannerRole = outcomesEnabled && !automation ? await hasActivePlannerRole(this.prisma) : false;
-    const directTextReply = allowDirectTextReply && streamBotReplies && context?.scope === "channel" &&
+    // The streaming setting only previews this chat's sends; the prompt and tools stay the same.
+    const replyPreview = allowReplyPreview && streamBotReplies && context?.scope === "channel" &&
       Boolean(channelId && channelId === context.scopeId && await this.prisma.channel.findFirst({
         where: { id: channelId, kind: "bot_dm", directKey: `bot:${botId}`, archivedAt: null },
         select: { id: true },
@@ -2401,13 +2402,12 @@ export class AgentMessaging {
       renderPlatformBaseSystemPrompt({
         outcomes: outcomesEnabled,
         plannerRole,
-        directTextReply,
         ...(automation ? { automationRun: AUTOMATION_RUN_INSTRUCTIONS } : {}),
       }),
       [agentPrompt.profileSection, renderAgentProfileFiles({ agentDataRoot: this.agentData.root, botId })].join("\n"),
       USER_IDENTITY_LINE,
       frozen.sections.agent_instructions,
-      automation ? AUTOMATION_DELEGATING_SECTION : directTextReply ? DIRECT_TEXT_DELEGATING_SECTION : DELEGATING_SECTION,
+      automation ? AUTOMATION_DELEGATING_SECTION : DELEGATING_SECTION,
       renderWorkerTimeSection(timeZone),
       agentPrompt.memory.policy,
       renderOtherActiveConversations(siblings),
@@ -2454,7 +2454,7 @@ export class AgentMessaging {
     })).filter((entry) => isMemoryCurationInboxType(entry.type)).map((entry) => entry.runId) : []);
     return {
       instructions,
-      ...(directTextReply ? { directTextReply: true } : {}),
+      ...(replyPreview ? { replyPreview: true } : {}),
       instructionsUpdate: [frozen.update, frozen.memory?.update].filter(Boolean).join("\n\n") || null,
       outcomesEnabled,
       // Present only for a group turn, so every other platform prompt is exactly what it was.

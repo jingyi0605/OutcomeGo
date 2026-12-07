@@ -3,6 +3,7 @@
 package com.outcomego.features
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -64,10 +66,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.outcomego.android.R
 import com.outcomego.android.ui.designsystem.GlassTier
 import com.outcomego.android.ui.designsystem.SpatialGlassSurface
 import com.outcomego.android.ui.designsystem.SpatialPrimaryButton
@@ -1107,11 +1114,14 @@ private fun SessionAskCard(
         else -> localizedText("Needs you", "需要你") to colors.warning
     }
     val since = overviewTimeLabel(item.since, now, zone, chinese)
+    val title = item.digest?.title?.takeIf { it.isNotBlank() } ?: item.title
+    val detail = item.reason?.takeIf { it.isNotBlank() } ?: item.digest?.brief?.takeIf { it.isNotBlank() }
     OverviewCard(onClick = null) {
-        CardTitle(item.title.ifBlank { source })
+        CardTitle(title.ifBlank { source })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (item.zone == "review") OverviewTag(localizedText("To review", "待查看"), colors.accent)
             OverviewTag(label, tint)
+            item.agentType?.takeIf { it.isNotBlank() }?.let { ResponsiveAgentTag(it, colors.accent) }
             OverviewTag("$source · ${sessionWorkspace(item.workspaceName, item.workspaceId)}", colors.textSecondary)
             OverviewTag(
                 if (item.origin == "bot") localizedText("Started by a bot", "由 Bot 发起")
@@ -1121,7 +1131,7 @@ private fun SessionAskCard(
         }
         // An interruption's own text only repeats the label above.
         if (item.state != "interrupted") {
-            item.reason?.takeIf { it.isNotBlank() }?.let { CardDetail(localizedText("$it (From $source)", "$it（来自 $source）")) }
+            detail?.let { CardDetail(localizedText("$it (From $source)", "$it（来自 $source）")) }
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             since?.let {
@@ -1141,6 +1151,95 @@ private fun SessionAskCard(
     }
 }
 
+private data class AgentIconSpec(val resId: Int, val circular: Boolean = false)
+
+private fun agentIconSpec(agentType: String): AgentIconSpec? = when (agentType.trim().lowercase()) {
+    "dsh", "deepseek harness", "deepseek-harness", "codingns4dsh" -> AgentIconSpec(R.drawable.agent_dsh)
+    "claude-code", "claude code", "claude" -> AgentIconSpec(R.drawable.agent_claude_code)
+    "codex", "openai" -> AgentIconSpec(R.drawable.agent_codex)
+    "gemini", "gemini cli", "gemini-cli", "google gemini" -> AgentIconSpec(R.drawable.agent_gemini, circular = true)
+    "antigravity", "agy" -> AgentIconSpec(R.drawable.agent_antigravity)
+    "opencode" -> AgentIconSpec(R.drawable.agent_opencode)
+    "pi", "pi agent", "pi-agent" -> AgentIconSpec(R.drawable.agent_pi)
+    "grok", "grok build", "grok-build", "supergrok" -> AgentIconSpec(R.drawable.agent_grok, circular = true)
+    "doubao", "doubao app", "豆包 app", "豆包" -> AgentIconSpec(R.drawable.agent_doubao)
+    "mcode", "minimax code", "minimax-code", "minimax" -> AgentIconSpec(R.drawable.agent_minimax_code)
+    "zcode" -> AgentIconSpec(R.drawable.agent_zcode)
+    "qoder", "qoder cn", "qoder-cn" -> AgentIconSpec(R.drawable.agent_qoder)
+    "codebuddy", "codebuddy-cn" -> AgentIconSpec(R.drawable.agent_codebuddy)
+    "workbuddy", "workbuddy-ai" -> AgentIconSpec(R.drawable.agent_workbuddy)
+    "command-code", "command code", "commandcode" -> AgentIconSpec(R.drawable.agent_command_code)
+    "cursor-cli", "cursor cli", "cursor" -> AgentIconSpec(R.drawable.agent_cursor_cli)
+    "kiro-cli", "kiro cli", "kiro" -> AgentIconSpec(R.drawable.agent_kiro_cli)
+    "kimi" -> AgentIconSpec(R.drawable.agent_kimi)
+    else -> null
+}
+
+@Composable
+private fun AgentTypePill(agentType: String, tint: Color, iconOnly: Boolean) {
+    val label = agentType.trim()
+    val spec = remember(label) { agentIconSpec(label) }
+    Surface(
+        shape = RoundedCornerShape(SpatialRadii.pill),
+        color = tint.copy(alpha = 0.14f),
+        border = BorderStroke(0.75.dp, tint.copy(alpha = 0.30f)),
+        modifier = Modifier.semantics { contentDescription = label },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = if (iconOnly) 6.dp else 8.dp, vertical = 3.dp),
+        ) {
+            if (spec != null) {
+                Image(
+                    painter = painterResource(spec.resId),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(13.dp)
+                        .let { if (spec.circular) it.clip(CircleShape) else it },
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.SmartToy,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+            if (!iconOnly) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Shows the agent icon + label when space allows, falling back to icon-only when constrained. */
+@Composable
+private fun ResponsiveAgentTag(agentType: String, tint: Color) {
+    SubcomposeLayout { constraints ->
+        val full = subcompose("full") { AgentTypePill(agentType, tint, iconOnly = false) }
+            .first()
+            .measure(Constraints(maxWidth = Constraints.Infinity))
+        val placeable = if (full.width <= constraints.maxWidth) {
+            full
+        } else {
+            subcompose("compact") { AgentTypePill(agentType, tint, iconOnly = true) }
+                .first()
+                .measure(constraints.copy(minWidth = 0))
+        }
+        layout(placeable.width, placeable.height) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+}
+
 /** The text of one plugin session: its state, title, the plugin's own summary, where it ran and when it last synced. */
 @Composable
 private fun SessionBody(session: PluginSession, now: Instant, zone: ZoneId, chinese: Boolean, showWorkspace: Boolean) {
@@ -1148,15 +1247,43 @@ private fun SessionBody(session: PluginSession, now: Instant, zone: ZoneId, chin
     val source = pluginSourceName(session.plugin)
     // The plugin says "working"; the rest of the page says "in progress".
     val state = if (session.display == "working") "in_progress" else session.display
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SpatialSpacing.xs)) {
-        OutcomeStatusPill(state, label = activityStateLabel(state))
-        Spacer(Modifier.weight(1f))
-        overviewWaiting(session.lastActivityAt, now)?.let {
-            Text(text = relativeAge(it, chinese), style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
+    val title = session.digest?.title?.takeIf { it.isNotBlank() } ?: session.title
+    val detail = session.digest?.brief?.takeIf { it.isNotBlank() } ?: session.summary.orEmpty()
+    val age = overviewWaiting(session.lastActivityAt, now)?.let { relativeAge(it, chinese) }
+    val agentType = session.agentType?.takeIf { it.isNotBlank() }
+    SubcomposeLayout(modifier = Modifier.fillMaxWidth()) { constraints ->
+        val gapPx = SpatialSpacing.xs.roundToPx()
+        val statusPlaceable = subcompose("status") { OutcomeStatusPill(state, label = activityStateLabel(state)) }
+            .first()
+            .measure(constraints.copy(minWidth = 0))
+        val agePlaceable = age?.let { label ->
+            subcompose("age") {
+                Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
+            }.first().measure(constraints.copy(minWidth = 0))
+        }
+        val agentPlaceable = agentType?.let { type ->
+            val reserved = statusPlaceable.width + gapPx + (agePlaceable?.let { it.width + gapPx } ?: 0)
+            val available = (constraints.maxWidth - reserved).coerceAtLeast(0)
+            val full = subcompose("agentFull") { AgentTypePill(type, colors.textSecondary, iconOnly = false) }
+                .first()
+                .measure(Constraints(maxWidth = Constraints.Infinity))
+            if (full.width <= available) {
+                full
+            } else {
+                subcompose("agentIcon") { AgentTypePill(type, colors.textSecondary, iconOnly = true) }
+                    .first()
+                    .measure(constraints.copy(minWidth = 0))
+            }
+        }
+        val height = listOfNotNull(statusPlaceable, agentPlaceable, agePlaceable).maxOfOrNull { it.height } ?: 0
+        layout(constraints.maxWidth, height) {
+            statusPlaceable.placeRelative(0, (height - statusPlaceable.height) / 2)
+            agentPlaceable?.placeRelative(statusPlaceable.width + gapPx, (height - agentPlaceable.height) / 2)
+            agePlaceable?.placeRelative(constraints.maxWidth - agePlaceable.width, (height - agePlaceable.height) / 2)
         }
     }
-    CardTitle(session.title.ifBlank { source })
-    if (session.display != "interrupted") CardDetail(session.summary.orEmpty())
+    CardTitle(title.ifBlank { source })
+    if (session.display != "interrupted") CardDetail(detail)
     val place = if (showWorkspace) " · ${sessionWorkspace(session.workspaceName, session.workspaceId)}" else ""
     val synced = overviewTimeLabel(session.syncedAt, now, zone, chinese)
     Text(

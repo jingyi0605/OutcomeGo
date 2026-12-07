@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { routeEvent } from "../../src/runtime/events";
+import { RuntimeTools } from "../../src/runtime/tools";
 import { ReplyPreviewPublisher, RICH_REPLY_TOOL } from "../../src/runtime/reply-preview";
 import { SendToUserSpeech } from "../../src/runtime/voice-stream";
 import type { ActiveTurn } from "../../src/runtime/types";
@@ -187,4 +188,57 @@ test("coalesces updates and retracts a failed reply after its in-flight update",
   publisher.finish("reply", true);
   await Bun.sleep(0);
   expect(sent).toEqual(["First", "First and second", null]);
+});
+
+const sendDelta = (calls: Array<{ id: string; arguments: Record<string, unknown> }>) => ({
+  type: "message_update",
+  assistantMessageEvent: {
+    type: "toolcall_delta",
+    contentIndex: calls.length - 1,
+    partial: { content: calls.map(call => ({ type: "toolCall", name: "SendToUser", ...call })) },
+  },
+});
+
+test("previews a SendToUser message while it is written and retracts it when the response fails", async () => {
+  const { active, start, end, route, sent, delivered } = fixture(false);
+  start();
+  route(sendDelta([{ id: "send", arguments: { content: "Half a" } }]));
+  expect(sent).toEqual([["send", "Half a"]]);
+  end("error");
+  await Bun.sleep(0);
+  expect(sent).toEqual([["send", "Half a"], ["send", null]]);
+  expect(delivered).toEqual([]);
+  active.replyPreview!.stop();
+});
+
+test.each([
+  { type: "widget" }, { reply_to: "t1u" }, { channel: "slack:C1" }, { to: "dm" },
+])("a send that is not a plain message in this chat has no preview: %o", (extra) => {
+  const { active, start, route, sent } = fixture(false);
+  start();
+  route(sendDelta([{ id: "send", arguments: { content: "Elsewhere", ...extra } }]));
+  expect(sent).toEqual([]);
+  active.replyPreview!.stop();
+});
+
+test("previews only the first send of a response", () => {
+  const { active, start, route, sent } = fixture(false);
+  start();
+  route(sendDelta([{ id: "first", arguments: { content: "One" } }]));
+  route(sendDelta([{ id: "first", arguments: { content: "One" } }, { id: "second", arguments: { content: "Two" } }]));
+  expect(sent).toEqual([["first", "One"]]);
+  active.replyPreview!.stop();
+});
+
+test.each([
+  [{ sent: true }, [["send", "Half"]]],
+  [{ sent: false }, [["send", "Half"], ["send", null]]],
+])("settles the preview from the send result %o", async (details, expected) => {
+  const { active, sent } = fixture(false);
+  active.replyPreview!.observe("send", "Half");
+  const host = { executeScopedTool: async () => ({ content: [], details }), stepFileWriters: new Map() };
+  await (RuntimeTools.prototype as any).executeOutcomeGoTool.call(host, active, "send", "SendToUser", { content: "Half" });
+  await Bun.sleep(0);
+  expect(sent).toEqual(expected as Array<[string, string | null]>);
+  active.replyPreview!.stop();
 });

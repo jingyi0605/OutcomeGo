@@ -5,7 +5,10 @@ import { isUnsupportedPollTool, unpackMcpResult } from "./mcp-result";
 const MAX_EXCLUDED_SCOPES = 50;
 const MAX_SCOPE_ID_LENGTH = 200;
 const MAX_TITLE_LENGTH = 200;
+const MAX_AGENT_TYPE_LENGTH = 80;
 const MAX_SUMMARY_LENGTH = 300;
+const MAX_HISTORY_MESSAGE_LENGTH = 280;
+const MAX_HISTORY_CONTEXT_LENGTH = 1200;
 
 export const readWorkPath = (value: unknown, path: string): unknown => {
   for (const segment of path.split(".")) {
@@ -44,7 +47,7 @@ const readWorkTimestamp = (value: unknown): string | null => {
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 };
 
-const workItems = (raw: unknown, path: string, source: "scope" | "session" | "question"): unknown[] => {
+const workItems = (raw: unknown, path: string, source: "scope" | "session" | "question" | "history"): unknown[] => {
   const result = unpackMcpResult(raw);
   if (result.kind === "tool_error") {
     throw new Error(isUnsupportedPollTool(result.message) ? "Unknown tool" : "The MCP tool failed");
@@ -101,6 +104,7 @@ export interface PluginWorkListItem {
   waiting: boolean;
   title: string | null;
   actorLabel: string | null;
+  agentType: string | null;
   updatedAt: string | null;
 }
 
@@ -128,6 +132,7 @@ export const parseWorkList = (
       waiting: matchesWorkCondition(row, mapping.waitingWhen),
       title: readWorkText(row, mapping.titlePath, MAX_TITLE_LENGTH),
       actorLabel: readWorkText(row, mapping.actorPath, MAX_TITLE_LENGTH),
+      agentType: readWorkText(row, mapping.agentTypePath, MAX_AGENT_TYPE_LENGTH),
       updatedAt: readWorkTimestamp(readWorkPath(row, mapping.updatedAtPath)),
     });
   }
@@ -151,4 +156,60 @@ export const parseWorkQuestions = (
     else openCallIds.add(ref);
   }
   return { openCallIds: [...openCallIds], invalidItems };
+};
+
+const clipText = (text: string, limit: number): string =>
+  text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "");
+
+const formatHistoryContext = (lines: readonly string[]): string | null => {
+  if (!lines.length) return null;
+  const join = (entries: readonly string[]) => entries.join("\n");
+  const takeTail = (entries: readonly string[], budget: number): string[] => {
+    const picked: string[] = [];
+    let used = 0;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const line = entries[i]!;
+      const cost = line.length + (picked.length ? 1 : 0);
+      if (used + cost > budget) {
+        if (!picked.length) picked.unshift(clipText(line, budget));
+        break;
+      }
+      picked.unshift(line);
+      used += cost;
+    }
+    return picked;
+  };
+
+  const full = takeTail(lines, MAX_HISTORY_CONTEXT_LENGTH);
+  if (full.length === lines.length) return join(full);
+  // Keep the earliest message in the fetched page alongside recent turns when space permits.
+  const opener = clipText(lines[0]!, Math.min(240, MAX_HISTORY_CONTEXT_LENGTH));
+  const reserved = opener.length + 5; // "\n...\n"
+  const tailBudget = MAX_HISTORY_CONTEXT_LENGTH - reserved;
+  if (tailBudget >= 240) {
+    const tail = takeTail(lines.slice(1), tailBudget);
+    if (tail.length > 0) return `${opener}\n...\n${join(tail)}`;
+  }
+  return join(full);
+};
+
+export const parseWorkHistory = (
+  raw: unknown,
+  mapping: NonNullable<PluginWorkTracking["history"]>,
+): { context: string | null; invalidItems: number } => {
+  const lines: string[] = [];
+  let invalidItems = 0;
+  for (const row of workItems(raw, mapping.itemsPath, "history")) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) {
+      invalidItems++;
+      continue;
+    }
+    const rawText = readWorkText(row, mapping.textPath, 1000);
+    if (!rawText) continue;
+    const normalized = rawText.replaceAll("\0", "").replace(/\s+/g, " ").trim();
+    if (!normalized) continue;
+    const role = readWorkText(row, mapping.rolePath, 32)?.replaceAll("\0", "").trim() || "message";
+    lines.push(`${role}: ${clipText(normalized, MAX_HISTORY_MESSAGE_LENGTH)}`);
+  }
+  return { context: formatHistoryContext(lines), invalidItems };
 };

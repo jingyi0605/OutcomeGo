@@ -402,7 +402,7 @@ export class ComputerRuntime {
       imageGeneration: request.imageGeneration,
       imageGenerationCalls: 0,
     };
-    if (active.directTextReply && request.replyPreviewAttempt !== undefined) {
+    if (request.replyPreviewAttempt !== undefined) {
       const attempt = request.replyPreviewAttempt;
       let firstPreviewPublished = false;
       active.replyPreview = new ReplyPreviewPublisher(
@@ -914,7 +914,7 @@ export class ComputerRuntime {
       noExtensions: true,
       noPromptTemplates: true,
       noThemes: true,
-      appendSystemPrompt: [taskProgressBaseInstructions(instructions)],
+      systemPrompt: taskProgressBaseInstructions(instructions),
       extensionFactories: [
         this.compactionExtension(sessionManager, active, compactionHistory),
         reasoningExtension(model, active.reasoning),

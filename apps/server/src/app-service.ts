@@ -8,8 +8,9 @@ import { withdrawSupersededDecisions } from "./services/decision-lifecycle";
 import { OutcomeClassificationService } from "./services/outcome-classification";
 import { OutcomeThreadService } from "./services/outcome-thread-service";
 import { OutcomePlanService } from "./services/outcome-plan-service";
+import { PLUGIN_WORK_CHANGED_TOPIC } from "@outcomego/contracts/event-protocol";
 import { ActivityDigestService, prismaActivityDigestStore } from "./services/activity-digest-service";
-import { ActivityService } from "./services/activity-service";
+import { ActivityService, pluginWorkDigestSource } from "./services/activity-service";
 import { ScheduleService } from "./services/schedule-service";
 import { CalendarFeedService } from "./services/calendar-feed-service";
 import { ExternalCalendarService } from "./services/external-calendar-service";
@@ -329,15 +330,40 @@ export class AppService {
     );
     this.outcomePlans = new OutcomePlanService(this.prisma, this.outcomes, this.messaging);
     this.outcomeSchedule = new OutcomeScheduleService(this.prisma, this.outcomes, this.messaging);
+    const activityDigests = new ActivityDigestService(
+      inferOutcome,
+      prismaActivityDigestStore(this.prisma),
+      undefined,
+      async (itemIds) => {
+        if (!itemIds.some((id) => id.startsWith("plugin_work:"))) return;
+        await this.prisma.event.create({
+          data: { topic: PLUGIN_WORK_CHANGED_TOPIC, entityId: null, payload: { reason: "digest" } },
+        });
+      },
+    );
     this.pluginWorkNotifier = new PluginWorkNotifier(this.prisma);
     this.pluginWorkSyncer = new PluginWorkSyncer(this.prisma, this.plugins.callHostTool, {
-      onSynced: (connectionId, confirmation) => this.pluginWorkNotifier.evaluate(connectionId, confirmation),
+      onSynced: async (connectionId, confirmation) => {
+        await this.pluginWorkNotifier.evaluate(connectionId, confirmation);
+        const rows = await this.prisma.pluginWorkItem.findMany({
+          where: { connectionId, goneAt: null, state: { not: "idle" } },
+          select: { id: true, title: true, summary: true, state: true, historyContext: true },
+        });
+        if (!rows.length) return;
+        await activityDigests.lookup(rows.map((row) => pluginWorkDigestSource({
+          id: `plugin_work:${row.id}`,
+          title: row.title,
+          state: row.state,
+          summary: row.summary,
+          historyContext: row.historyContext,
+        })));
+      },
     });
     this.activity = new ActivityService(
       this.prisma,
       (botId, requestRunId, callId) => this.subagents.stopRequestWorkers(botId, requestRunId, callId),
       (runId) => Effect.runPromise(this.runs.cancel(runId)).then(() => undefined),
-      new ActivityDigestService(inferOutcome, prismaActivityDigestStore(this.prisma)),
+      activityDigests,
       this.pluginWorkSyncer,
     );
     this.schedule = new ScheduleService(this.prisma);

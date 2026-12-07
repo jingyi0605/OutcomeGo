@@ -223,3 +223,6 @@ OutcomeGo is licensed under the [GNU General Public License v3.0](LICENSE), the 
 OpenTeam. Some bundled third-party components, such as noVNC, fonts, and a few plugins, keep their
 own licenses, which are included alongside them. "OpenTeam" and its logo belong to the upstream
 author.
+
+Please read the [usage agreement](docs/20261207-使用协议.md) (in Chinese) before deploying. It covers persona
+role-play and when a bot may claim to be human.

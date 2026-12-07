@@ -76,6 +76,8 @@ data class PluginSessionAsk(
     /** `question`, `permission` or `error`. */
     val attention: String? = null,
     val title: String = "",
+    val agentType: String? = null,
+    val digest: ActivityCardText? = null,
     val reason: String? = null,
     val since: String = "",
     val plugin: String = "",
@@ -119,6 +121,8 @@ data class PluginSession(
     val workspaceId: String = "",
     val workspaceName: String? = null,
     val title: String = "",
+    val agentType: String? = null,
+    val digest: ActivityCardText? = null,
     val summary: String? = null,
     /** `working`, `waiting_owner`, `failed`, `interrupted`, `completed`, `ended`, `unknown` or `idle`. */
     val display: String = "unknown",

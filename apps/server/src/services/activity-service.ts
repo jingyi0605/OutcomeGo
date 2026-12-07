@@ -16,6 +16,7 @@ import {
   type NeedsMeResponse,
   type NeedsMeState,
   type PluginWorkActivityItem,
+  type PluginWorkNeedsMeItem,
   type RequestBlockSource,
   type RequestDisplayState,
   type RequestProgressDetailView,
@@ -32,7 +33,7 @@ import {
 } from "@outcomego/messaging";
 import { readRequestTitles } from "./request-titles";
 import { groupTaskOverview, groupTaskOverviewFields } from "./group-task-overview";
-import type { ActivityDigestService } from "./activity-digest-service";
+import type { ActivityDigestService, ActivityDigestSource } from "./activity-digest-service";
 import { activityPluginWork, PluginWorkReadModel, pluginWorkQueue, type PluginWorkFold } from "./plugin/work-read-model";
 import type { PluginWorkSyncer } from "./plugin/work-sync";
 
@@ -85,6 +86,26 @@ const requestRows = {
 } satisfies Prisma.RunSelect;
 type RequestRow = Prisma.RunGetPayload<{ select: typeof requestRows }>;
 
+/** Build an inference digest source for a tracked plugin work item. */
+export function pluginWorkDigestSource(input: {
+  id: string;
+  title: string;
+  state: string;
+  summary: string | null;
+  historyContext: string | null;
+}): ActivityDigestSource {
+  const waiting = input.state === "waiting_owner" || input.state === "failed";
+  return {
+    id: input.id,
+    title: input.title,
+    progress: waiting ? null : input.summary,
+    waitingOn: waiting ? input.summary : null,
+    state: input.state,
+    context: input.historyContext,
+    forceCondense: true,
+  };
+}
+
 /**
  * What every bot is doing, for the owner (specs/004.10 design §3). Read-only and derived: it presents the request
  * progress the runtime already keeps and stores nothing of its own. It is reached only through owner routes and is
@@ -119,8 +140,16 @@ export class ActivityService {
       const foldedWork = item.type === "request" ? work.requestSummaries.get(item.id.slice("request:".length)) : undefined;
       return foldedWork ? { ...item, foldedWork } : item;
     });
-    return { ...(await this.withCardText(query, withFoldedWork)), upcoming,
-      ...(mirror.sync.length ? { pluginWork: work.standalone.slice(0, ACTIVITY_LIST_LIMIT), pluginWorkSync: mirror.sync,
+    const standalone = work.standalone.slice(0, ACTIVITY_LIST_LIMIT);
+    const historyById = new Map(mirror.work.map((row) => [row.activity.id, row.historyContext]));
+    const pluginSources = this.pluginDigestSources(standalone, historyById);
+    const cardText = await this.withCardText(query, withFoldedWork, pluginSources);
+    const pluginWork = standalone.map((item) => {
+      const digest = cardText.pluginDigests.get(item.id);
+      return digest ? { ...item, digest } : item;
+    });
+    return { items: cardText.items, outcomeDigests: cardText.outcomeDigests, upcoming,
+      ...(mirror.sync.length ? { pluginWork, pluginWorkSync: mirror.sync,
         outcomeFoldedWork: Object.fromEntries(work.outcomeSummaries) } : {}),
       truncated: truncated || work.standalone.length > ACTIVITY_LIST_LIMIT };
   }
@@ -164,9 +193,11 @@ export class ActivityService {
       }),
     ]);
     const { folded } = activityPluginWork(mirror.work, this.requestStates(visible), query.includeAll ? null : cutoff);
-    return { items: folded.flatMap((row) => target.requestRunId
+    const items = folded.flatMap((row) => target.requestRunId
       ? (row.target.requestRunId === target.requestRunId ? [row.activity] : [])
-      : (row.target.outcomeId === target.outcomeId ? [row.activity] : [])) };
+      : (row.target.outcomeId === target.outcomeId ? [row.activity] : []));
+    const historyById = new Map(mirror.work.map((row) => [row.activity.id, row.historyContext]));
+    return { items: await this.attachPluginDigests(items, historyById) };
   }
 
   acknowledgePluginWork(id: string, revision: number, ownerId = "local") {
@@ -174,8 +205,12 @@ export class ActivityService {
   }
 
   /** Adds the short card wording that is already generated; the rest is generated for a later read. */
-  private async withCardText(query: ActivityQuery, items: ActivityItem[]): Promise<Pick<ActivityResponse, "items" | "outcomeDigests">> {
-    if (!this.digests) return { items };
+  private async withCardText(
+    query: ActivityQuery,
+    items: ActivityItem[],
+    pluginSources: readonly ActivityDigestSource[] = [],
+  ): Promise<Pick<ActivityResponse, "items" | "outcomeDigests"> & { pluginDigests: Map<string, NonNullable<ActivityItem["digest"]>> }> {
+    if (!this.digests) return { items, pluginDigests: new Map() };
     // A goal without a live activity row is drawn by the client as an in-progress card of its own.
     const goals = await this.prisma.outcome.findMany({
       where: { ownerId: query.ownerId ?? "local", botId: query.botId, kind: { in: ["standard", "tracked", "scheduled_once"] },
@@ -187,6 +222,7 @@ export class ActivityService {
     const found = await this.digests.lookup([
       ...items.map((item) => ({ id: item.id, title: item.title, progress: item.doing, waitingOn: item.reason, state: item.state })),
       ...goals.map((goal) => ({ id: `outcome:${goal.id}`, title: goal.title, progress: null, waitingOn: null, state: null })),
+      ...pluginSources,
     ]);
     return {
       items: items.map((item) => {
@@ -197,7 +233,40 @@ export class ActivityService {
         const digest = found.get(`outcome:${goal.id}`);
         return digest ? [[goal.id, digest] as const] : [];
       })),
+      pluginDigests: new Map(pluginSources.flatMap((source) => {
+        const digest = found.get(source.id);
+        return digest ? [[source.id, digest] as const] : [];
+      })),
     };
+  }
+
+  private pluginDigestSources(
+    items: readonly (PluginWorkActivityItem | PluginWorkNeedsMeItem)[],
+    historyById: ReadonlyMap<string, string | null>,
+  ): ActivityDigestSource[] {
+    return items.map((item) => {
+      const id = "id" in item ? item.id : item.key;
+      const isNeedsMe = "key" in item;
+      return pluginWorkDigestSource({
+        id,
+        title: item.title,
+        state: isNeedsMe ? item.state : item.display,
+        summary: isNeedsMe ? item.reason : item.summary,
+        historyContext: historyById.get(id) ?? null,
+      });
+    });
+  }
+
+  private async attachPluginDigests<T extends PluginWorkActivityItem | PluginWorkNeedsMeItem>(
+    items: T[],
+    historyById: ReadonlyMap<string, string | null>,
+  ): Promise<T[]> {
+    if (!this.digests || !items.length) return items;
+    const found = await this.digests.lookup(this.pluginDigestSources(items, historyById));
+    return items.map((item) => {
+      const digest = found.get("id" in item ? item.id : item.key);
+      return digest ? { ...item, digest } : item;
+    });
   }
 
   private async groupTaskItems(query: ActivityQuery, cutoff: Date): Promise<ActivityItem[]> {
@@ -258,8 +327,11 @@ export class ActivityService {
         requestKeys: async () => new Set((await requests).map((item) => item.key)),
       }),
     ]);
+    const queue = pluginWorkQueue(mirror.work).slice(0, ACTIVITY_LIST_LIMIT);
+    const historyById = new Map(mirror.work.map((row) => [row.activity.id, row.historyContext]));
+    const pluginWork = await this.attachPluginDigests(queue, historyById);
     return { items, ...(mirror.sync.length ? {
-      pluginWork: pluginWorkQueue(mirror.work).slice(0, ACTIVITY_LIST_LIMIT), pluginWorkSync: mirror.sync,
+      pluginWork, pluginWorkSync: mirror.sync,
     } : {}) };
   }
 

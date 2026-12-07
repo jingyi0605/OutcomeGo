@@ -4,6 +4,23 @@
   align-items: center;
   gap: 6px 8px;
 }
+.outcome-activity-head {
+  flex-wrap: nowrap;
+}
+.outcome-activity-status,
+.outcome-activity-time {
+  flex-shrink: 0;
+}
+.outcome-activity-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.outcome-activity-title-row > .outcome-activity-title {
+  min-width: 0;
+  flex: 1;
+}
 .outcome-parent-pill {
   display: inline-flex;
   max-width: min(360px, 100%);
@@ -219,7 +236,8 @@ select.outcome-control.outcome-dt-select {
   gap: 4px 6px;
   white-space: normal;
 }
-.outcome-todo-row {
+/* Compound selector: must beat .outcome-row whichever stylesheet loads last. */
+.outcome-row.outcome-todo-row {
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
@@ -320,7 +338,7 @@ select.outcome-control.outcome-dt-select {
   display: flex;
   flex-direction: column;
 }
-.outcome-upcoming-row {
+.outcome-row.outcome-upcoming-row {
   padding: 11px 14px;
 }
 .outcome-upcoming-body {

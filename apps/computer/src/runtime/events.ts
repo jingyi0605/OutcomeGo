@@ -2,6 +2,7 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
   mayBeSilentReplyPrefix,
   sanitizeSilentReplyText,
+  SEND_TO_USER_TOOL,
   stripLeadingSilentNotes,
 } from "@outcomego/contracts";
 import { existsSync } from "node:fs";
@@ -106,6 +107,20 @@ export function routeEvent(
         delta: update.delta,
       });
     }
+    // Streaming shows an ordinary SendToUser message while it is written; delivery is unchanged.
+    if (update.type === "toolcall_delta" && !active.directTextReply && !active.endTurnRequested &&
+        !active.pluginAbortController?.signal.aborted) {
+      const block = update.partial.content[update.contentIndex];
+      // One preview per response: a later send would replace this one before it is saved.
+      if (block?.type === "toolCall" && block.name === SEND_TO_USER_TOOL.name &&
+          block === update.partial.content.find(part => part.type === "toolCall")) {
+        const { type, content, reply_to, channel, to } = block.arguments ?? {};
+        if ((type ?? "text") === "text" && !reply_to && !channel && !to) {
+          active.firstReplyTextAt ??= performance.now();
+          active.replyPreview?.observe(block.id, content);
+        } else active.replyPreview?.finish(block.id, true);
+      }
+    }
     return;
   }
 
@@ -142,6 +157,8 @@ export function routeEvent(
     active.lastErrorMessage = message.errorMessage ?? null;
     const text = textFromContent(message.content);
     const sanitizedText = sanitizeSilentReplyText(text);
+    if (message.stopReason === "error" || message.stopReason === "aborted" || message.stopReason === "length")
+      active.replyPreview?.stop(true);
     if (active.directTextReply && active.currentAssistantId) {
       const callId = `text:${active.currentAssistantId}`;
       const finished = message.stopReason === "stop" || message.stopReason === "toolUse";

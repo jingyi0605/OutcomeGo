@@ -221,6 +221,7 @@ const validateWorkTracking = (value: unknown, setupFields: readonly PluginField[
       updatedAtPath: path, running: condition, idle: condition,
     }, {
       actorPath: path,
+      agentTypePath: path,
       waitingWhen: condition,
       skipWhen: (conditions, field) => {
         if (!Array.isArray(conditions)) throw new Error(`Invalid ${field}: expected an array`);
@@ -235,6 +236,15 @@ const validateWorkTracking = (value: unknown, setupFields: readonly PluginField[
   }, {
     questions: (questions, label) => validateWorkTrackingShape(questions, label, {
       tool: text, idArg: text, itemsPath: path, refPath: path, openWhen: condition,
+    }),
+    history: (history, label) => validateWorkTrackingShape(history, label, {
+      tool: text, idArg: text, itemsPath: path, rolePath: path, textPath: path,
+    }, {
+      limitArg: text,
+      limit: (limit, field) => {
+        if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 50)
+          throw new Error(`Invalid ${field}: expected an integer from 1 to 50`);
+      },
     }),
     createdBy: (createdBy, label) => validateWorkTrackingShape(createdBy, label, {
       tool: text, idPath: path,
@@ -272,7 +282,7 @@ const validateWorkTracking = (value: unknown, setupFields: readonly PluginField[
             throw new Error(`Invalid ${eventLabel}.refPath: required with stateWhenRef`);
         }
       },
-    }, { actorPath: path }),
+    }, { actorPath: path, agentTypePath: path }),
   });
 };
 

@@ -1355,6 +1355,8 @@ model PluginWorkItem {
   title String
   summary String?
   actorLabel String?
+  agentType String?
+  historyContext String?
   state String
   attention String?
   attentionRef String?
