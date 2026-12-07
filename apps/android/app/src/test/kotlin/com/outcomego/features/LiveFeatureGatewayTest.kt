@@ -573,6 +573,79 @@ class LiveFeatureGatewayTest {
         assertTrue(rejected.isFailure)
     }
 
+    @Test
+    fun serverUpdateRoutesParseReleaseStatusBusyBotsChannelAndStopBot() = runBlocking {
+        val client = RecordingFeatureClient(
+            responsesByPath = mapOf(
+                "/api/v0/system/version" to buildJsonObject {
+                    put("releaseVersion", "0.2.4")
+                    put("apiProtocolVersion", 2)
+                    put("minimumClientVersion", "0.2.0-0")
+                    put("maximumClientVersionExclusive", "0.3.0-0")
+                    put("recommendedClientVersion", "0.2.4")
+                    put("updateChannel", "beta")
+                },
+                "/api/v0/system/update" to buildJsonObject {
+                    put("updaterAvailable", true)
+                    put("status", "updating")
+                    put("targetVersion", "0.2.5")
+                    put("jobId", "job-42")
+                    put("phase", "pulling")
+                    put("message", "Downloading update")
+                    put("safeToCloseDesktop", true)
+                },
+                "/api/v0/system/busy-bots" to buildJsonObject {
+                    put(
+                        "bots",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("botId", "bot-1")
+                                    put("name", "Assistant")
+                                    put("runIds", buildJsonArray { add(JsonPrimitive("run-1")) })
+                                },
+                            )
+                        },
+                    )
+                },
+                "/api/v0/system/update-channel" to buildJsonObject {
+                    put("updateChannel", "stable")
+                },
+            ),
+        )
+        val gateway = LiveFeatureGateway(client)
+
+        val release = gateway.loadServerRelease().getOrThrow()
+        assertEquals("0.2.4", release.releaseVersion)
+        assertEquals(2, release.apiProtocolVersion)
+        assertEquals("beta", release.updateChannel)
+
+        val status = gateway.loadServerUpdateStatus().getOrThrow()
+        assertTrue(status.updaterAvailable)
+        assertTrue(status.updating)
+        assertEquals("0.2.5", status.targetVersion)
+        assertEquals("pulling", status.phase)
+        assertTrue(status.safeToCloseDesktop)
+
+        val busy = gateway.loadBusyBots().getOrThrow()
+        assertEquals(1, busy.size)
+        assertEquals("bot-1", busy.single().botId)
+        assertEquals("Assistant", busy.single().name)
+        assertEquals(listOf("run-1"), busy.single().runIds)
+
+        val started = gateway.startServerUpdate("0.2.5").getOrThrow()
+        assertEquals("0.2.5", started.targetVersion)
+        assertEquals("0.2.5", client.bodiesByPath["/api/v0/system/update"]?.get("targetVersion")?.jsonPrimitive?.content)
+
+        val channel = gateway.setServerUpdateChannel("stable").getOrThrow()
+        assertEquals("stable", channel)
+        assertEquals("stable", client.bodiesByPath["/api/v0/system/update-channel"]?.get("channel")?.jsonPrimitive?.content)
+
+        gateway.stopBot("bot-1").getOrThrow()
+        assertEquals(HttpMethod.POST, client.lastMethod)
+        assertEquals("/api/v0/bots/bot-1/stop", client.lastPath)
+    }
+
     private class RecordingFeatureClient(
         private val response: JsonObject = JsonObject(emptyMap()),
         private val responsesByPath: Map<String, JsonObject> = emptyMap(),

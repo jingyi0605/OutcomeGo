@@ -1,6 +1,16 @@
 import type { BotView, ChannelView, UpdateBotInput } from "@outcomego/contracts";
-import { Plus, Share, Trash2, X } from "lucide-react";
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CircleHelp, History, Plus, Share, Trash2, X } from "lucide-react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,6 +32,7 @@ import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { ButtonPrimitive } from "../ui/button-primitive";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { api } from "../../client/outcomego-api";
 import { botTemplateRecipe, downloadBotTemplate } from "../../lib/bot-template";
 import { useI18n } from "../../lib/i18n";
@@ -35,9 +46,6 @@ const AvatarPicker = lazy(() =>
 );
 const BotScreen = lazy(() =>
   import("./bot-screen").then((module) => ({ default: module.BotScreen }))
-);
-const BotMemoryButton = lazy(() =>
-  import("./bot-memory").then((module) => ({ default: module.BotMemoryButton }))
 );
 const IdentityHistoryDialog = lazy(() =>
   import("./identity-history-dialog").then((module) => ({ default: module.IdentityHistoryDialog }))
@@ -85,6 +93,42 @@ export type BotSettingsAction = "delete";
 
 const settingsAction =
   "flex h-9 w-full items-center gap-2 rounded-[9px] px-2 text-left text-[13px] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/25 disabled:pointer-events-none disabled:opacity-45";
+
+function FieldLabel({
+  children,
+  htmlFor,
+  tip,
+}: {
+  children: ReactNode;
+  htmlFor?: string;
+  tip?: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex items-center gap-1.5 pl-2">
+      <Label
+        className="text-[12px] font-normal leading-[18px] text-muted-foreground"
+        htmlFor={htmlFor}
+      >
+        {children}
+      </Label>
+      {tip ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              aria-label={`${t("Information")} ${typeof children === "string" ? children : ""}`}
+              className="inline-flex size-4 items-center justify-center rounded-full text-muted-foreground/70 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+              type="button"
+            >
+              <CircleHelp aria-hidden="true" className="!size-2.5 shrink-0" strokeWidth={1.6} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent align="start">{t(tip)}</TooltipContent>
+        </Tooltip>
+      ) : null}
+    </div>
+  );
+}
 
 function BotSettings({
   bot,
@@ -256,7 +300,8 @@ function BotSettings({
           </Suspense>
         )}
       </div>
-      <div className="mt-8 grid gap-2">
+      <div className="mt-3 grid gap-3">
+        <h3 className="mt-1 border-t border-border/60 px-2 pt-2 text-[13px] font-semibold first:mt-0 first:border-t-0 first:pt-0">{t("Profile")}</h3>
         <div className="grid gap-[2px]">
           <Label
             className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
@@ -281,68 +326,6 @@ function BotSettings({
             value={draft.name}
           />
         </div>
-        <div className="flex items-center justify-between gap-3 py-2 pr-2">
-          <Label
-            className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
-            htmlFor={`bot-notifications-${bot.id}`}
-          >
-            {t("Notifications")}
-          </Label>
-          <Switch
-            id={`bot-notifications-${bot.id}`}
-            checked={bot.notificationsEnabled}
-            disabled={savingNotifications}
-            onCheckedChange={async (notificationsEnabled) => {
-              setSavingNotifications(true);
-              try {
-                await onUpdate({ notificationsEnabled });
-              } catch {
-                return;
-              } finally {
-                setSavingNotifications(false);
-              }
-            }}
-          />
-        </div>
-        <div className="grid gap-[2px]">
-          <Label
-            className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
-            htmlFor={`settings-voice-${bot.id}`}
-          >
-            {t("Realtime voice")}
-          </Label>
-          {voiceProvider === "volcengine" ? (
-            <Suspense
-              fallback={
-                <div aria-label={t("Loading voice options")} className="h-9" role="status" />
-              }
-            >
-              <VolcengineVoiceSelect
-                automaticLabel={t("Server default")}
-                defaultVoiceId={serverVoice || "zh_female_vv_uranus_bigtts"}
-                onChange={(voice) => queue({ ...draft, voice }, true)}
-                triggerClassName="h-9 w-full rounded-[7px] border border-[#d9d9d9] px-2.5 text-[14px] shadow-none focus-visible:border-ring dark:border-[#292929]"
-                value={draft.voice}
-              />
-            </Suspense>
-          ) : (
-            <Input
-              aria-label={t("Realtime voice")}
-              className="h-9 rounded-[7px] border-[#d9d9d9] px-2.5 text-[14px] shadow-none focus-visible:border-ring dark:focus-visible:border-ring focus-visible:ring-0 dark:border-[#292929] dark:bg-transparent"
-              id={`settings-voice-${bot.id}`}
-              maxLength={200}
-              onBlur={flush}
-              onChange={(event) => queue({ ...draft, voice: event.target.value })}
-              placeholder={t("Leave blank to use the server default")}
-              value={draft.voice}
-            />
-          )}
-          <p className="px-2 text-[12px] leading-4 text-muted-foreground">
-            {t(
-              "Overrides the server voice for this bot’s realtime replies. Applies from the next call."
-            )}
-          </p>
-        </div>
         <div className="grid gap-[2px]">
           <Label
             className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
@@ -362,12 +345,12 @@ function BotSettings({
           />
         </div>
         <div className="grid gap-[2px]">
-          <Label
-            className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
+          <FieldLabel
             htmlFor={`settings-description-${bot.id}`}
+            tip="Describe what this bot specializes in so the Outcome planner assigns matching work."
           >
             {t("Description")}
-          </Label>
+          </FieldLabel>
           <Textarea
             aria-label={t("Bot description")}
             className="min-h-20 resize-none rounded-[7px] border-[#d9d9d9] px-2.5 py-2 text-[14px] shadow-none focus-visible:border-ring dark:focus-visible:border-ring focus-visible:ring-0 dark:border-[#292929] dark:bg-transparent"
@@ -378,19 +361,30 @@ function BotSettings({
             placeholder={t("What this Bot is for")}
             value={draft.description}
           />
-          <p className="px-2 text-[11px] leading-4 text-muted-foreground">
-            {t("Describe what this bot specializes in so the Outcome planner assigns matching work.")}
-          </p>
         </div>
         <div className="grid gap-[2px]">
-          <Label
-            className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
-            htmlFor={`settings-identity-${bot.id}`}
-          >
-            {t("Identity recognition")}
-          </Label>
+          <div className="flex items-center justify-between gap-2 pr-1">
+            <FieldLabel
+              htmlFor={`settings-identity-${bot.id}`}
+              tip="The bot’s role and standing instructions for how it works."
+            >
+              {t("Identity recognition")}
+            </FieldLabel>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  aria-label={t("Change history")}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+                  onClick={() => setIdentityHistory(true)}
+                  type="button"
+                >
+                  <History aria-hidden="true" className="!size-3.5" strokeWidth={1.7} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{t("Change history")}</TooltipContent>
+            </Tooltip>
+          </div>
           <Textarea
-            aria-describedby={`settings-identity-help-${bot.id}`}
             className="min-h-32 resize-y rounded-[7px] border-[#d9d9d9] px-2.5 py-2 text-[14px] shadow-none focus-visible:border-ring dark:focus-visible:border-ring dark:border-[#292929] dark:bg-transparent"
             disabled={identitySaveState === "saving"}
             id={`settings-identity-${bot.id}`}
@@ -402,13 +396,6 @@ function BotSettings({
             }}
             value={identityDraft ?? identityCurrent}
           />
-          <p
-            className="px-2 text-[11px] leading-4 text-muted-foreground"
-            id={`settings-identity-help-${bot.id}`}
-          >
-            {t("The bot’s role and standing instructions for how it works.")}
-          </p>
-          <Button className="justify-self-start" size="sm" variant="ghost" onClick={() => setIdentityHistory(true)}>{t("Change history")}</Button>
           {identityHistory && (
             <Suspense fallback={null}>
               <IdentityHistoryDialog bot={{ id: bot.id, instructions: identityCurrent }} open={identityHistory} onOpenChange={setIdentityHistory} onRestored={(updated) => setIdentityRestored({ base: bot.instructions, content: updated.instructions })} />
@@ -438,10 +425,68 @@ function BotSettings({
             </p>
           )}
         </div>
-        <div className="grid min-w-0 gap-1.5 px-2 pt-1">
-          <Label className="text-[12px] font-normal leading-[18px] text-muted-foreground">
-            {t("Model")}
+        <div className="grid gap-[2px]">
+          <FieldLabel
+            htmlFor={`settings-voice-${bot.id}`}
+            tip="Overrides the server voice for this bot’s realtime replies. Applies from the next call."
+          >
+            {t("Conversation voice")}
+          </FieldLabel>
+          {voiceProvider === "volcengine" ? (
+            <Suspense
+              fallback={
+                <div aria-label={t("Loading voice options")} className="h-9" role="status" />
+              }
+            >
+              <VolcengineVoiceSelect
+                automaticLabel={t("Server default")}
+                defaultVoiceId={serverVoice || "zh_female_vv_uranus_bigtts"}
+                onChange={(voice) => queue({ ...draft, voice }, true)}
+                triggerClassName="h-9 w-full rounded-[7px] border border-[#d9d9d9] px-2.5 text-[14px] shadow-none focus-visible:border-ring dark:border-[#292929]"
+                value={draft.voice}
+              />
+            </Suspense>
+          ) : (
+            <Input
+              aria-label={t("Conversation voice")}
+              className="h-9 rounded-[7px] border-[#d9d9d9] px-2.5 text-[14px] shadow-none focus-visible:border-ring dark:focus-visible:border-ring focus-visible:ring-0 dark:border-[#292929] dark:bg-transparent"
+              id={`settings-voice-${bot.id}`}
+              maxLength={200}
+              onBlur={flush}
+              onChange={(event) => queue({ ...draft, voice: event.target.value })}
+              placeholder={t("Leave blank to use the server default")}
+              value={draft.voice}
+            />
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-3 py-2 pr-2">
+          <Label
+            className="pl-2 text-[12px] font-normal leading-[18px] text-muted-foreground"
+            htmlFor={`bot-notifications-${bot.id}`}
+          >
+            {t("Notifications")}
           </Label>
+          <Switch
+            id={`bot-notifications-${bot.id}`}
+            checked={bot.notificationsEnabled}
+            disabled={savingNotifications}
+            onCheckedChange={async (notificationsEnabled) => {
+              setSavingNotifications(true);
+              try {
+                await onUpdate({ notificationsEnabled });
+              } catch {
+                return;
+              } finally {
+                setSavingNotifications(false);
+              }
+            }}
+          />
+        </div>
+        <h3 className="mt-1 border-t border-border/60 px-2 pt-2 text-[13px] font-semibold first:mt-0 first:border-t-0 first:pt-0">{t("Model")}</h3>
+        <div className="grid min-w-0 gap-1.5">
+          <FieldLabel tip="Choose a dedicated model suited to this bot's role, or clear to follow global settings.">
+            {t("Model")}
+          </FieldLabel>
           <ModelOverrideSelect
             ariaLabel={t("Bot model")}
             className="w-full"
@@ -457,9 +502,6 @@ function BotSettings({
               await onUpdate({ model });
             }}
           />
-          <p className="text-[11px] leading-4 text-pretty text-muted-foreground">
-            {t("Choose a dedicated model suited to this bot's role, or clear to follow global settings.")}
-          </p>
         </div>
         <BotImageGenerationSetting active={active} enabled={bot.imageGenerationEnabled} onUpdate={onUpdate} />
         {saveState === "error" && (
@@ -468,6 +510,7 @@ function BotSettings({
           </p>
         )}
       </div>
+      <h3 className="mt-3 border-t border-border/60 px-2 pt-2 text-[13px] font-semibold">{t("Automation")}</h3>
       <Suspense
         fallback={<div aria-label={t("Loading routines")} className="mt-6 h-16" role="status" />}
       >
@@ -868,18 +911,15 @@ export const Inspector = memo(function Inspector({
               <ChannelLibrary active={active} channelId={channel.id} />
             </Suspense>
           ) : (
-            <>
-              <BotMemoryButton bot={bot} active={active} />
-              <RoutinesSummary
-                active={active}
-                ownerId={bot.id}
-                ownerKind="bot"
-                onOpen={(routineId) => {
-                  setSelectedRoutineId(routineId);
-                  onModeChange("routine");
-                }}
-              />
-            </>
+            <RoutinesSummary
+              active={active}
+              ownerId={bot.id}
+              ownerKind="bot"
+              onOpen={(routineId) => {
+                setSelectedRoutineId(routineId);
+                onModeChange("routine");
+              }}
+            />
           )}
         </Suspense>
       ) : (

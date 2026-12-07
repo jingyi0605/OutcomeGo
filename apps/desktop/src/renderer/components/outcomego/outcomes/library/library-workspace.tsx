@@ -64,6 +64,7 @@ export function LibraryWorkspace({
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [botId, setBotId] = useState("");
+  const [hiddenBotIds, setHiddenBotIds] = useState<string[]>([]);
   const [sort, setSort] = useState<LibrarySort>("recent");
   const [viewMode, setViewMode] = useState<"list" | "grid">(
     readPreference("outcomego.library.viewMode", "list") === "grid" ? "grid" : "list"
@@ -85,9 +86,15 @@ export function LibraryWorkspace({
   const [linkEntry, setLinkEntry] = useState<LibraryEntryView | null>(null);
   const requestSequence = useRef(0);
   const recentSequence = useRef(0);
+  const preferencesSequence = useRef(0);
+  const preferencesInFlight = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
   const pageRef = useRef(page);
   pageRef.current = page;
+  const botIdRef = useRef(botId);
+  botIdRef.current = botId;
+  const hiddenBotIdsRef = useRef(hiddenBotIds);
+  hiddenBotIdsRef.current = hiddenBotIds;
   const load = useCallback(async (mode: LoadMode = "refresh") => {
     if (!api.library) {
       setLoading(false);
@@ -127,6 +134,9 @@ export function LibraryWorkspace({
         append = false;
       }
       if (sequence !== requestSequence.current) return;
+      if (result.hiddenBotIds !== undefined && preferencesInFlight.current === 0) {
+        setHiddenBotIds(result.hiddenBotIds);
+      }
       setScopeCounts(result.scopeCounts);
       setPage(append && current ? {
         ...result, items: [...new Map([...current.items, ...result.items].map((item) => [item.id, item])).values()],
@@ -206,6 +216,42 @@ export function LibraryWorkspace({
     return [...byId.values()];
   }, [bots, page?.items]);
   const clearFilters = () => { setSelectedTags([]); setQuery(""); setBotId(""); };
+  const persistHiddenBots = useCallback(async (next: string[], unselectBotId?: string) => {
+    if (!api.library?.updatePreferences) return;
+    const previous = hiddenBotIdsRef.current;
+    const sequence = ++preferencesSequence.current;
+    preferencesInFlight.current++;
+    setActionError(false);
+    setHiddenBotIds(next);
+    try {
+      const saved = await api.library.updatePreferences({ hiddenBotIds: next });
+      if (sequence !== preferencesSequence.current) return;
+      setHiddenBotIds(saved.hiddenBotIds);
+      if (unselectBotId && botIdRef.current === unselectBotId) {
+        setBotId("");
+      } else {
+        refresh.current();
+      }
+    } catch {
+      if (sequence !== preferencesSequence.current) return;
+      setHiddenBotIds(previous);
+      setActionError(true);
+    } finally {
+      preferencesInFlight.current--;
+    }
+  }, []);
+  const toggleHiddenBot = useCallback((targetBotId: string) => {
+    const current = hiddenBotIdsRef.current;
+    const isHidden = current.includes(targetBotId);
+    const next = isHidden
+      ? current.filter((id) => id !== targetBotId)
+      : [...current, targetBotId];
+    void persistHiddenBots(next, isHidden ? undefined : targetBotId);
+  }, [persistHiddenBots]);
+  const showAllBots = useCallback(() => {
+    if (hiddenBotIdsRef.current.length === 0) return;
+    void persistHiddenBots([]);
+  }, [persistHiddenBots]);
   const handleAction = async (
     entry: LibraryEntryView,
     action: LibraryAction
@@ -276,7 +322,7 @@ export function LibraryWorkspace({
     <div className="library-workspace" data-materials-workspace="">
       <LibrarySidebar scope={scope} scopeCounts={scopeCounts} recentItems={recentItems} recentExpanded={recentExpanded} collapsed={sidebarCollapsed} onNewNote={newNote} onScopeChange={changeScope} onRecentExpandedChange={setRecentExpanded} onOpenRecent={openEntry} onToggle={() => { if (narrow) { setDrawerOpen(!drawerOpen); return; } const next = !collapsed; setCollapsed(next); writePreference("outcomego.library.sidebarCollapsed", next ? "1" : "0"); }} />
       <main className="library-main">
-        <LibraryToolbar scope={scope} query={query} facets={page?.facets ?? []} selectedTags={selectedTags} bots={entryBots} botId={botId} sort={sort} viewMode={viewMode} onQueryChange={setQuery} onTagToggle={(tag) => setSelectedTags((current) => current.includes(tag) ? current.filter((value) => value !== tag) : [...current, tag])} onClearFilters={() => setSelectedTags([])} onBotChange={setBotId} onSortChange={setSort} onViewModeChange={(mode) => { setViewMode(mode); writePreference("outcomego.library.viewMode", mode); }} />
+        <LibraryToolbar scope={scope} query={query} facets={page?.facets ?? []} selectedTags={selectedTags} bots={entryBots} botId={botId} hiddenBotIds={hiddenBotIds} sort={sort} viewMode={viewMode} onQueryChange={setQuery} onTagToggle={(tag) => setSelectedTags((current) => current.includes(tag) ? current.filter((value) => value !== tag) : [...current, tag])} onClearFilters={() => setSelectedTags([])} onBotChange={setBotId} onToggleHiddenBot={toggleHiddenBot} onShowAllBots={showAllBots} onSortChange={setSort} onViewModeChange={(mode) => { setViewMode(mode); writePreference("outcomego.library.viewMode", mode); }} />
         <div className="library-results-scroll">
           {loading && !page && <p className="library-state" role="status">{t("Loading materials…")}</p>}
           {failedLoad && <div className="library-state" role="alert"><p>{t("Could not load materials.")}</p><button type="button" onClick={() => void load(failedLoad)}>{t("Retry")}</button></div>}

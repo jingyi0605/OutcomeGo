@@ -102,6 +102,7 @@ export async function libraryFixture(databaseUrl: string) {
         const workItemIds = workItems.map(({ id }) => id);
         const eventEntityIds = [...botIds, ...channelIds, ...outcomeIds, ...workItemIds, ...messages.map(({ id }) => id), ...runs.map(({ id }) => id)];
         await prisma.$transaction([
+          prisma.libraryPreferences.deleteMany({ where: { ownerId: { in: [...ownerIds, "local"] } } }),
           prisma.libraryEntry.deleteMany({ where: { OR: [
             { ownerId: { in: ownerIds } }, { title: { startsWith: marker } },
             { channelId: { in: channelIds } }, { outcomeId: { in: outcomeIds } },

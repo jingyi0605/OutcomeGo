@@ -70,11 +70,16 @@ export interface LibraryTagFacetView {
   count: number;
 }
 
+export interface LibraryPreferencesView {
+  hiddenBotIds: string[];
+}
+
 export interface LibraryListResponse {
   items: LibraryEntryView[];
   nextCursor: string | null;
   facets: LibraryTagFacetView[];
   scopeCounts: Record<LibraryScope, number>;
+  hiddenBotIds?: string[];
 }
 
 export interface LibraryRecentResponse {

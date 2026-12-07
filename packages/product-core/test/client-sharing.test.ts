@@ -222,6 +222,50 @@ describe("shared desktop and iOS product policy", () => {
       images: [asset],
       files: [],
     });
+
+    const pdf = {
+      assetId: "b".repeat(64),
+      fileName: "report.pdf",
+      mimeType: "application/pdf",
+      byteSize: 128,
+      kind: "pdf" as const,
+    };
+    expect(
+      messageDisplayProjection({
+        ...message({ type: "text", attachments: [asset] }),
+        content: asset.fileName,
+      }).displayContent
+    ).toBe("");
+    expect(
+      messageDisplayProjection({
+        ...message({ type: "text", attachments: [pdf] }),
+        content: ` ${pdf.fileName}\n`,
+      }).displayContent
+    ).toBe("");
+    expect(
+      messageDisplayProjection({
+        ...message({ type: "text", attachments: [asset, pdf] }),
+        content: `${asset.fileName}, ${pdf.fileName}`,
+      }).displayContent
+    ).toBe("");
+    expect(
+      messageDisplayProjection({
+        ...message({ type: "text", attachments: [asset, pdf] }),
+        content: asset.fileName,
+      }).displayContent
+    ).toBe("");
+    expect(
+      messageDisplayProjection({
+        ...message({ type: "text", attachments: [asset] }),
+        content: "   ",
+      }).displayContent
+    ).toBe("");
+    expect(
+      messageDisplayProjection({
+        ...message({ type: "text", attachments: [asset] }),
+        content: "Here is the revised portrait.",
+      }).displayContent
+    ).toBe("Here is the revised portrait.");
   });
 
   test("summarizes the latest message as one line of plain text", () => {

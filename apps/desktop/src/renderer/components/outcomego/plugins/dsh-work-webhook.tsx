@@ -6,6 +6,7 @@ import { PLUGIN_WEBHOOK_BASE_URL_CHANGED } from "../../../client/plugin-webhook-
 import { useI18n } from "../../../lib/i18n";
 import { SettingsLink, settingsPrimaryButton } from "../settings/ui";
 import { inputClass, PluginButton, PluginField } from "./plugin-ui";
+import { DshPairing } from "./dsh-pairing";
 
 const secretKey = "webhookSecret";
 const exclusionsKey = "excludedWorkspaceIds";
@@ -15,7 +16,7 @@ export const isDshWorkField = (key: string) => key === secretKey || key === excl
 export const supportsDshWorkWebhook = (connection: Pick<PluginConnectionView, "pluginKey" | "supportsWorkWebhook">) =>
   connection.pluginKey === "dsh-web" && connection.supportsWorkWebhook === true;
 
-export function DshWorkWebhookSettings({ connection, busy }: { connection: PluginConnectionView; busy?: boolean }) {
+export function DshWorkWebhookSettings({ connection, busy, onPaired }: { connection: PluginConnectionView; busy?: boolean; onPaired?: () => Promise<unknown> }) {
   const { locale, t } = useI18n();
   const id = connection.id;
   const [config, setConfig] = useState<PluginConfigurationView | null>(null);
@@ -153,6 +154,12 @@ export function DshWorkWebhookSettings({ connection, busy }: { connection: Plugi
         </fieldset>
       </form>
       {error && <p role="alert" className="text-destructive">{t(error)}</p>}
+      <DshPairing key={id} id={id} busy={busy || saving} initialUrl={String(config?.values.mcpUrl ?? "")}
+        onPaired={async () => {
+          setConfig(await api.pluginConfiguration(id));
+          window.dispatchEvent(new Event(PLUGIN_WEBHOOK_BASE_URL_CHANGED));
+          await onPaired?.();
+        }} />
     </section>
   );
 }

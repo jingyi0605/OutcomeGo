@@ -5,7 +5,7 @@ import {
   attachmentTextPreview,
 } from "@outcomego/product-core/attachments";
 import { clientErrorMessage } from "@outcomego/product-core/redaction";
-import { ChevronLeft, ChevronRight, Download, FileText, Maximize2, Music2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileText, Maximize2, Music2, Reply, X } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -450,7 +450,7 @@ function LoadedDocumentPreview({
   );
 }
 
-export function FileAttachmentCard({ attachment }: { attachment: AssetRef }) {
+export function FileAttachmentCard({ attachment, onReply }: { attachment: AssetRef; onReply?: () => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const kind = attachmentPreviewKind(attachment);
@@ -496,6 +496,12 @@ export function FileAttachmentCard({ attachment }: { attachment: AssetRef }) {
             <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">
               {attachment.fileName}
             </span>
+            {onReply && (
+              <button aria-label={t("Reply")} title={t("Reply")} className={previewHeaderButton}
+                type="button" onClick={() => { setOpen(false); onReply(); }}>
+                <Reply className="size-4" />
+              </button>
+            )}
             <OpenAttachmentButton attachment={attachment} />
             <a
               aria-label={t("Download file")}
@@ -630,12 +636,13 @@ function PreviewImage({ attachment }: { attachment: AssetRef }) {
   );
 }
 
-export function MessageFileAttachments({ attachments }: { attachments: readonly AssetRef[] }) {
+export function MessageFileAttachments({ attachments, onReply }: { attachments: readonly AssetRef[]; onReply?: () => void }) {
   return (
     <div className="flex max-w-full flex-col gap-1.5">
       {attachments.map((attachment) => (
         <FileAttachmentCard
           attachment={attachment}
+          onReply={onReply}
           key={`${attachment.assetId}:${attachment.fileName}`}
         />
       ))}

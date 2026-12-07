@@ -4,6 +4,7 @@ import {
   LibraryEntryMutationInput,
   LibraryListInput,
   LibraryPinInput,
+  LibraryPreferencesInput,
   LibraryRecentInput,
   LibraryUpdateTagsInput,
   LibraryUploadInput,
@@ -67,6 +68,10 @@ const routes = [
     withOwner(context, ownerId => context.app.materials.list(ownerId, parseQuery(LibraryListInput, context.url.searchParams)))),
   effectRoute("GET", "/api/library/entries/recent", context =>
     withOwner(context, ownerId => context.app.materials.recent(ownerId, parseQuery(LibraryRecentInput, context.url.searchParams).limit))),
+  effectRoute("GET", "/api/library/preferences", context =>
+    withOwner(context, ownerId => context.app.materials.preferences(ownerId))),
+  bodyRoute("PUT", "/api/library/preferences", LibraryPreferencesInput, (context, _, input) =>
+    withOwner(context, ownerId => context.app.materials.updatePreferences(ownerId, input))),
   bodyRoute("POST", "/api/library/files", LibraryUploadInput, (context, _, input) =>
     withOwner(context, ownerId => context.app.materials.uploadFiles(ownerId, input)), 201),
   bodyRoute("PATCH", entryPath, LibraryUpdateTagsInput, (context, id, input) =>

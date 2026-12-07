@@ -10,7 +10,7 @@ import {
   Settings,
   Target,
 } from "lucide-react";
-import { useRef } from "react";
+import { lazy, Suspense, useRef } from "react";
 import type { A2AExchangePhase } from "../../lib/a2a-exchange";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
@@ -19,6 +19,10 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { BotAvatar, ChannelAvatar } from "./avatar";
 import type { ReactNode } from "react";
+
+const BotMemoryButton = lazy(() =>
+  import("./bot-memory").then((module) => ({ default: module.BotMemoryButton }))
+);
 
 export function DesktopHeader({
   agentNameById,
@@ -280,7 +284,7 @@ export function DesktopHeader({
                   <span />
                 </>
               )}
-              <div className="flex justify-end">
+              <div className="flex items-center justify-end">
                 {inspectorMode === "summary" && (selectedBot || selected.kind === "group") ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -305,6 +309,11 @@ export function DesktopHeader({
                     </TooltipContent>
                   </Tooltip>
                 ) : null}
+                {selectedBot && inspectorMode === "settings" && (
+                  <Suspense fallback={null}>
+                    <BotMemoryButton key={selectedBot.id} bot={selectedBot} active={detailsOpen} iconOnly />
+                  </Suspense>
+                )}
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button

@@ -107,11 +107,17 @@ data class LibraryTagFacet(
 )
 
 @Serializable
+data class LibraryPreferences(
+    val hiddenBotIds: List<String> = emptyList(),
+)
+
+@Serializable
 data class LibraryListPage(
     val items: List<LibraryEntry> = emptyList(),
     val nextCursor: String? = null,
     val facets: List<LibraryTagFacet> = emptyList(),
     val scopeCounts: Map<String, Int> = emptyMap(),
+    val hiddenBotIds: List<String> = emptyList(),
 )
 
 @Serializable

@@ -25,7 +25,8 @@ const fileAvatarPng = async (file: File): Promise<string> => {
     await image.decode();
     const side = Math.min(image.naturalWidth, image.naturalHeight);
     const sx = Math.round((image.naturalWidth - side) / 2);
-    const sy = Math.round((image.naturalHeight - side) / 2);
+    // A portrait photo keeps its top, where the face usually is.
+    const sy = 0;
     const canvas = document.createElement("canvas");
     canvas.width = PNG_SIZE;
     canvas.height = PNG_SIZE;

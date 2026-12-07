@@ -79,7 +79,8 @@ struct GroupChannelAvatar: View {
         Circle().fill(.black).overlay(Circle().stroke(.black, lineWidth: cutout * 2))
           .frame(width: edge, height: edge)
       } else {
-        Image(uiImage: image).resizable().scaledToFill().frame(width: edge, height: edge)
+        Image(uiImage: image).resizable().scaledToFill()
+          .frame(width: edge, height: edge, alignment: .top)
           .clipShape(Circle())
       }
     } else {

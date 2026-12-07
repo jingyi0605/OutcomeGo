@@ -54,6 +54,8 @@ export {
 } from "./quiet-revival";
 import { automationContextRoutine, quietRoutineOriginNote, renderQuietRevivalBatchPrompt } from "./quiet-revival";
 import { mediaReviewPrompt, renderMainBoxSection, renderWorkerBoxSection, renderWorkerTimeSection, WORKER_READONLY_LINE, USER_IDENTITY_LINE } from "./worker-prompts";
+import { replyQuoteText } from "@outcomego/product-core/messages";
+export { replyQuoteText };
 import { attachedFilesContext } from "./attachment-context";
 import { listSiblingThreads, renderOtherActiveConversations } from "./sibling-threads";
 import { nextMessageAddress, resolveMessageAddress } from "./message-address";
@@ -1863,7 +1865,7 @@ export class AgentMessaging {
                   sender: reply.sender,
                   senderId: reply.senderBotId,
                   senderName: reply.senderBot?.name,
-                  content: reply.content,
+                  content: replyQuoteText(reply),
                 }
               : null,
           };
@@ -2887,9 +2889,10 @@ export class AgentMessaging {
     const roomPost = target?.kind === "group" && input.to !== "dm";
     if (roomPost && input.type !== "text") throw new ApiError(400, "group_text_only", "Only plain text is delivered to a room. Use your private chat for attachments or cards.");
     const persistedInput = await this.persistedVisibleInput(roomPost ? { ...input, images: undefined } : input);
-    const standalone = Array.isArray(persistedInput.attachments)
-      ? (persistedInput.attachments[0] as AssetRef | undefined)
-      : undefined;
+    const persistedAttachments = Array.isArray(persistedInput.attachments)
+      ? (persistedInput.attachments as AssetRef[])
+      : [];
+    const standalone = input.type === "attachment" ? persistedAttachments[0] : undefined;
     let content = standalone?.fileName ?? this.visibleContent(input);
     let groupRoundId: string | null = null;
     const result = await this.prisma.$transaction(async (tx) => {
@@ -3073,7 +3076,7 @@ export class AgentMessaging {
           }),
         },
       });
-      if (standalone) await indexLibraryMessage(tx, message);
+      if (persistedAttachments.length > 0) await indexLibraryMessage(tx, message);
       if (onPersisted) await onPersisted(tx, message.id);
       // A message also sent to an outside chat has reached the person where they are reading; a push
       // from the app would only repeat it.

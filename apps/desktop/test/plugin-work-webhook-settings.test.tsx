@@ -23,6 +23,7 @@ const statuses = mock(async (ids: readonly string[]) => ({
 }));
 const saveConfiguration = mock(async (_id: string, _input: PluginConfigurationInput) => ({}));
 const connect = mock(async () => ({}));
+const pair = mock(async (_id: string, _input: { hostUrl: string; username: string; password: string }) => ({ ok: true }));
 const request = mock(async (_path: string, options?: RequestInit) => {
   if (options?.method === "PUT") receiverUrl = JSON.parse(String(options.body)).baseUrl?.replace(/\/$/, "") ?? null;
   return { baseUrl: receiverUrl, warning: receiverUrl?.startsWith("http://public.") ? serverWarning : null };
@@ -35,6 +36,7 @@ mock.module("../src/renderer/client/outcomego-api", () => ({
     pluginConnectionStatuses: statuses,
     savePluginConfiguration: saveConfiguration,
     connectPlugin: connect,
+    pairDshAccount: pair,
   },
 }));
 
@@ -105,6 +107,14 @@ test("an expanded DSH-WEB account copies the receiving address, saves only work 
     await act(async () => open("work"));
     const panel = document.querySelector(accountSelector)!;
     expect(panel.querySelector("code")?.textContent).toBe(webhookPath);
+    const wizard = 'form[aria-label="One-time LAN setup"]';
+    const password = crypto.randomUUID();
+    await type("LAN username", "owner");
+    await type("LAN password", password);
+    await submit(wizard);
+    expect(pair).toHaveBeenCalledWith(id, { hostUrl: "http://127.0.0.1:13080", username: "owner", password });
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="LAN password"]')?.value).toBe("");
+    expect(document.querySelector(wizard)?.textContent).toContain("webhook delivery verified");
     expect(statusText()).toContain("No webhook received yet.");
     expect(statusText()).toContain("Polling only");
     const navigate = mock((_event: Event) => {});

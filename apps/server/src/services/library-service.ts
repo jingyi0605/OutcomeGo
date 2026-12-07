@@ -1,6 +1,7 @@
 import { ApiError } from "@outcomego/contracts";
 import {
   deriveLibrarySystemTags,
+  LibraryPreferencesInput,
   LibraryUpdateTagsInput,
   LibraryUploadInput,
   type LibraryDeleteResponse,
@@ -8,13 +9,14 @@ import {
   type LibraryEntryView,
   type LibraryListInput,
   type LibraryOpenResponse,
+  type LibraryPreferencesView,
   type LibraryRemoveLinkResponse,
   type LibraryUploadResponse,
 } from "@outcomego/contracts/library";
 import { lockAssetReferences, type Outcome, type Prisma, type PrismaClient } from "@outcomego/db";
 import { backfillLibraryEntries, materializeOutputAsset, type ActorRef, type AssetStore } from "@outcomego/messaging";
 import { Effect, Schema } from "effect";
-import { libraryEntryView, libraryOwnerFilter, queryLibraryList, queryLibraryRecent } from "./library-query";
+import { libraryEntryView, libraryOwnerFilter, queryLibraryList, queryLibraryRecent, readLibraryHiddenBotIds } from "./library-query";
 import type { OutcomeService } from "./outcome-service";
 import { outcomeWrite } from "./outcome-write";
 
@@ -52,6 +54,22 @@ export class LibraryService {
 
   recent(ownerId: string, limit = 15) {
     return queryLibraryRecent(this.prisma, ownerId, limit);
+  }
+
+  async preferences(ownerId: string): Promise<LibraryPreferencesView> {
+    return { hiddenBotIds: await readLibraryHiddenBotIds(this.prisma, ownerId) };
+  }
+
+  async updatePreferences(ownerId: string, value: LibraryPreferencesInput): Promise<LibraryPreferencesView> {
+    const input = parseInput(LibraryPreferencesInput, value);
+    const hiddenBotIds = [...input.hiddenBotIds];
+    const row = await this.prisma.libraryPreferences.upsert({
+      where: { ownerId },
+      create: { ownerId, hiddenBotIds },
+      update: { hiddenBotIds },
+      select: { hiddenBotIds: true },
+    });
+    return { hiddenBotIds: row.hiddenBotIds };
   }
 
   startBackfill(): Promise<void> {

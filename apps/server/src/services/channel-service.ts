@@ -38,8 +38,7 @@ import {
   formatDirectMentionContext,
   formatUserPrompt,
   formatUserReactionPrompt,
-  messageAddress,
-  replyGoalHint,
+  formatReplyContext,
 } from "./channel/formatting";
 import { GroupAdministration } from "./channel/group-administration";
 import { outcomeApiError } from "./outcome-service";
@@ -322,11 +321,7 @@ export class ChannelService {
             input.attachments?.map((attachment) => attachment.fileName).join(", ") ||
             "New goal";
           const plannerParts = [
-            ...(reply
-              ? [
-                  `[In reply to ${messageAddress(reply)}: ${JSON.stringify(reply.content)}${replyGoalHint(reply)}]`,
-                ]
-              : []),
+            ...(reply ? [formatReplyContext(reply)] : []),
             titleText,
             ...(input.attachments?.length
               ? [

@@ -1,5 +1,5 @@
 import { LIBRARY_SORTS, type LibraryEntryBotView, type LibrarySort, type LibraryScope, type LibraryTagFacetView, type LibrarySystemTagKey } from "@outcomego/contracts/library-view";
-import { ArrowDownWideNarrow, Check, ChevronDown, Grid2X2, List, Search } from "lucide-react";
+import { ArrowDownWideNarrow, Check, ChevronDown, Eye, EyeOff, Grid2X2, List, Search } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { useMemo, useState } from "react";
 import { useI18n } from "../../../../lib/i18n";
@@ -29,12 +29,15 @@ export function LibraryToolbar({
   selectedTags,
   bots,
   botId,
+  hiddenBotIds,
   sort,
   viewMode,
   onQueryChange,
   onTagToggle,
   onClearFilters,
   onBotChange,
+  onToggleHiddenBot,
+  onShowAllBots,
   onSortChange,
   onViewModeChange,
 }: {
@@ -44,17 +47,25 @@ export function LibraryToolbar({
   selectedTags: readonly string[];
   bots: readonly LibraryEntryBotView[];
   botId: string;
+  hiddenBotIds: readonly string[];
   sort: LibrarySort;
   viewMode: "list" | "grid";
   onQueryChange: (value: string) => void;
   onTagToggle: (tag: string) => void;
   onClearFilters: () => void;
   onBotChange: (botId: string) => void;
+  onToggleHiddenBot: (botId: string) => void;
+  onShowAllBots: () => void;
   onSortChange: (sort: LibrarySort) => void;
   onViewModeChange: (mode: "list" | "grid") => void;
 }) {
   const { t } = useI18n();
   const [tagQuery, setTagQuery] = useState("");
+  const [botMenuOpen, setBotMenuOpen] = useState(false);
+  const hiddenSet = useMemo(() => new Set(hiddenBotIds), [hiddenBotIds]);
+  const hiddenCount = hiddenBotIds.length;
+  const activeBot = useMemo(() => bots.find((bot) => bot.id === botId), [bots, botId]);
+  const botFilterLabel = activeBot ? activeBot.name : t("All Bots");
   const labels: Record<LibraryScope, string> = {
     all: t("All"),
     notes: t("Notes"),
@@ -117,10 +128,84 @@ export function LibraryToolbar({
           </Popover>
         )}
         <span className="library-filter-spacer" />
-        <select aria-label={t("Bot filter")} value={botId} onChange={(event) => onBotChange(event.target.value)}>
-          <option value="">{t("All Bots")}</option>
-          {bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-        </select>
+        <Popover open={botMenuOpen} onOpenChange={setBotMenuOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("Bot filter")}
+              className={`library-bot-filter-trigger ${botId ? "is-active" : ""}`}
+            >
+              <span className="truncate">{botFilterLabel}</span>
+              <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="end" collisionPadding={12} className="library-bot-filter-popover">
+            <div className="library-bot-filter-row">
+              <button
+                type="button"
+                className={`library-bot-filter-option ${botId === "" ? "is-selected" : ""}`}
+                onClick={() => {
+                  onBotChange("");
+                  setBotMenuOpen(false);
+                }}
+              >
+                <span className="library-bot-filter-check" aria-hidden="true">
+                  {botId === "" && <Check className="size-3.5" />}
+                </span>
+                <span className="truncate">{t("All Bots")}</span>
+              </button>
+              {hiddenCount > 0 && (
+                <button
+                  type="button"
+                  className="library-bot-show-all"
+                  onClick={onShowAllBots}
+                >
+                  {t("Show all bots")}
+                </button>
+              )}
+            </div>
+            {bots.length > 0 && <div className="library-bot-filter-divider" role="separator" />}
+            <div className="library-bot-filter-list">
+              {bots.map((bot) => {
+                const isSelected = botId === bot.id;
+                const isHidden = hiddenSet.has(bot.id);
+                const toggleLabel = isHidden
+                  ? t("Show {bot} attachments", { bot: bot.name })
+                  : t("Hide {bot} attachments", { bot: bot.name });
+                return (
+                  <div key={bot.id} className={`library-bot-filter-row ${isHidden ? "is-hidden" : ""}`}>
+                    <button
+                      type="button"
+                      className={`library-bot-filter-option ${isSelected ? "is-selected" : ""}`}
+                      onClick={() => {
+                        onBotChange(bot.id);
+                        setBotMenuOpen(false);
+                      }}
+                    >
+                      <span className="library-bot-filter-check" aria-hidden="true">
+                        {isSelected && <Check className="size-3.5" />}
+                      </span>
+                      <span className="truncate">{bot.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`library-bot-hide-toggle ${isHidden ? "is-hidden" : ""}`}
+                      aria-pressed={isHidden}
+                      aria-label={toggleLabel}
+                      title={toggleLabel}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onToggleHiddenBot(bot.id);
+                      }}
+                    >
+                      {isHidden ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </PopoverContent>
+        </Popover>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={t("Sort by")} title={`${t("Sort by")} · ${sortLabels[sort]}`} className="shrink-0 data-[state=open]:bg-selected">

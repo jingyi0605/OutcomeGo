@@ -39,6 +39,8 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -660,56 +662,75 @@ fun ChatAttachmentStrip(
     onPreview: (Attachment, AttachmentAction) -> Unit,
     onDownload: (Attachment, AttachmentAction) -> Unit,
     modifier: Modifier = Modifier,
+    onReply: (() -> Unit)? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         attachments.forEach { attachment ->
-            val localPath = attachment.localUri
-            if (attachment.isImage) {
-                LaunchedEffect(attachment.id, localPath) {
-                    if (localPath == null) onDownload(attachment, AttachmentAction.Download)
-                }
-                val bitmap = rememberDecodedBitmap(localPath, maxSizePx = 1024)
-                val maxImageWidth = 150.dp
-                val maxImageHeight = 160.dp
-                val sourceWidth = bitmap?.width ?: attachment.width
-                val sourceHeight = bitmap?.height ?: attachment.height
-                val (boxWidth, boxHeight) = if (sourceWidth != null && sourceHeight != null && sourceWidth > 0 && sourceHeight > 0) {
-                    val aspect = sourceWidth.toFloat() / sourceHeight.toFloat()
-                    if (aspect >= 1f) {
-                        maxImageWidth to (maxImageWidth / aspect).coerceIn(48.dp, maxImageHeight)
-                    } else {
-                        (maxImageHeight * aspect).coerceIn(56.dp, maxImageWidth) to maxImageHeight
+            var menuOpen by remember(attachment.id) { mutableStateOf(false) }
+            val showMenu: (() -> Unit)? = if (onReply != null) ({ menuOpen = true }) else null
+            Box {
+                val localPath = attachment.localUri
+                if (attachment.isImage) {
+                    LaunchedEffect(attachment.id, localPath) {
+                        if (localPath == null) onDownload(attachment, AttachmentAction.Download)
                     }
-                } else {
-                    140.dp to 60.dp
-                }
-                SpatialGlassSurface(
-                    modifier = Modifier.testTag("attachment-card-${attachment.id}"),
-                    shape = RoundedCornerShape(12.dp),
-                    tier = GlassTier.Card,
-                    shadowElevation = 0.dp,
-                    onClick = { onPreview(attachment, AttachmentAction.Preview) },
-                ) {
-                    if (bitmap != null) {
-                        Image(
-                            bitmap,
-                            contentDescription = attachment.alt ?: attachment.name,
-                            modifier = Modifier.size(width = boxWidth, height = boxHeight),
-                            contentScale = ContentScale.Crop,
-                        )
+                    val bitmap = rememberDecodedBitmap(localPath, maxSizePx = 1024)
+                    val maxImageWidth = 150.dp
+                    val maxImageHeight = 160.dp
+                    val sourceWidth = bitmap?.width ?: attachment.width
+                    val sourceHeight = bitmap?.height ?: attachment.height
+                    val (boxWidth, boxHeight) = if (sourceWidth != null && sourceHeight != null && sourceWidth > 0 && sourceHeight > 0) {
+                        val aspect = sourceWidth.toFloat() / sourceHeight.toFloat()
+                        if (aspect >= 1f) {
+                            maxImageWidth to (maxImageWidth / aspect).coerceIn(48.dp, maxImageHeight)
+                        } else {
+                            (maxImageHeight * aspect).coerceIn(56.dp, maxImageWidth) to maxImageHeight
+                        }
                     } else {
-                        Box(Modifier.size(width = boxWidth, height = boxHeight), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.75.dp)
+                        140.dp to 60.dp
+                    }
+                    SpatialGlassSurface(
+                        modifier = Modifier.testTag("attachment-card-${attachment.id}"),
+                        shape = RoundedCornerShape(12.dp),
+                        tier = GlassTier.Card,
+                        shadowElevation = 0.dp,
+                        onLongClick = showMenu,
+                        onClick = { onPreview(attachment, AttachmentAction.Preview) },
+                    ) {
+                        if (bitmap != null) {
+                            Image(
+                                bitmap,
+                                contentDescription = attachment.alt ?: attachment.name,
+                                modifier = Modifier.size(width = boxWidth, height = boxHeight),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Box(Modifier.size(width = boxWidth, height = boxHeight), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.75.dp)
+                            }
                         }
                     }
+                } else {
+                    // As on macOS and iOS, the whole card opens the viewer; downloading starts from there.
+                    FileAttachmentCard(
+                        attachment = attachment,
+                        onLongClick = showMenu,
+                        modifier = Modifier.testTag("attachment-card-${attachment.id}"),
+                    ) {
+                        onPreview(attachment, AttachmentAction.Preview)
+                    }
                 }
-            } else {
-                // As on macOS and iOS, the whole card opens the viewer; downloading starts from there.
-                FileAttachmentCard(
-                    attachment = attachment,
-                    modifier = Modifier.testTag("attachment-card-${attachment.id}"),
-                ) {
-                    onPreview(attachment, AttachmentAction.Preview)
+                if (onReply != null) {
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(localizedText("Reply", "回复")) },
+                            modifier = Modifier.testTag("attachment-reply"),
+                            onClick = {
+                                menuOpen = false
+                                onReply()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -754,6 +775,7 @@ private fun glyphVariant(fileName: String): FileGlyphVariant {
 private fun FileAttachmentCard(
     attachment: Attachment,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)?,
     onOpen: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -763,6 +785,7 @@ private fun FileAttachmentCard(
         tier = GlassTier.Card,
         shadowElevation = 0.dp,
         onClick = onOpen,
+        onLongClick = onLongClick,
     ) {
         Row(
             Modifier.padding(horizontal = 9.dp, vertical = 6.dp),

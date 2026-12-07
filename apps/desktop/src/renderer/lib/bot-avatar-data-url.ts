@@ -28,10 +28,11 @@ export const botAvatarDataUrl = (
       const context = canvas.getContext("2d");
       if (!context) return undefined;
       const side = Math.min(bitmap.width, bitmap.height);
+      // A portrait photo keeps its top, where the face usually is.
       context.drawImage(
         bitmap,
         (bitmap.width - side) / 2,
-        (bitmap.height - side) / 2,
+        0,
         side,
         side,
         0,

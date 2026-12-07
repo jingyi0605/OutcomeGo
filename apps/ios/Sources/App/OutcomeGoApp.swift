@@ -139,8 +139,9 @@ struct ChannelAvatar: View {
     }
     return Group {
       if let photo {
-        Image(uiImage: photo).resizable().scaledToFill().frame(width: size, height: size).clipShape(
-          Circle())
+        // A portrait photo keeps its top, where the face usually is.
+        Image(uiImage: photo).resizable().scaledToFill()
+          .frame(width: size, height: size, alignment: .top).clipShape(Circle())
           .accessibilityIdentifier("channel-photo-" + channel.id)
       } else if channel.isGroup {
         GroupChannelAvatar(channel: channel, size: size, style: groupStyle)

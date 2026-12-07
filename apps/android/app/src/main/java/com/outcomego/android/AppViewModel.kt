@@ -68,8 +68,11 @@ import com.outcomego.platform.SharePayload
 import com.outcomego.platform.AndroidPersistentSearchIndex
 import com.outcomego.platform.AndroidAppSearchIndex
 import com.outcomego.platform.AndroidLauncherShortcuts
+import com.outcomego.platform.AndroidServerUpdateCache
 import com.outcomego.platform.AndroidUpdateManager
 import com.outcomego.platform.AndroidUpdateState
+import com.outcomego.platform.ServerUpdateController
+import com.outcomego.platform.ServerUpdateUiState
 import com.outcomego.platform.SearchableItem
 import com.outcomego.platform.AndroidVoiceCapture
 import com.outcomego.platform.AndroidLiveVoiceSnapshot
@@ -157,6 +160,9 @@ data class AppState(
     val pendingOutgoingShare: OutgoingShare? = null,
     val outbox: List<PendingSend> = emptyList(),
     val features: FeatureState = FeatureState(),
+    val memoryRefresh: Map<String, Long> = emptyMap(),
+    val memoryReconnect: Long = 0,
+    val unseenMemoryBots: Set<String> = emptySet(),
 )
 
 data class FeatureState(
@@ -184,6 +190,7 @@ class AppViewModel @JvmOverloads constructor(
     private val settingsPreferences = application.getSharedPreferences("outcomego-settings", 0)
     private val libraryPinPreferences = application.getSharedPreferences("outcomego-library-pins", 0)
     private val inFlightLibraryDownloads = mutableSetOf<String>()
+    private val inFlightChatDownloads = mutableSetOf<String>()
     private val systemSearch = AndroidPersistentSearchIndex(application)
     private val appSearch = AndroidAppSearchIndex(application)
     private val launcherShortcuts = AndroidLauncherShortcuts(application)
@@ -227,6 +234,15 @@ class AppViewModel @JvmOverloads constructor(
 
     val androidUpdateChannel: StateFlow<String> = androidUpdateManager.channel
 
+    val androidVersionName: String
+        get() = androidUpdateManager.currentVersionName
+
+    private val serverUpdateController = ServerUpdateController(
+        clientVersionProvider = { androidUpdateManager.currentVersionName },
+        cache = AndroidServerUpdateCache(application),
+    )
+    val serverUpdateState: StateFlow<ServerUpdateUiState> = serverUpdateController.state
+
     fun checkForAndroidUpdateIfDue() = androidUpdateManager.checkIfDue()
 
     fun checkForAndroidUpdate() = androidUpdateManager.checkNow()
@@ -235,7 +251,40 @@ class AppViewModel @JvmOverloads constructor(
 
     fun installAndroidUpdate() = androidUpdateManager.install()
 
-    fun setAndroidUpdateChannel(channel: String) = androidUpdateManager.setChannel(channel)
+    fun setAndroidUpdateChannel(channel: String) {
+        androidUpdateManager.setChannel(channel)
+        androidUpdateManager.checkNow()
+        val server = mutableState.value.session?.server?.takeIf(String::isNotBlank) ?: return
+        if (serverUpdateController.state.value.updating) return
+        viewModelScope.launch {
+            serverUpdateController.setChannel(activeFeatureGateway, server, channel)
+            serverUpdateController.refresh(activeFeatureGateway, server)
+        }
+    }
+
+    fun refreshServerUpdate() {
+        val server = mutableState.value.session?.server?.takeIf(String::isNotBlank) ?: run {
+            serverUpdateController.reset()
+            return
+        }
+        viewModelScope.launch {
+            serverUpdateController.refresh(activeFeatureGateway, server)
+        }
+    }
+
+    fun startServerUpdate() {
+        val server = mutableState.value.session?.server?.takeIf(String::isNotBlank) ?: return
+        viewModelScope.launch {
+            serverUpdateController.startUpdate(activeFeatureGateway, server)
+        }
+    }
+
+    fun stopBusyBotForServerUpdate(botId: String) {
+        val server = mutableState.value.session?.server?.takeIf(String::isNotBlank) ?: return
+        viewModelScope.launch {
+            serverUpdateController.stopBusyBot(activeFeatureGateway, server, botId)
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -279,6 +328,7 @@ class AppViewModel @JvmOverloads constructor(
             }
             loadDirectory()
             loadFeatureData()
+            refreshServerUpdate()
             startLiveSync()
             flushOutbox()
         }
@@ -389,9 +439,8 @@ class AppViewModel @JvmOverloads constructor(
                 if (failure != null) {
                     mutableState.update { it.copy(error = failure?.message ?: "Attachment upload failed.", loading = false) }
                 } else {
-                    val displayText = text.ifBlank { attachments.joinToString(", ") { it.name } }
                     val id = newClientId()
-                    val optimistic = ChatMessage(id, "You", displayText, isMine = true, delivery = Delivery.SENDING, attachments = attachments)
+                    val optimistic = ChatMessage(id, "You", text, isMine = true, delivery = Delivery.SENDING, attachments = attachments)
                     val pending = PendingSend(
                         id = id,
                         channelId = conversationId,
@@ -480,6 +529,8 @@ class AppViewModel @JvmOverloads constructor(
                         it.copy(
                             session = session,
                             loading = false,
+                            memoryRefresh = emptyMap(),
+                            unseenMemoryBots = emptySet(),
                             features = it.features.copy(
                                 routines = FeatureLoadState.Loading,
                                 routinesByBotId = emptyMap(),
@@ -489,6 +540,7 @@ class AppViewModel @JvmOverloads constructor(
                     }
                     loadDirectory()
                     loadFeatureData()
+                    refreshServerUpdate()
                     mutableState.update { it.copy(outbox = outboxStore.read(accountScope(session))) }
                     startLiveSync()
                     flushOutbox()
@@ -566,6 +618,7 @@ class AppViewModel @JvmOverloads constructor(
         if (syncJob?.isActive != true) startLiveSync()
         scheduleDirectoryRefresh()
         scheduleActivityRefresh()
+        refreshServerUpdate()
         mutableState.value.activeConversationId?.let(::scheduleConversationRefresh)
     }
 
@@ -1008,6 +1061,7 @@ class AppViewModel @JvmOverloads constructor(
             while (isActive && mutableState.value.session != null) {
                 try {
                     live.syncEvents(::handleProductEvent)
+                    if (failureDelay > 500L) refreshMemoryAfterReconnect()
                     flushOutbox()
                     failureDelay = 500L
                 } catch (_: Throwable) {
@@ -1018,9 +1072,28 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
+    fun acknowledgeMemoryChanges(botId: String) {
+        mutableState.update { it.copy(unseenMemoryBots = it.unseenMemoryBots - botId) }
+    }
+
+    private fun refreshMemoryAfterReconnect() {
+        mutableState.update { it.copy(memoryReconnect = it.memoryReconnect + 1) }
+    }
+
     private fun handleProductEvent(event: ProductEvent) {
+        if (event.topic == "memory.changed" || event.topic == "memory.curation.changed") {
+            val botId = event.entityId ?: return
+            mutableState.update { state ->
+                state.copy(
+                    memoryRefresh = state.memoryRefresh + (botId to ((state.memoryRefresh[botId] ?: 0) + 1)),
+                    unseenMemoryBots = if (event.topic == "memory.changed") state.unseenMemoryBots + botId else state.unseenMemoryBots,
+                )
+            }
+            return
+        }
         if (!shouldRefreshForEvent(event)) return
         if (event.topic == "snapshot.required") {
+            refreshMemoryAfterReconnect()
             // The server dropped events we had not seen; the cursor jumps to its latest, so
             // re-read everything the events would have told us.
             scheduleDirectoryRefresh()
@@ -1167,11 +1240,33 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun downloadChatAttachment(messageId: String, attachment: Attachment) {
-        if (!attachment.localUri.isNullOrBlank()) return
-        runFeatureOperation {
-            activeFeatureGateway.downloadAttachment(attachment.id)
-                .onSuccess { uri -> updateMessageAttachment(messageId, attachment.id) { it.copy(localUri = uri) } }
-                .onFailure(::reportFeatureFailure)
+        if (messageId.isBlank() || attachment.id.isBlank()) return
+        cachedAttachmentPath(attachment)?.let { cachedPath ->
+            updateMessageAttachment(messageId, attachment.id) {
+                it.copy(localUri = cachedPath, state = AttachmentState.Available)
+            }
+            return
+        }
+        val key = "$messageId:${attachment.id}"
+        if (!inFlightChatDownloads.add(key)) return
+        updateMessageAttachment(messageId, attachment.id) { it.copy(state = AttachmentState.Downloading) }
+        viewModelScope.launch {
+            try {
+                activeFeatureGateway.downloadAttachment(attachment.id)
+                    .onSuccess { uri ->
+                        updateMessageAttachment(messageId, attachment.id) {
+                            it.copy(localUri = uri, state = AttachmentState.Available)
+                        }
+                    }
+                    .onFailure { error ->
+                        updateMessageAttachment(messageId, attachment.id) {
+                            it.copy(state = AttachmentState.Failed)
+                        }
+                        reportFeatureFailure(error)
+                    }
+            } finally {
+                inFlightChatDownloads.remove(key)
+            }
         }
     }
 
@@ -1533,12 +1628,14 @@ class AppViewModel @JvmOverloads constructor(
             indexedAccount = null
         }
         inFlightLibraryDownloads.clear()
+        inFlightChatDownloads.clear()
         runLocalIndexUpdate("launcher shortcuts") { launcherShortcuts.clear() }
         syncJob?.cancel()
         outboxJob?.cancel()
         viewModelScope.launch { runCatching { activeGateway.signOut() } }
         activeGateway = gateway
         confirmedSidebarVersion = SidebarVersion()
+        serverUpdateController.reset()
         mutableState.value = AppState()
     }
 

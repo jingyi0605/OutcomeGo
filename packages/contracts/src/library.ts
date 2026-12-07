@@ -63,6 +63,17 @@ export type LibraryPinInput = typeof LibraryPinInput.Type;
 export const LibraryAddLinkInput = Schema.Struct({ outcomeId: Uuid }).annotations(Strict);
 export type LibraryAddLinkInput = typeof LibraryAddLinkInput.Type;
 
+export const LibraryPreferencesInput = Schema.Struct({
+  hiddenBotIds: Schema.Array(Uuid).pipe(
+    Schema.maxItems(200),
+    Schema.transform(Schema.Array(Uuid), {
+      decode: (ids) => [...new Set(ids)],
+      encode: (ids) => ids,
+    }),
+  ),
+}).annotations(Strict);
+export type LibraryPreferencesInput = typeof LibraryPreferencesInput.Type;
+
 const LibraryCursorSchema = Schema.Struct({
   pinned: Schema.Boolean,
   pinnedAt: Schema.NullOr(OutcomeInstant),

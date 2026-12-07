@@ -171,7 +171,8 @@ class OutcomeLibraryTest {
                     "user_sent": 1,
                     "bot_sent": 2,
                     "trash": 0
-                  }
+                  },
+                  "hiddenBotIds": ["bot-hidden"]
                 }
                 """.trimIndent(),
             )
@@ -188,6 +189,7 @@ class OutcomeLibraryTest {
         assertFalse(item.isArchive)
         assertEquals("Planner", item.bot?.name)
         assertEquals(5, page.scopeCounts["all"])
+        assertEquals(listOf("bot-hidden"), page.hiddenBotIds)
         assertEquals("cursor-2", page.nextCursor)
         assertEquals(HttpMethod.GET, api.calls.single().first)
         assertTrue(api.calls.single().second.startsWith("/api/library/entries?"))
@@ -225,5 +227,31 @@ class OutcomeLibraryTest {
         assertEquals("2", patchCall.third!!["expectedRevision"]!!.jsonPrimitive.content)
         assertTrue(patchCall.third!!["clientRequestId"]!!.jsonPrimitive.content.length >= 8)
         assertEquals(listOf("/api/outcomes/o-1/outputs/f-1/file?download=1"), mutationApi.downloads)
+    }
+
+    @Test
+    fun liveGatewayReadsAndUpdatesLibraryPreferences() = runBlocking {
+        val api404 = RecordingApi(onRequest = { _, _, _ ->
+            throw OutcomeGoRequestException(OutcomeGoError(status = 404, code = "not_found", message = "Missing"))
+        })
+        assertNull(LiveFeatureGateway(api404).getLibraryPreferences().getOrThrow())
+
+        val prefApi = RecordingApi(onRequest = { method, path, body ->
+            when {
+                method == HttpMethod.GET && path == "/api/library/preferences" ->
+                    json("""{"hiddenBotIds":["bot-1"]}""")
+                method == HttpMethod.PUT && path == "/api/library/preferences" ->
+                    body ?: json("""{"hiddenBotIds":[]}""")
+                else -> error("Unexpected call: $method $path")
+            }
+        })
+        val gw = LiveFeatureGateway(prefApi)
+        assertEquals(listOf("bot-1"), gw.getLibraryPreferences().getOrThrow()?.hiddenBotIds)
+        val updated = gw.updateLibraryPreferences(listOf("bot-1", "bot-2", "bot-1")).getOrThrow()
+        assertEquals(listOf("bot-1", "bot-2"), updated.hiddenBotIds)
+        val putCall = prefApi.calls.last()
+        assertEquals(HttpMethod.PUT, putCall.first)
+        assertEquals("/api/library/preferences", putCall.second)
+        assertEquals(listOf("bot-1", "bot-2"), putCall.third!!["hiddenBotIds"]!!.jsonArray.map { it.jsonPrimitive.content })
     }
 }

@@ -83,6 +83,8 @@ import com.outcomego.android.ui.designsystem.SpatialTheme
 import com.outcomego.android.ui.screens.auth.SignInScreen
 import com.outcomego.android.ui.screens.chat.ChatScreen
 import com.outcomego.android.ui.screens.details.BotDetailsScreen
+import com.outcomego.android.data.BotMemoryApi
+import com.outcomego.android.ui.screens.details.BotMemoryScreen
 import com.outcomego.android.ui.screens.details.BotLibraryScreen
 import com.outcomego.android.ui.screens.details.ComputerViewerScreen
 import com.outcomego.android.ui.screens.details.ConversationProfileScreen
@@ -111,6 +113,7 @@ import com.outcomego.features.Routine
 import com.outcomego.features.RoutineEditorScreen
 import com.outcomego.features.RoutinesScreen
 import com.outcomego.features.SettingsScreen
+import com.outcomego.features.UpdatesScreen
 import com.outcomego.features.VoiceSettingsScreen
 import com.outcomego.features.WebProviderSettingsScreen
 import com.outcomego.features.BotImageGenerationEntry
@@ -119,6 +122,7 @@ import com.outcomego.features.localizedText
 import com.outcomego.platform.AndroidLiveVoiceState
 import com.outcomego.platform.AndroidNetworkProvider
 import com.outcomego.platform.AndroidUpdateState
+import com.outcomego.platform.computeUpdateIndicator
 import com.outcomego.platform.NativeAttachmentPreview
 import com.outcomego.platform.SharePayload
 import kotlinx.coroutines.delay
@@ -128,6 +132,7 @@ private const val LOGIN = "login"
 private const val DIRECTORY = "directory"
 private const val CHAT = "chat/{conversationId}"
 private const val BOT_DETAILS = "bot/{conversationId}/details"
+private const val BOT_MEMORY = "bot/{conversationId}/memory"
 private const val BOT_LIBRARY = "bot/{conversationId}/library"
 private const val PROFILE = "conversation/{conversationId}/profile"
 private const val CREATE = "conversation/create"
@@ -138,6 +143,7 @@ private const val ROUTINES = "routines"
 private const val ROUTINE_EDITOR = "routines/editor"
 private const val OUTCOMES = "outcomes"
 private const val SETTINGS = "settings"
+private const val UPDATES = "updates"
 private const val NETWORK_SHARING_DETAILS = "network-sharing-details"
 private const val PROVIDERS = "providers"
 private const val WEB_PROVIDERS = "web-providers"
@@ -186,6 +192,10 @@ fun OutcomeGoApp(
     onSetAndroidUpdateChannel: (String) -> Unit = {},
 ) {
     val state by appViewModel.state.collectAsStateWithLifecycle()
+    val serverUpdateState by appViewModel.serverUpdateState.collectAsStateWithLifecycle()
+    val updateIndicator = remember(androidUpdateState, serverUpdateState) {
+        computeUpdateIndicator(androidUpdateState, serverUpdateState)
+    }
     val networkSharing by AndroidNetworkProvider.snapshot.collectAsStateWithLifecycle()
     val voiceState by appViewModel.voiceState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -242,6 +252,15 @@ fun OutcomeGoApp(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(state.session?.server, serverUpdateState.updating) {
+        val activeServer = state.session?.server?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
+        if (!serverUpdateState.updating) return@LaunchedEffect
+        while (isActive && state.session?.server == activeServer) {
+            delay(2_000L)
+            appViewModel.refreshServerUpdate()
         }
     }
 
@@ -425,9 +444,10 @@ fun OutcomeGoApp(
                             navController.navigate("chat/${conversation.id}")
                         },
                         onRoutines = { navController.navigate(CREATE) },
-                        onOutbox = { navController.navigate(OUTBOX) },
                         onOutcomes = if (outcomesSupported) ({ outcomeOpening = null; navController.navigate(OUTCOMES) { launchSingleTop = true } }) else null,
                         hasPendingOutcomes = hasPendingOutcomes,
+                        updateIndicator = updateIndicator,
+                        onOpenUpdates = { navController.navigate(UPDATES) { launchSingleTop = true } },
                         onSettings = { navController.navigate(SETTINGS) { launchSingleTop = true } },
                         onPlugins = openPlugins,
                         onSearch = appViewModel::search,
@@ -473,7 +493,6 @@ fun OutcomeGoApp(
                     }
                     val routinesState = botId?.let { state.features.routinesByBotId[it] ?: FeatureLoadState.Loading }
                     val libraryState = state.features.libraryByChannelId[id]
-                    val shareLabel = localizedText("Share bot", "分享机器人")
                     BotDetailsScreen(
                         conversation = conversation,
                         routinesState = routinesState,
@@ -489,6 +508,10 @@ fun OutcomeGoApp(
                             navController.navigate(ROUTINES)
                         },
                         onLibrary = { navController.navigate("bot/$id/library") },
+                        onMemories = if (botId.isNullOrBlank() || conversation?.isGroup != false || pluginClient == null) null else {
+                            { navController.navigate("bot/${android.net.Uri.encode(id)}/memory") }
+                        },
+                        memoryUpdated = botId in state.unseenMemoryBots,
                         onEdit = { navController.navigate("conversation/$id/profile") },
                         onHide = { appViewModel.setConversationHidden(it, true); navController.popBackStack() },
                         onDelete = {
@@ -502,19 +525,6 @@ fun OutcomeGoApp(
                         loadInferenceCatalog = appViewModel::loadServerInferenceSettings,
                         onUpdateModel = appViewModel::setBotModel,
                         onOpenImageGenerationSettings = { navController.navigate(IMAGE_GENERATION) },
-                        onShare = {
-                            conversation?.let {
-                                context.startActivity(
-                                    Intent.createChooser(
-                                        Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, it.title)
-                                        },
-                                        shareLabel,
-                                    ),
-                                )
-                            }
-                        },
                     )
                 }
                 spatialComposable(CREATE) {
@@ -553,6 +563,28 @@ fun OutcomeGoApp(
                         onGroupNotificationMute = appViewModel::setGroupNotificationMute,
                         onBack = { navController.popBackStack() },
                     )
+                }
+                spatialComposable(BOT_MEMORY, arguments = listOf(navArgument("conversationId") { type = NavType.StringType })) { entry ->
+                    val id = entry.arguments?.getString("conversationId").orEmpty()
+                    val conversation = state.conversations.firstOrNull { it.id == id }
+                        ?: state.hiddenConversations.firstOrNull { it.id == id }
+                    val botId = conversation?.botId?.takeIf { it.isNotBlank() }
+                    val api = remember(pluginClient, botId) {
+                        if (pluginClient != null && botId != null) BotMemoryApi(pluginClient, botId) else null
+                    }
+                    if (api != null && botId != null) {
+                        BotMemoryScreen(
+                            api = api,
+                            botName = conversation.title,
+                            eventVersion = state.memoryRefresh[botId] ?: 0,
+                            reconnectVersion = state.memoryReconnect,
+                            unseen = botId in state.unseenMemoryBots,
+                            onAcknowledge = { appViewModel.acknowledgeMemoryChanges(botId) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { navController.popBackStack() }
+                    }
                 }
                 spatialComposable(BOT_LIBRARY, arguments = listOf(navArgument("conversationId") { type = NavType.StringType })) { entry ->
                     val id = entry.arguments?.getString("conversationId").orEmpty()
@@ -773,12 +805,10 @@ fun OutcomeGoApp(
                             else AndroidNetworkProvider.stop(context)
                         },
                         onNetworkSharingDetails = { navController.navigate(NETWORK_SHARING_DETAILS) },
-                        androidUpdateState = androidUpdateState,
-                        onCheckForAndroidUpdate = onCheckForAndroidUpdate,
-                        onDownloadAndroidUpdate = onDownloadAndroidUpdate,
-                        onInstallAndroidUpdate = onInstallAndroidUpdate,
-                        androidUpdateChannel = androidUpdateChannel,
-                        onSetAndroidUpdateChannel = onSetAndroidUpdateChannel,
+                        androidVersion = appViewModel.androidVersionName,
+                        serverVersion = serverUpdateState.release?.releaseVersion,
+                        updateIndicator = updateIndicator,
+                        onUpdates = { navController.navigate(UPDATES) { launchSingleTop = true } },
                         onChange = appViewModel::saveSettings,
                         onSignOut = {
                             appViewModel.signOut()
@@ -793,6 +823,24 @@ fun OutcomeGoApp(
                         onAccount = { navController.navigate(ACCOUNT) },
                         onPlugins = openPlugins,
                         onSidebar = { navController.navigate(SIDEBAR) },
+                    )
+                }
+                spatialComposable(UPDATES) {
+                    UpdatesScreen(
+                        language = state.features.settings.language,
+                        server = state.session?.server.orEmpty(),
+                        androidVersion = appViewModel.androidVersionName,
+                        androidUpdateState = androidUpdateState,
+                        androidUpdateChannel = androidUpdateChannel,
+                        serverUpdateState = serverUpdateState,
+                        onCheckForAndroidUpdate = onCheckForAndroidUpdate,
+                        onDownloadAndroidUpdate = onDownloadAndroidUpdate,
+                        onInstallAndroidUpdate = onInstallAndroidUpdate,
+                        onRefreshServerUpdate = appViewModel::refreshServerUpdate,
+                        onStartServerUpdate = appViewModel::startServerUpdate,
+                        onStopBusyBot = appViewModel::stopBusyBotForServerUpdate,
+                        onSetUpdateChannel = onSetAndroidUpdateChannel,
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 spatialComposable(NETWORK_SHARING_DETAILS) {

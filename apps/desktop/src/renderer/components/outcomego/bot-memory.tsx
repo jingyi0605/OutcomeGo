@@ -408,7 +408,7 @@ export function BotMemoryPanel({ bot }: { bot: Pick<BotView, "id" | "name"> }) {
   );
 }
 
-export function BotMemoryButton({ bot, active }: { bot: BotView; active: boolean }) {
+export function BotMemoryButton({ bot, active, iconOnly = false }: { bot: BotView; active: boolean; iconOnly?: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const updated = useSyncExternalStore(
@@ -429,21 +429,26 @@ export function BotMemoryButton({ bot, active }: { bot: BotView; active: boolean
   return (
     <>
       <Button
-        className="mt-3 h-9 w-full shrink-0 justify-start gap-2 rounded-[9px] px-2 text-[13px] font-normal text-foreground-secondary hover:text-foreground"
+        aria-label={t("Memories")}
+        title={iconOnly ? t("Memories") : undefined}
+        className={iconOnly
+          ? "relative rounded-full text-foreground-tertiary"
+          : "h-9 w-full shrink-0 justify-start gap-2 rounded-[9px] px-2 text-[13px] font-normal text-foreground-secondary hover:text-foreground"}
         variant="ghost"
+        size={iconOnly ? "icon-sm" : "default"}
         disabled={bot.status !== "active"}
         onClick={() => changeOpen(true)}
       >
         <Brain className="size-4" strokeWidth={1.7} />
-        <span className="flex-1 text-left">{t("Memories")}</span>
+        {!iconOnly && <span className="flex-1 text-left">{t("Memories")}</span>}
         {updated && (
           <span
             role="status"
             aria-label={t("Memories updated")}
-            className="size-1.5 rounded-full bg-[#3062bf] dark:bg-[#88b5ff]"
+            className={`${iconOnly ? "absolute right-0.5 top-0.5 " : ""}size-1.5 rounded-full bg-[#3062bf] dark:bg-[#88b5ff]`}
           />
         )}
-        <ChevronRight className="size-3.5" />
+        {!iconOnly && <ChevronRight className="size-3.5" />}
       </Button>
       <Dialog open={open && active} onOpenChange={changeOpen}>
         <DialogContent className="flex h-[min(640px,calc(100dvh-40px))] w-[min(680px,calc(100vw-32px))] max-w-none flex-col gap-4 rounded-[14px] p-4 pt-0">

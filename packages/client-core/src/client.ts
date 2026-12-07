@@ -379,6 +379,10 @@ export const createOutcomeGoClient = (options: OutcomeGoClientOptions) => {
       transport.request<PluginConfigurationView>(
         `/api/v0/plugin-connections/${encodeURIComponent(id)}/configuration`
       ),
+    pairDshAccount: (id: string, input: { hostUrl: string; username: string; password: string }) =>
+      transport.request<{ ok: boolean }>(`/api/v0/plugin-connections/${encodeURIComponent(id)}/dsh-pair`, {
+        method: "POST", body: JSON.stringify(input),
+      }),
     savePluginConfiguration: (id: string, input: PluginConfigurationInput) =>
       transport.request(`/api/v0/plugin-connections/${encodeURIComponent(id)}/configuration`, {
         method: "PUT",

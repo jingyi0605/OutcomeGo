@@ -22,6 +22,8 @@ import { OAuthReauthorizationRequiredError } from "../plugins/packaged-oauth";
 import { OutcomeGoMarketplaceSource } from "../plugins/outcomego-marketplace";
 import { PluginManagement } from "./plugin/management";
 import { PluginConfiguration } from "./plugin/configuration";
+import { dshHostBase, pairDshHost, pairingWebhookUrl } from "./plugin/dsh-pairing";
+import { readPluginWebhookBaseUrl } from "./plugin/work-webhook-url";
 import {
   assertComputerMcpRuntime,
   fieldsForConnector,
@@ -829,6 +831,40 @@ export class PluginService {
 
   private readonly connectionStarts = new Map<string, ReturnType<PluginService["beginConnect"]>>();
   private readonly connectionStops = new Map<string, Promise<unknown>>();
+
+  private readonly pairingAccounts = new Set<string>();
+  pairDsh = (id: string, input: { hostUrl: string; username: string; password: string }) => serviceEffect(async () => {
+    if (this.pairingAccounts.has(id)) throw new ApiError(409, "pairing_active", "Setup is already running for this account.");
+    this.pairingAccounts.add(id);
+    try {
+      const connection = await this.connectionOrThrow(id);
+      if (connection.installation.pluginKey !== "dsh-web" || connection.connectorKey !== "dsh-web" || connection.installation.status !== "installed")
+        throw new ApiError(400, "unsupported_plugin", "Choose an installed DSH account.");
+      const config = await runAuthentication(this.configuration.get(id));
+      if (!config.supportsWorkWebhook || !config.fields.some(field => field.key === "webhookSecret" && field.secret))
+        throw new ApiError(409, "dsh_plugin_update", "Update the installed DSH plugin before pairing.");
+      const { baseUrl } = await readPluginWebhookBaseUrl(this.prisma);
+      const webhookUrl = await pairingWebhookUrl(id, baseUrl, this.publicUrl, dshHostBase(input.hostUrl));
+      let previousReceipt: number | undefined;
+      await pairDshHost(input, webhookUrl, async (mcpUrl, token, secret) => {
+        await runAuthentication(this.configuration.save(id, {
+          values: { mcpUrl },
+          ...(connection.endpoint === "${mcpUrl}" ? {} : { endpoint: mcpUrl }),
+          secrets: { token: { action: "replace", value: token }, webhookSecret: { action: "replace", value: secret } },
+        }, webhookUrl));
+        await runAuthentication(this.connect(id));
+        previousReceipt = (await this.prisma.pluginConnection.findUniqueOrThrow({
+          where: { id }, select: { webhookReceivedAt: true },
+        })).webhookReceivedAt?.getTime();
+      });
+      const receipt = await this.prisma.pluginConnection.findUniqueOrThrow({ where: { id }, select: { webhookReceivedAt: true } });
+      if (!receipt.webhookReceivedAt || receipt.webhookReceivedAt.getTime() <= (previousReceipt ?? 0))
+        throw new ApiError(502, "dsh_receipt_missing", "MCP connected. Check the webhook receiving server URL and run setup again.");
+      return { ok: true };
+    } finally {
+      this.pairingAccounts.delete(id);
+    }
+  });
 
   connect = (connectionId: string, sessionId: string | null = null) =>
     serviceEffect(async () => {

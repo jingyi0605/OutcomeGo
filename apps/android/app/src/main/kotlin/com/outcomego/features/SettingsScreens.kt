@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
@@ -63,9 +64,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.outcomego.android.ui.designsystem.GlassTier
 import com.outcomego.android.ui.designsystem.SpatialAmbientCanvas
-import com.outcomego.android.ui.designsystem.SpatialFloatingTopBar
-import com.outcomego.android.ui.designsystem.SpatialGlassBackdropProvider
 import com.outcomego.android.ui.designsystem.SpatialGlassTextField
 import com.outcomego.android.ui.designsystem.SpatialIconOrb
 import com.outcomego.android.ui.designsystem.SpatialPrimaryButton
@@ -73,11 +73,9 @@ import com.outcomego.android.ui.designsystem.SpatialRadii
 import com.outcomego.android.ui.designsystem.SpatialSecondaryButton
 import com.outcomego.android.ui.designsystem.SpatialSpacing
 import com.outcomego.android.ui.designsystem.SpatialTheme
-import com.outcomego.android.ui.designsystem.rememberSpatialGlassBackdrop
-import com.outcomego.android.ui.designsystem.spatialGlassBackdropSource
 import com.outcomego.mobile.network.ProviderSnapshot
 import com.outcomego.mobile.network.ProviderState
-import com.outcomego.platform.AndroidUpdateState
+import com.outcomego.platform.UpdateIndicatorState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
@@ -90,12 +88,10 @@ fun SettingsScreen(
     networkSharing: ProviderSnapshot,
     onToggleNetworkSharing: (Boolean) -> Unit,
     onNetworkSharingDetails: () -> Unit,
-    androidUpdateState: AndroidUpdateState,
-    onCheckForAndroidUpdate: () -> Unit,
-    onDownloadAndroidUpdate: () -> Unit,
-    onInstallAndroidUpdate: () -> Unit,
-    androidUpdateChannel: String,
-    onSetAndroidUpdateChannel: (String) -> Unit,
+    androidVersion: String,
+    serverVersion: String?,
+    updateIndicator: UpdateIndicatorState,
+    onUpdates: () -> Unit,
     onChange: (AppSettings) -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
@@ -134,95 +130,44 @@ fun SettingsScreen(
         if (language == AppSettings.Language.Chinese) chinese else english
     }
 
-    val backdrop = rememberSpatialGlassBackdrop()
-
-    Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .spatialGlassBackdropSource(backdrop),
-        ) {
-            SpatialAmbientCanvas(Modifier.fillMaxSize()) {
-                LazyColumn(
-                    Modifier
-                        .fillMaxSize()
-                        .navigationBarsPadding()
-                        .pointerInput(haptic) {
-                            // Mirror the way settings opens: dragging it back to the left closes it.
-                            val trigger = 72.dp.toPx()
-                            var total = 0f
-                            var fired = false
-                            detectHorizontalDragGestures(onDragStart = { total = 0f; fired = false }) { _, delta ->
-                                total += delta
-                                if (!fired && total <= -trigger) {
-                                    fired = true
-                                    haptic.play(HapticEffect.Medium)
-                                    onBack()
-                                }
-                            }
-                        }
-                        .padding(horizontal = SpatialSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(top = 86.dp, bottom = 32.dp),
-                ) {
-                item {
-                    SettingsGroup {
-                        Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    accountName.take(1).uppercase().ifBlank { "O" },
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    accountName.ifBlank { "OutcomeGo" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SpatialTheme.colors.textPrimary,
-                                )
-                                Text(
-                                    server,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = SpatialTheme.colors.textSecondary,
-                                )
-                                Text(
-                                    text("Connected", "已连接"),
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.tertiary,
-                                    fontWeight = FontWeight.Medium,
-                                )
+    SpatialAmbientCanvas {
+        Column(Modifier.fillMaxSize()) {
+            SettingsHeader(
+                title = text("Settings", "设置"),
+                subtitle = text("Application preferences", "应用偏好"),
+                backLabel = text("Back", "返回"),
+                onBack = onBack,
+            )
+            LazyColumn(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .pointerInput(haptic) {
+                        // Mirror the way settings opens: dragging it back to the left closes it.
+                        val trigger = 72.dp.toPx()
+                        var total = 0f
+                        var fired = false
+                        detectHorizontalDragGestures(onDragStart = { total = 0f; fired = false }) { _, delta ->
+                            total += delta
+                            if (!fired && total <= -trigger) {
+                                fired = true
+                                haptic.play(HapticEffect.Medium)
+                                onBack()
                             }
                         }
                     }
-                }
-
-                item { SettingsSectionTitle(text("Updates", "更新")) }
+                    .padding(horizontal = SpatialSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+            ) {
                 item {
                     SettingsGroup {
-                        AndroidUpdateRow(
-                            state = androidUpdateState,
-                            text = text,
-                            onCheck = onCheckForAndroidUpdate,
-                            onDownload = onDownloadAndroidUpdate,
-                            onInstall = onInstallAndroidUpdate,
-                        )
-                        SettingsDivider()
-                        UpdateChannelRow(
-                            channel = androidUpdateChannel,
-                            onSetChannel = onSetAndroidUpdateChannel,
-                            text = text,
+                        AccountSettingsRow(
+                            accountName = accountName,
+                            server = server,
+                            connectedLabel = text("Connected", "已连接"),
+                            onClick = onAccount,
                         )
                     }
                 }
@@ -230,7 +175,11 @@ fun SettingsScreen(
                 item { SettingsSectionTitle(text("Appearance", "外观")) }
                 item {
                     SettingsGroup {
-                        SettingsRow(text("Theme", "主题"), "", inline = false) {
+                        SettingsRow(
+                            text("Theme", "主题"),
+                            text("Choose the app theme", "选择应用主题"),
+                            inline = false,
+                        ) {
                             SettingsSegmented(
                                 choices = AppSettings.Appearance.entries,
                                 selected = settings.appearance,
@@ -245,7 +194,11 @@ fun SettingsScreen(
                             )
                         }
                         SettingsDivider()
-                        SettingsRow(text("Accent", "强调色"), "", inline = false) {
+                        SettingsRow(
+                            text("Accent", "强调色"),
+                            text("Choose the interface accent", "选择界面强调色"),
+                            inline = false,
+                        ) {
                             SettingsSegmented(
                                 choices = AppSettings.Accent.entries,
                                 selected = settings.accent,
@@ -260,13 +213,26 @@ fun SettingsScreen(
                                 onSelected = { onChange(settings.copy(accent = it)) },
                             )
                         }
+                        SettingsDivider()
+                        SettingsToggleRow(
+                            text("App haptics", "应用触感反馈"),
+                            text("Vibrate for important interactions", "重要交互时提供震动反馈"),
+                            settings.haptics,
+                        ) {
+                            onChange(settings.copy(haptics = it))
+                            if (it) haptic.play(HapticEffect.Selection)
+                        }
                     }
                 }
 
                 item { SettingsSectionTitle(text("Language", "语言")) }
                 item {
                     SettingsGroup {
-                        SettingsRow(text("Interface language", "界面语言"), "", inline = false) {
+                        SettingsRow(
+                            text("Interface language", "界面语言"),
+                            text("Choose the language used by settings", "选择设置页面使用的语言"),
+                            inline = false,
+                        ) {
                             SettingsSegmented(
                                 choices = AppSettings.Language.entries,
                                 selected = language,
@@ -280,7 +246,11 @@ fun SettingsScreen(
                 item { SettingsSectionTitle(text("Preferences", "偏好设置")) }
                 item {
                     SettingsGroup {
-                        SettingsRow(text("Time zone", "时区"), text("Used for routines and timestamps", "用于例行任务和时间戳"), inline = false) {
+                        SettingsRow(
+                            text("Time zone", "时区"),
+                            text("Used for routines and timestamps", "用于例行任务和时间戳"),
+                            inline = false,
+                        ) {
                             SearchableTimeZoneSelector(
                                 selectedTimeZone = settings.timeZone,
                                 overrideTimeZone = settings.overrideTimeZone,
@@ -293,18 +263,84 @@ fun SettingsScreen(
                                 },
                             )
                         }
+                    }
+                }
+
+                item {
+                    SettingsGroup {
+                        SettingsActionRow(
+                            text("Plugins", "插件"),
+                            text("Tools and skills for OutcomeGo", "OutcomeGo 的工具和技能"),
+                            onPlugins,
+                        )
+                    }
+                }
+
+                item { SettingsSectionTitle(text("Server", "服务器")) }
+                item {
+                    SettingsGroup {
+                        SettingsActionRow(
+                            text("AI model", "AI 模型"),
+                            text("AI provider and model for all bots", "所有 Bot 使用的服务商和模型"),
+                            onProviders,
+                        )
                         SettingsDivider()
-                        SettingsRow(text("App haptics", "应用触感反馈"), text("Vibrate for important interactions", "重要交互时提供震动反馈")) {
-                            Switch(
-                                checked = settings.haptics,
-                                onCheckedChange = {
-                                    onChange(settings.copy(haptics = it))
-                                    if (it) haptic.play(HapticEffect.Selection)
-                                },
-                            )
+                        SettingsActionRow(
+                            text("Image generation", "图片生成"),
+                            text("Manage generation and editing models", "管理生图和改图模型"),
+                            onImageGeneration,
+                        )
+                        SettingsDivider()
+                        SettingsActionRow(
+                            text("Realtime voice", "实时语音"),
+                            text("Live Bot conversations", "实时 Bot 对话"),
+                            onRealtimeVoice,
+                        )
+                        SettingsDivider()
+                        SettingsActionRow(
+                            text("Providers", "服务商"),
+                            text("Web search and page fetching", "网络搜索和网页抓取"),
+                            onWebProviders,
+                        )
+                    }
+                }
+
+                item { SettingsSectionTitle(text("Updates", "更新")) }
+                item {
+                    SettingsGroup {
+                        UpdatesSettingsEntryRow(
+                            title = text("App and server updates", "应用与服务端更新"),
+                            description = updateIndicator.settingsSummary(
+                                currentAppVersion = androidVersion,
+                                currentServerVersion = serverVersion,
+                                useChinese = language == AppSettings.Language.Chinese,
+                            ),
+                            badgeLabel = if (updateIndicator.hasAnyUpdate) {
+                                updateIndicator.badgeLabel(language == AppSettings.Language.Chinese)
+                            } else {
+                                null
+                            },
+                            isUpdating = updateIndicator.isUpdating,
+                            onClick = onUpdates,
+                        )
+                    }
+                }
+
+                item { SettingsSectionTitle(text("Bot", "Bot")) }
+                item {
+                    SettingsGroup {
+                        val notificationsEnabled = settings.notifications.messages ||
+                            settings.notifications.mentions ||
+                            settings.notifications.routineRuns
+                        SettingsToggleRow(
+                            text("Bot notifications", "Bot 通知"),
+                            text("Notify about activity from this server", "接收此服务器的活动通知"),
+                            notificationsEnabled,
+                        ) {
+                            onChange(settings.copy(notifications = NotificationPreferences(it, it, it)))
                         }
                         SettingsDivider()
-                        SettingsRow(text("Stream bot replies", "流式显示机器人回复"), "") {
+                        SettingsRow(text("Stream bot replies", "流式显示 Bot 回复"), "") {
                             Switch(
                                 checked = streamEnabled == true,
                                 enabled = streamEnabled != null && !streamSettingBusy,
@@ -314,25 +350,15 @@ fun SettingsScreen(
                             )
                         }
                         if (streamSettingError) {
-                            TextButton(onClick = { settingsScope.launch { updateStreamSetting(null) } }) {
-                                Text(text("Try again", "重试"))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
+                            ) {
+                                TextButton(onClick = { settingsScope.launch { updateStreamSetting(null) } }) {
+                                    Text(text("Try again", "重试"))
+                                }
                             }
-                        }
-                    }
-                }
-
-                item { SettingsSectionTitle(text("Notifications", "通知")) }
-                item {
-                    SettingsGroup {
-                        val enabled = settings.notifications.messages ||
-                            settings.notifications.mentions ||
-                            settings.notifications.routineRuns
-                        SettingsToggleRow(
-                            text("Notifications", "通知"),
-                            text("Notify about activity from this server", "接收此服务器的活动通知"),
-                            enabled,
-                        ) {
-                            onChange(settings.copy(notifications = NotificationPreferences(it, it, it)))
                         }
                     }
                 }
@@ -343,11 +369,16 @@ fun SettingsScreen(
                         val sharing = networkSharing.state != ProviderState.STOPPED
                         val status = when (networkSharing.state) {
                             ProviderState.READY -> text("Sharing is active", "共享已开启")
-                            ProviderState.CONNECTING, ProviderState.ENROLLING, ProviderState.RECONNECTING -> text("Connecting…", "正在连接…")
+                            ProviderState.CONNECTING,
+                            ProviderState.ENROLLING,
+                            ProviderState.RECONNECTING -> text("Connecting…", "正在连接…")
                             ProviderState.UNAVAILABLE -> text("Temporarily unavailable", "暂时不可用")
                             ProviderState.REVOKED -> text("Authorization revoked", "授权已撤销")
                             ProviderState.FAILED -> text("Needs attention", "需要处理")
-                            else -> text("Allow this device to provide public network access", "允许此设备提供公共网络出口")
+                            else -> text(
+                                "Allow this device to provide public network access",
+                                "允许此设备提供公共网络出口",
+                            )
                         }
                         SettingsToggleRow(
                             text("Network sharing", "网络共享"),
@@ -362,21 +393,23 @@ fun SettingsScreen(
                             onNetworkSharingDetails,
                         )
                         SettingsDivider()
-                        SettingsActionRow(text("Message outbox", "消息发件箱"), text("Retry messages that could not be delivered", "重试无法投递的消息"), onOutbox)
+                        SettingsActionRow(
+                            text("Message outbox", "消息发件箱"),
+                            text("Retry messages that could not be delivered", "重试无法投递的消息"),
+                            onOutbox,
+                        )
                         SettingsDivider()
-                        SettingsActionRow(text("Account and memory", "账户与记忆"), text("Review account data and saved memories", "查看账户数据和已保存的记忆"), onAccount)
+                        SettingsActionRow(
+                            text("Account and memory", "账户与记忆"),
+                            text("Review account data and saved memories", "查看账户数据和已保存的记忆"),
+                            onAccount,
+                        )
                         SettingsDivider()
-                        SettingsActionRow(text("Plugins", "插件"), text("Manage installed connections and tools", "管理已安装的连接和工具"), onPlugins)
-                        SettingsDivider()
-                        SettingsActionRow(text("Organize conversations", "整理会话"), text("Rename sections and manage hidden conversations", "重命名分区并管理隐藏会话"), onSidebar)
-                        SettingsDivider()
-                        SettingsActionRow(text("AI model", "AI 模型"), text("Choose the provider and model used by bots", "选择 Bot 使用的服务商和模型"), onProviders)
-                        SettingsDivider()
-                        SettingsActionRow(text("Image generation", "图片生成"), text("Manage generation and editing models", "管理生图和改图模型"), onImageGeneration)
-                        SettingsDivider()
-                        SettingsActionRow(text("Realtime voice", "实时语音"), text("Configure speech providers for realtime conversations", "配置实时对话的语音服务商"), onRealtimeVoice)
-                        SettingsDivider()
-                        SettingsActionRow(text("Web providers", "网络服务商"), text("Choose search and page-fetch services", "选择搜索和网页抓取服务"), onWebProviders)
+                        SettingsActionRow(
+                            text("Organize conversations", "整理会话"),
+                            text("Rename sections and manage hidden conversations", "重命名分区并管理隐藏会话"),
+                            onSidebar,
+                        )
                     }
                 }
 
@@ -401,21 +434,6 @@ fun SettingsScreen(
                     }
                 }
             }
-            }
-        }
-        SpatialGlassBackdropProvider(backdrop) {
-            SpatialFloatingTopBar(
-                title = text("Settings", "设置"),
-                subtitle = text("Application preferences", "应用偏好"),
-                navigationIcon = {
-                    SpatialIconOrb(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = text("Back", "返回"),
-                        onClick = onBack,
-                    )
-                },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
         }
     }
 
@@ -438,160 +456,157 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun AndroidUpdateRow(
-    state: AndroidUpdateState,
-    text: (String, String) -> String,
-    onCheck: () -> Unit,
-    onDownload: () -> Unit,
-    onInstall: () -> Unit,
+internal fun SettingsHeader(
+    title: String,
+    subtitle: String,
+    backLabel: String,
+    onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
-    val (title, description, action, enabled, onClick) = when (state) {
-        AndroidUpdateState.Idle -> UpdateRowContent(
-            text("Android app", "Android 应用"),
-            text("Check GitHub for a signed update.", "检查 GitHub 上是否有已签名更新。"),
-            text("Check for updates", "检查更新"),
-            true,
-            onCheck,
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SpatialSpacing.sm),
+    ) {
+        SpatialIconOrb(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = backLabel,
+            onClick = onBack,
+            size = 42.dp,
+            tier = GlassTier.Subtle,
         )
-        AndroidUpdateState.Checking -> UpdateRowContent(
-            text("Checking for updates", "正在检查更新"),
-            text("Verifying the signed GitHub release manifest.", "正在验证 GitHub 已签名发布清单。"),
-            text("Checking…", "检查中…"),
-            false,
-            {},
-        )
-        is AndroidUpdateState.Available -> UpdateRowContent(
-            text("Update available", "有可用更新"),
-            text("OutcomeGo ${state.manifest.version} is ready to download.", "OutcomeGo ${state.manifest.version} 已准备下载。"),
-            text("Download", "下载"),
-            true,
-            onDownload,
-        )
-        is AndroidUpdateState.Downloading -> UpdateRowContent(
-            text("Downloading update", "正在下载更新"),
-            text("The APK is verified before it can be installed.", "APK 会在安装前完成验证。"),
-            state.progress?.let { "$it%" } ?: text("Downloading…", "下载中…"),
-            false,
-            {},
-        )
-        is AndroidUpdateState.Ready -> UpdateRowContent(
-            text("Update ready", "更新已准备好"),
-            text("Install OutcomeGo ${state.manifest.version}.", "安装 OutcomeGo ${state.manifest.version}。"),
-            text("Install", "安装"),
-            true,
-            onInstall,
-        )
-        is AndroidUpdateState.NeedsInstallPermission -> UpdateRowContent(
-            text("Allow APK installs", "允许安装 APK"),
-            text("Allow installs from OutcomeGo, then tap Install again.", "允许 OutcomeGo 安装应用，然后再次点击安装。"),
-            text("Allow installs", "允许安装"),
-            true,
-            onInstall,
-        )
-        is AndroidUpdateState.Installing -> UpdateRowContent(
-            text("Installing update", "正在安装更新"),
-            text("Android will finish the installation in its system installer.", "Android 将在系统安装器中完成安装。"),
-            text("Installing…", "安装中…"),
-            false,
-            {},
-        )
-        is AndroidUpdateState.UpToDate -> UpdateRowContent(
-            text("You're up to date", "已是最新版本"),
-            text("Installed version ${state.currentVersion}.", "当前版本 ${state.currentVersion}。"),
-            text("Check again", "再次检查"),
-            true,
-            onCheck,
-        )
-        AndroidUpdateState.NoRelease -> UpdateRowContent(
-            text("No release available", "暂无可用版本"),
-            text("No Android release is available for this channel yet.", "此通道暂未发布 Android 版本。"),
-            text("Check again", "再次检查"),
-            true,
-            onCheck,
-        )
-        is AndroidUpdateState.Error -> UpdateRowContent(
-            text("Update check failed", "更新检查失败"),
-            state.message,
-            text("Retry", "重试"),
-            true,
-            onCheck,
-        )
-    }
-
-    SettingsRow(title, description, inline = false) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            if (state is AndroidUpdateState.Downloading) {
-                LinearProgressIndicator(
-                    progress = { (state.progress ?: 0) / 100f },
-                    modifier = Modifier.fillMaxWidth().clip(CircleShape),
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            SpatialPrimaryButton(
-                label = action,
-                onClick = onClick,
-                enabled = enabled,
-                loading = state is AndroidUpdateState.Checking || state is AndroidUpdateState.Installing,
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = SpatialTheme.colors.textPrimary,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = SpatialTheme.colors.textSecondary,
             )
         }
+        trailing?.invoke()
     }
 }
 
-private data class UpdateRowContent(
-    val title: String,
-    val description: String,
-    val action: String,
-    val enabled: Boolean,
-    val onClick: () -> Unit,
-)
+@Composable
+private fun AccountSettingsRow(
+    accountName: String,
+    server: String,
+    connectedLabel: String,
+    onClick: () -> Unit,
+) {
+    val haptic = LocalAppHaptics.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable {
+                haptic.play(HapticEffect.Light)
+                onClick()
+            }
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                accountName.take(1).uppercase().ifBlank { "O" },
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                accountName.ifBlank { "OutcomeGo" },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = SpatialTheme.colors.textPrimary,
+            )
+            Text(
+                server,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = SpatialTheme.colors.textSecondary,
+            )
+            Text(
+                connectedLabel,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.tertiary,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = SpatialTheme.colors.textTertiary,
+        )
+    }
+}
 
 @Composable
-private fun UpdateChannelRow(
-    channel: String,
-    onSetChannel: (String) -> Unit,
-    text: (String, String) -> String,
+private fun UpdatesSettingsEntryRow(
+    title: String,
+    description: String,
+    badgeLabel: String?,
+    isUpdating: Boolean,
+    onClick: () -> Unit,
 ) {
-    val isBeta = channel == "beta"
-    SettingsRow(
-        title = text("Update channel", "更新通道"),
-        description = if (isBeta)
-            text("Receive beta pre-releases and stable updates.", "接收 Beta 预发布版本和稳定更新。")
-        else
-            text("Only receive stable releases.", "仅接收稳定版更新。"),
-        inline = true,
+    val haptic = LocalAppHaptics.current
+    val colors = SpatialTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable {
+                haptic.play(HapticEffect.Light)
+                onClick()
+            }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .background(
-                    MaterialTheme.colorScheme.surfaceVariant,
-                    RoundedCornerShape(8.dp),
-                )
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            listOf("stable" to text("Stable", "稳定版"), "beta" to text("Beta", "开发版")).forEach { (ch, label) ->
-                val selected = channel == ch
+        SettingsRowText(title, description, Modifier.weight(1f))
+        if (badgeLabel != null) {
+            val badgeTint = if (isUpdating) colors.accent else colors.danger
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(SpatialRadii.pill))
+                    .background(badgeTint.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.surface
-                            else Color.Transparent,
-                        )
-                        .clickable { if (!selected) onSetChannel(ch) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) SpatialTheme.colors.textPrimary
-                        else SpatialTheme.colors.textSecondary,
-                    )
-                }
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(badgeTint),
+                )
+                Text(
+                    text = badgeLabel,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeTint,
+                )
             }
         }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.textTertiary,
+        )
     }
 }
 

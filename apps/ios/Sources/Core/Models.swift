@@ -168,10 +168,29 @@ public struct Message: Codable, Identifiable, Sendable, Hashable {
   }
   public var displayContent: String {
     let assets = attachments
-    if assets.count == 1, content == assets[0].fileName,
-      metadata["type"].string == "attachment" || metadata["attachment"] != .null
-    { return "" }
+    if !assets.isEmpty, Self.repeatsAttachmentFileNames(content, assets: assets) {
+      return ""
+    }
     return content
+  }
+
+  public var replyQuoteText: String {
+    if !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return content }
+    return attachments.map(\.fileName).joined(separator: ", ")
+  }
+
+  private static func repeatsAttachmentFileNames(_ text: String, assets: [Asset]) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return true }
+    let names = assets
+      .map { $0.fileName.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    if names.contains(trimmed) { return true }
+    return names.count > 1 && (
+      trimmed == names.joined(separator: ", ") ||
+      trimmed == names.joined(separator: ",") ||
+      trimmed == names.joined(separator: "\n")
+    )
   }
   public var date: Date? {
     MessageTimestampParser.shared.date(createdAt)

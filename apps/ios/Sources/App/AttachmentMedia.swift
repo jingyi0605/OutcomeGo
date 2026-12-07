@@ -252,14 +252,16 @@ struct AttachmentView: View {
   let asset: Asset
   let channelID: String
   let messageID: String
+  private let onHold: (() -> Void)?
   @State private var loaded: LoadedAttachment?
   private let localPreview: LocalAttachmentPreview?
   @State private var poster: UIImage?
   @State private var loading = false
   @State private var failure: String?
-  init(asset: Asset, channelID: String, messageID: String, localPreview: LocalAttachmentPreview? = nil) {
+  init(asset: Asset, channelID: String, messageID: String, localPreview: LocalAttachmentPreview? = nil, onHold: (() -> Void)? = nil) {
     self.asset = asset
     self.channelID = channelID
+    self.onHold = onHold
     self.messageID = messageID
     self.localPreview = localPreview ?? AttachmentPreviewCache.local(asset)
     _loaded = State(initialValue: AttachmentPreviewCache.value(asset))
@@ -300,6 +302,8 @@ struct AttachmentView: View {
         .accessibilityLabel(isVideo ? L10n.text("Play \(asset.fileName)") : L10n.text("Open \(asset.fileName)"))
         .accessibilityValue(failure != nil ? L10n.text("Failed") : loaded != nil || poster != nil || currentLocalPreview?.image != nil ? L10n.text("Loaded") : L10n.text("Loading"))
         .accessibilityIdentifier("attachment-" + asset.id)
+        .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in onHold?() },
+          isEnabled: onHold != nil)
       if let failure, !isImage { InlineFailure(message: failure) { Task { await load(open: true) } } }
     }
     .task(id: asset.id) {

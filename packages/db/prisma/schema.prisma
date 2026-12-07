@@ -2586,6 +2586,14 @@ model LibraryOutcomeLink {
   @@map("outcomego_library_outcome_link")
 }
 
+model LibraryPreferences {
+  ownerId      String   @id
+  hiddenBotIds String[] @default([])
+  updatedAt    DateTime @updatedAt
+
+  @@map("outcomego_library_preferences")
+}
+
 model OutcomeEvidence {
   id String                     @id @default(uuid()) @db.Uuid
   outcomeId String                     @db.Uuid

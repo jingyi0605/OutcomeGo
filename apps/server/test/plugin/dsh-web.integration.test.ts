@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import { createOpenTeamClient } from "../../../../packages/client-core/src";
 import { pluginCatalog } from "@outcomego/plugins";
 import { createToolValidator } from "@outcomego/plugin-sdk/json-schema";
@@ -459,6 +460,64 @@ test("host MCP client discovers all 22 DSH-WEB tools and validates arguments aga
 });
 
 const databaseUrl = (process.env.OUTCOMEGO_TEST_DATABASE_URL ?? process.env.OPENTEAM_TEST_DATABASE_URL);
+test.skipIf(!databaseUrl)("LAN wizard pairs an account, discovers tools, and requires a fresh signed callback", async () => {
+  const token = crypto.randomUUID();
+  const password = crypto.randomUUID();
+  const secret = crypto.randomUUID();
+  const mcp = createMockDshWebMcpServer(token);
+  const fixture = await createPluginFlowFixture(databaseUrl!);
+  let callbackUrl = "";
+  let deliver = false;
+  const host = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path === "/mcp") return fetch(new Request(mcp.endpoint, req));
+    if (path === "/__codingns/login") {
+      const form = new URLSearchParams(await req.text());
+      if (form.get("username") !== "owner" || form.get("password") !== password) return new Response(null, { status: 401 });
+      return new Response(null, { status: 303, headers: { "set-cookie": "login=fixture; HttpOnly" } });
+    }
+    if (req.headers.get("cookie") !== "login=fixture") return new Response(null, { status: 403 });
+    if (path === "/__codingns/logout") return new Response(null, { status: 303 });
+    const { rpcId, payload } = await req.json();
+    const result = (value: unknown) => Response.json({ rpcId, result: { ok: true, value } });
+    if (path.endsWith("/pair-outcomego")) {
+      callbackUrl = payload.webhookUrl;
+      return result({ destinationId: "destination", token, webhookSecret: secret });
+    }
+    if (deliver) {
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const body = JSON.stringify({ eventType: "webhook.test", eventId: crypto.randomUUID() });
+      const digest = createHmac("sha256", secret).update(timestamp + "." + body).digest("hex");
+      const receipt = await fetch(callbackUrl, { method: "POST", body, headers: {
+        "X-CodingNS-Signature": "sha256=" + digest, "X-CodingNS-Timestamp": timestamp,
+      } });
+      return result({ ok: receipt.ok });
+    }
+    return result({ ok: true });
+  } });
+  try {
+    fixture.definitions.push(structuredClone(pluginCatalog.find(plugin => plugin.key === "dsh-web")!));
+    const client = createOpenTeamClient({ baseUrl: fixture.server.url.origin });
+    await client.installPlugin("dsh-web");
+    const account = (await client.pluginSettings()).installs.find(i => i.pluginKey === "dsh-web")!.connections[0]!;
+    const input = { hostUrl: host.url.origin, username: "owner", password };
+    await expect(client.pairDshAccount(account.id, input)).rejects.toThrow("webhook receiving server URL");
+    deliver = true;
+    expect(await client.pairDshAccount(account.id, input)).toEqual({ ok: true });
+    const config = await client.pluginConfiguration(account.id);
+    expect(config.webhookUrl).toBe(callbackUrl);
+    expect(config.webhookReceivedAt).toBeTruthy();
+    expect(config.configuredSecrets).toEqual(expect.arrayContaining(["token", "webhookSecret"]));
+    const row = await fixture.db.pluginConnection.findUniqueOrThrow({ where: { id: account.id } });
+    expect(row.status).toBe("ready");
+    expect(JSON.stringify(row)).not.toContain(password);
+    for (const credential of [password, token, secret]) expect(JSON.stringify(config)).not.toContain(credential);
+  } finally {
+    host.stop(true);
+    mcp.close();
+    await fixture.close();
+  }
+});
 test.skipIf(!databaseUrl)("DSH-WEB connects, discovers all 22 tools, forwards parameters, and rejects invalid arguments", async () => {
   const token = "synthetic-dsh-web-api-key";
   const mock = createMockDshWebMcpServer(token);

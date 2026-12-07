@@ -8,6 +8,8 @@ import type {
   LibraryListResponse,
   LibraryOpenResponse,
   LibraryPinInput,
+  LibraryPreferencesInput,
+  LibraryPreferencesView,
   LibraryRecentResponse,
   LibraryRemoveLinkResponse,
   LibraryUpdateTagsInput,
@@ -61,6 +63,15 @@ export const createLibraryClient = (transport: Transport) => ({
       `/api/v0/library/entries/recent${recentQuery(options)}`,
       { signal: options.signal }
     ),
+
+  preferences: (signal?: AbortSignal) =>
+    transport.request<LibraryPreferencesView>("/api/v0/library/preferences", { signal }),
+
+  updatePreferences: (input: LibraryPreferencesInput) =>
+    transport.request<LibraryPreferencesView>("/api/v0/library/preferences", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
 
   uploadFiles: (input: LibraryUploadInput) =>
     transport.request<LibraryUploadResponse>("/api/v0/library/files", {

@@ -1,4 +1,4 @@
-import { Download, X } from "lucide-react";
+import { Download, Reply, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { API_BASE } from "../../client/http";
 import { useAuthenticatedResource } from "../../hooks/use-authenticated-resource";
@@ -130,7 +130,8 @@ export function ImageAttachment({
               )}
               decoding={showCanvas ? "sync" : "async"}
               loading={variant === "composer" || showCanvas ? "eager" : "lazy"}
-              onContextMenu={(event) => event.stopPropagation()}
+              // Gallery tiles let the containing message handle right-click.
+              onContextMenu={variant === "tile" ? undefined : (event) => event.stopPropagation()}
               onLoad={image.generated ? () => setLoadedSource(source) : undefined}
               onError={image.generated ? () => setFailedSource(rawSource) : undefined}
               ref={image.generated ? previewRef : undefined}
@@ -260,7 +261,7 @@ const useChatColumnWidth = (ref: RefObject<HTMLElement | null>) => {
   return width;
 };
 
-export function MessageImageGallery({ images }: { images: DisplayImage[] }) {
+export function MessageImageGallery({ images, onReply }: { images: DisplayImage[]; onReply?: () => void }) {
   const { t } = useI18n();
   const resourcesActive = useResourceActive();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -381,6 +382,17 @@ export function MessageImageGallery({ images }: { images: DisplayImage[] }) {
                 <div className="mb-5 h-12" />
               )}
               <div className="absolute right-3 top-3 flex items-center gap-2">
+                {onReply && (
+                  <button
+                    aria-label={t("Reply")}
+                    title={t("Reply")}
+                    className="grid size-8 place-items-center rounded-full border border-white/10 text-white/75 hover:text-white"
+                    onClick={() => { setActiveIndex(null); onReply(); }}
+                    type="button"
+                  >
+                    <Reply className="size-4" />
+                  </button>
+                )}
                 <button
                   aria-label={t("Download media")}
                   className="grid size-8 place-items-center rounded-full border border-[#f5f5f50f] bg-[#f5f5f50a] text-[#f5f5f5a8] transition hover:text-[#f5f5f5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"

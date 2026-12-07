@@ -21,7 +21,7 @@ const ASSET_KINDS: ReadonlySet<AssetKind> = new Set([
   "file",
 ]);
 
-export const messageMetadata = (message: ChannelMessageView): Record<string, unknown> =>
+export const messageMetadata = (message: { metadata: unknown }): Record<string, unknown> =>
   message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
     ? (message.metadata as Record<string, unknown>)
     : {};
@@ -67,7 +67,7 @@ export const parseAssetRef = (candidate: unknown): AssetRef | null => {
   };
 };
 
-export const messageAssets = (message: ChannelMessageView): AssetRef[] => {
+export const messageAssets = (message: { metadata: unknown }): AssetRef[] => {
   const metadata = messageMetadata(message);
   const candidates = [
     ...(Array.isArray(metadata.attachments) ? metadata.attachments : []),
@@ -83,6 +83,9 @@ export const messageAssets = (message: ChannelMessageView): AssetRef[] => {
     return [asset];
   });
 };
+
+export const replyQuoteText = (message: { content: string; metadata: unknown }): string =>
+  message.content.trim() ? message.content : messageAssets(message).map((asset) => asset.fileName).join(", ");
 
 export const messageStagedAttachments = (
   message: ChannelMessageView
@@ -218,6 +221,23 @@ export interface MessageDisplayProjection {
   richMessage: boolean;
 }
 
+const repeatsAttachmentFileNames = (
+  content: string,
+  files: readonly Pick<AssetRef, "fileName">[]
+): boolean => {
+  if (files.length === 0) return false;
+  const trimmed = content.trim();
+  if (!trimmed) return true;
+  const names = files.map((file) => file.fileName.trim()).filter(Boolean);
+  if (names.includes(trimmed)) return true;
+  return (
+    names.length > 1 &&
+    (trimmed === names.join(", ") ||
+      trimmed === names.join(",") ||
+      trimmed === names.join("\n"))
+  );
+};
+
 export const messageDisplayProjection = (message: ChannelMessageView): MessageDisplayProjection => {
   const metadata = messageMetadata(message);
   const attachments = messageAssets(message);
@@ -236,11 +256,11 @@ export const messageDisplayProjection = (message: ChannelMessageView): MessageDi
     metadata.type === "cloud_agent" ||
     metadata.type === "cloud-agent-card" ||
     metadata.type === "bot-template";
+  const allAttachments = [...attachments, ...stagedAttachments];
   const attachmentOnly =
-    (metadata.type === "attachment" || Boolean(metadata.attachment)) &&
-    attachments.length > 0 &&
+    allAttachments.length > 0 &&
     (metadata.type === "attachment" ||
-      (attachments.length === 1 && message.content === attachments[0]?.fileName));
+      repeatsAttachmentFileNames(message.content, allAttachments));
   return {
     attachments,
     stagedAttachments,

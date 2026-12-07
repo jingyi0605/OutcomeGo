@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,20 +25,27 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +74,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -91,8 +100,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -108,6 +119,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowInsetsControllerCompat
 import com.outcomego.android.R
 import com.outcomego.android.data.ChannelActivity
 import com.outcomego.android.data.ChatMessage
@@ -139,6 +152,7 @@ import com.outcomego.features.ZoomableImage
 import com.outcomego.features.isQuestion
 import com.outcomego.features.isSecretRequest
 import com.outcomego.features.localizedText
+import com.outcomego.features.rememberDecodedBitmap
 import com.outcomego.features.rememberPreviewImage
 import com.outcomego.features.swipeDownToDismiss
 import com.outcomego.platform.NativeAttachmentPreview
@@ -201,6 +215,7 @@ internal fun MessageBubble(
     onOpenOutcome: (String) -> Unit = {},
     loadOutcomeStatus: suspend (String) -> String? = { null },
     streaming: Boolean = false,
+    onPreviewAttachment: ((messageId: String, attachmentIndex: Int, attachment: Attachment) -> Unit)? = null,
 ) {
     message.routineEvent?.let { event ->
         RoutineEventRow(message.id, event, onOpenRoutine)
@@ -212,20 +227,23 @@ internal fun MessageBubble(
     }
     var previewAttachment by remember(message.id) { mutableStateOf<Attachment?>(null) }
     val context = LocalContext.current
-    previewAttachment?.let { attachment ->
-        AttachmentGalleryDialog(
-            attachments = message.attachments,
-            initialId = attachment.id,
-            onDismiss = { previewAttachment = null },
-            onOpenDocument = { item ->
-                NativeAttachmentPreview.open(context, item).onFailure {
-                    previewAttachment = null
-                }
-            },
-            onSave = { onSaveAttachment(message.id, it) },
-            onShare = onShareAttachment,
-            onForward = onForwardAttachment,
-        )
+    if (onPreviewAttachment == null) {
+        previewAttachment?.let { attachment ->
+            AttachmentGalleryDialog(
+                attachments = message.attachments,
+                initialId = attachment.id,
+                onDismiss = { previewAttachment = null },
+                onOpenDocument = { item ->
+                    NativeAttachmentPreview.open(context, item).onFailure {
+                        previewAttachment = null
+                    }
+                },
+                onSave = { onSaveAttachment(message.id, it) },
+                onShare = onShareAttachment,
+                onForward = onForwardAttachment,
+                onEnsureDownloaded = { onDownload(message.id, it) },
+            )
+        }
     }
     val swipeScope = rememberCoroutineScope()
     val haptics = LocalAppHaptics.current
@@ -397,17 +415,24 @@ internal fun MessageBubble(
                             ChatAttachmentStrip(
                                 attachments = message.attachments,
                                 onPreview = { attachment, _ ->
-                                    previewAttachment = attachment
+                                    val index = message.attachments.indexOfFirst { it === attachment }
+                                        .takeIf { it >= 0 }
+                                        ?: message.attachments.indexOfFirst { it.id == attachment.id }
+                                            .coerceAtLeast(0)
+                                    if (onPreviewAttachment != null) {
+                                        onPreviewAttachment(message.id, index, attachment)
+                                    } else {
+                                        previewAttachment = attachment
+                                    }
                                     if (!attachment.isImage && attachment.localUri == null) onDownload(message.id, attachment)
                                 },
                                 onDownload = { attachment, _ -> onDownload(message.id, attachment) },
+                                onReply = if (canSwipeReply) ({ onReply(message.id) }) else null,
                                 modifier = Modifier.testTag("message-attachments-${message.id}"),
                             )
                         }
-                        val repeatsFileName = message.attachments.singleOrNull()?.let { it.name == message.body } == true ||
-                            (message.attachments.isNotEmpty() && (message.metadata["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "attachment")
                         val suppressesFallbackBody = message.richMessage?.let { it.isQuestion || it.isSecretRequest } == true
-                        message.displayBody?.takeUnless { suppressesFallbackBody || repeatsFileName }?.let { body ->
+                        message.displayBody?.takeUnless { suppressesFallbackBody }?.let { body ->
                             MarkdownMessage(
                                 markdown = streamedReplyBody(body, streaming),
                                 modifier = Modifier.testTag("message-body-${message.id}"),
@@ -797,7 +822,7 @@ internal fun formatReplyPreviewText(
     val preview = message?.let { item ->
         val text = (item.displayBody ?: "").replace(Regex("\\s+"), " ").trim()
         text.ifEmpty {
-            if (item.attachments.isNotEmpty()) attachmentLabel else ""
+            item.attachments.joinToString(", ") { it.name.ifBlank { attachmentLabel } }
         }
     }.orEmpty()
     return preview.ifEmpty { fallbackLabel }
@@ -863,6 +888,92 @@ private fun ReplyQuote(original: ChatMessage?, ownMessage: Boolean, onOpen: () -
     }
 }
 
+internal data class GalleryEntry(
+    val key: String,
+    val attachment: Attachment,
+    val messageId: String? = null,
+    val caption: String? = null,
+)
+
+internal fun galleryCaption(attachment: Attachment, messageDisplayBody: String? = null): String? {
+    val fileName = attachment.name.trim()
+    val alt = attachment.alt?.trim()?.takeIf { it.isNotEmpty() && it != fileName }
+    if (alt != null) return alt
+    return messageDisplayBody?.trim()?.takeIf { it.isNotEmpty() && it != fileName }
+}
+
+internal data class ConversationGalleryTarget(
+    val messageId: String,
+    val attachmentId: String,
+    val attachmentIndex: Int,
+    val fallbackAttachment: Attachment,
+) {
+    val key: String
+        get() = galleryEntryKey(messageId, attachmentId, attachmentIndex)
+}
+
+internal data class ResolvedConversationGallery(
+    val entries: List<GalleryEntry>,
+    val initialKey: String,
+)
+
+internal fun galleryEntryKey(messageId: String, attachmentId: String, attachmentIndex: Int): String =
+    "$messageId:$attachmentId:$attachmentIndex"
+
+internal fun conversationImageGalleryEntries(messages: List<ChatMessage>): List<GalleryEntry> =
+    messages.flatMap { message ->
+        val messageCaption = message.displayBody
+        message.attachments.mapIndexedNotNull { index, attachment ->
+            if (!attachment.isImage) {
+                null
+            } else {
+                GalleryEntry(
+                    key = galleryEntryKey(message.id, attachment.id, index),
+                    attachment = attachment,
+                    messageId = message.id,
+                    caption = galleryCaption(attachment, messageCaption),
+                )
+            }
+        }
+    }
+
+internal fun resolveConversationGallery(
+    messages: List<ChatMessage>,
+    target: ConversationGalleryTarget,
+): ResolvedConversationGallery {
+    if (target.fallbackAttachment.isImage) {
+        val images = conversationImageGalleryEntries(messages)
+        val matched = images.firstOrNull { it.key == target.key }
+            ?: images.firstOrNull { it.attachment.id == target.attachmentId }
+        if (matched != null) {
+            return ResolvedConversationGallery(entries = images, initialKey = matched.key)
+        }
+        return ResolvedConversationGallery(
+            entries = listOf(
+                GalleryEntry(
+                    key = target.key,
+                    attachment = target.fallbackAttachment,
+                    messageId = target.messageId,
+                    caption = galleryCaption(target.fallbackAttachment),
+                ),
+            ),
+            initialKey = target.key,
+        )
+    }
+    val latest = messages.firstOrNull { it.id == target.messageId }?.attachments
+        ?.let { list ->
+            list.getOrNull(target.attachmentIndex)?.takeIf { it.id == target.attachmentId }
+                ?: list.firstOrNull { it.id == target.attachmentId }
+        }
+        ?: messages.asSequence().flatMap { it.attachments.asSequence() }
+            .firstOrNull { it.id == target.attachmentId }
+        ?: target.fallbackAttachment
+    return ResolvedConversationGallery(
+        entries = listOf(GalleryEntry(target.key, latest, target.messageId)),
+        initialKey = target.key,
+    )
+}
+
 @Composable
 internal fun AttachmentGalleryDialog(
     attachments: List<Attachment>,
@@ -876,103 +987,227 @@ internal fun AttachmentGalleryDialog(
 ) {
     val opened = attachments.firstOrNull { it.id == initialId } ?: attachments.firstOrNull() ?: return
     // Photos page through one another; a document is shown on its own.
-    val pages = if (opened.isImage) attachments.filter { it.isImage }.distinctBy { it.id } else listOf(opened)
-    val pager = rememberPagerState(initialPage = pages.indexOfFirst { it.id == opened.id }.coerceAtLeast(0)) { pages.size }
+    val pages = if (opened.isImage) {
+        attachments.filter { it.isImage }.distinctBy { it.id }.map {
+            GalleryEntry(key = it.id, attachment = it, caption = galleryCaption(it))
+        }
+    } else {
+        listOf(GalleryEntry(key = opened.id, attachment = opened))
+    }
+    AttachmentEntryGalleryDialog(
+        entries = pages,
+        initialKey = opened.id,
+        onDismiss = onDismiss,
+        onOpenDocument = { onOpenDocument(it.attachment) },
+        onSave = { onSave(it.attachment) },
+        onShare = { onShare(it.attachment) },
+        onForward = { onForward(it.attachment) },
+        onEnsureDownloaded = { onEnsureDownloaded(it.attachment) },
+    )
+}
+
+@Composable
+internal fun AttachmentEntryGalleryDialog(
+    entries: List<GalleryEntry>,
+    initialKey: String,
+    onDismiss: () -> Unit,
+    onOpenDocument: (GalleryEntry) -> Unit,
+    onSave: (GalleryEntry) -> Unit,
+    onShare: (GalleryEntry) -> Unit,
+    onForward: (GalleryEntry) -> Unit,
+    onEnsureDownloaded: (GalleryEntry) -> Unit = {},
+) {
+    val opened = entries.firstOrNull { it.key == initialKey } ?: entries.firstOrNull() ?: return
+    // Photos page through one another; a document is shown on its own.
+    val pages = if (opened.attachment.isImage) {
+        entries.filter { it.attachment.isImage }.distinctBy { it.key }
+    } else {
+        listOf(opened)
+    }
+    if (pages.isEmpty()) return
+    val pager = rememberPagerState(initialPage = pages.indexOfFirst { it.key == opened.key }.coerceAtLeast(0)) { pages.size }
     val current = pages[pager.currentPage.coerceIn(0, pages.lastIndex)]
     val pagerScope = rememberCoroutineScope()
     val dismissOffset = remember { mutableFloatStateOf(0f) }
+    var controlsVisible by remember(initialKey) { mutableStateOf(true) }
     val haptic = LocalAppHaptics.current
-    val isDocument = !current.isImage
+    val isDocument = !current.attachment.isImage
     val dark = isSystemInDarkTheme()
     val colors = SpatialTheme.colors
-    val background = if (isDocument) colors.canvasBase else Color(0xFF040508)
+    val background = if (isDocument) colors.canvasBase else Color.Black
     val foreground = if (isDocument && !dark) Color(0xFF14171F) else Color(0xFFF5F7FA)
-    val ready = current.localUri != null
+    val ready = current.attachment.localUri != null
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val dialogView = LocalView.current
+        DisposableEffect(dialogView, isDocument) {
+            val window = (dialogView.parent as? DialogWindowProvider)?.window
+            if (window != null && !isDocument) {
+                window.setDimAmount(0f)
+                val controller = WindowInsetsControllerCompat(window, dialogView)
+                val previousLightStatus = controller.isAppearanceLightStatusBars
+                val previousLightNav = controller.isAppearanceLightNavigationBars
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+                onDispose {
+                    controller.isAppearanceLightStatusBars = previousLightStatus
+                    controller.isAppearanceLightNavigationBars = previousLightNav
+                }
+            } else {
+                onDispose {}
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
-                // The screen behind shows through as a photo is dragged away.
+                // The conversation behind shows through as a photo is dragged away.
                 .drawBehind {
                     val faded = (dismissOffset.floatValue.toDp().value / 500f).coerceAtMost(0.6f)
                     drawRect(background.copy(alpha = 1f - faded))
-                }
-                .statusBarsPadding(),
+                },
         ) {
             val chromeFade = Modifier.graphicsLayer {
                 alpha = 1f - (dismissOffset.floatValue.toDp().value / 100f).coerceAtMost(1f)
             }
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(
-                    chromeFade
-                        .fillMaxWidth()
-                        .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+            if (isDocument) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    GalleryChromeButton(Icons.Default.Close, localizedText("Close", "关闭"), foreground, onClick = onDismiss)
-                    Text(
-                        current.name,
-                        Modifier.weight(1f),
-                        color = foreground,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
+                    GalleryTopBar(
+                        title = current.attachment.name,
+                        foreground = foreground,
+                        translucentDark = false,
+                        ready = ready,
+                        onDismiss = onDismiss,
+                        onSave = { haptic.play(HapticEffect.Light); onSave(current) },
+                        onShare = { haptic.play(HapticEffect.Light); onShare(current) },
+                        onForward = { haptic.play(HapticEffect.Light); onForward(current) },
+                        modifier = chromeFade
+                            .fillMaxWidth()
+                            .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm),
                     )
-                    Row(
-                        Modifier
-                            .height(44.dp)
-                            .clip(CircleShape)
-                            .background(foreground.copy(alpha = 0.10f))
-                            .border(0.75.dp, foreground.copy(alpha = 0.16f), CircleShape)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        GalleryChromeIcon(Icons.Outlined.FileDownload, localizedText("Download", "下载"), foreground, ready) {
-                            haptic.play(HapticEffect.Light); onSave(current)
-                        }
-                        GalleryChromeIcon(Icons.Outlined.IosShare, localizedText("Share", "分享"), foreground, ready) {
-                            haptic.play(HapticEffect.Light); onShare(current)
-                        }
-                        GalleryChromeIcon(Icons.AutoMirrored.Outlined.Reply, localizedText("Forward", "转发"), foreground, ready) {
-                            haptic.play(HapticEffect.Light); onForward(current)
-                        }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        GalleryPage(
+                            entry = current,
+                            foreground = foreground,
+                            onEnsureDownloaded = onEnsureDownloaded,
+                            onSave = onSave,
+                            onOpenDocument = onOpenDocument,
+                            onToggleControls = {},
+                        )
                     }
                 }
+            } else {
                 HorizontalPager(
-                    pager,
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .then(swipeDownToDismiss(dismissOffset, enabled = !isDocument, onDismiss = onDismiss))
-                        .graphicsLayer { translationY = dismissOffset.floatValue },
-                    key = { pages[it].id },
+                    state = pager,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("attachment-gallery-pager")
+                        .then(swipeDownToDismiss(dismissOffset, enabled = true, onDismiss = onDismiss))
+                        .graphicsLayer {
+                            val offsetDp = dismissOffset.floatValue.toDp().value
+                            val dragScale = 1f - (offsetDp / 2000f).coerceIn(0f, 0.12f)
+                            translationY = dismissOffset.floatValue
+                            scaleX = dragScale
+                            scaleY = dragScale
+                        },
+                    beyondViewportPageCount = 1,
+                    key = { pages[it].key },
                 ) { page ->
-                    GalleryPage(pages[page], foreground, onEnsureDownloaded, onSave, onOpenDocument)
+                    GalleryPage(
+                        entry = pages[page],
+                        foreground = foreground,
+                        onEnsureDownloaded = onEnsureDownloaded,
+                        onSave = onSave,
+                        onOpenDocument = onOpenDocument,
+                        onToggleControls = { controlsVisible = !controlsVisible },
+                    )
                 }
-                if (pages.size > 1) {
-                    Row(
+
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    Box(
                         chromeFade
                             .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = 0.52f), Color.Transparent),
+                                ),
+                            )
+                            .statusBarsPadding()
+                            .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm)
+                            .testTag("attachment-gallery-top-bar"),
                     ) {
-                        TextButton(
-                            onClick = { pagerScope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
-                            enabled = pager.currentPage > 0,
-                        ) {
-                            Text(localizedText("Previous", "上一项"), color = Color.White)
+                        GalleryTopBar(
+                            title = null,
+                            foreground = foreground,
+                            translucentDark = true,
+                            ready = ready,
+                            onDismiss = onDismiss,
+                            onSave = { haptic.play(HapticEffect.Light); onSave(current) },
+                            onShare = { haptic.play(HapticEffect.Light); onShare(current) },
+                            onForward = { haptic.play(HapticEffect.Light); onForward(current) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                val currentCaption = current.caption
+                AnimatedVisibility(
+                    visible = controlsVisible && (currentCaption != null || pages.size > 1),
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    Column(
+                        chromeFade
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f)),
+                                ),
+                            )
+                            .navigationBarsPadding()
+                            .padding(top = 24.dp, bottom = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        if (currentCaption != null) {
+                            Text(
+                                text = currentCaption,
+                                color = Color.White.copy(alpha = 0.90f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .padding(horizontal = 24.dp)
+                                    .testTag("attachment-gallery-caption"),
+                            )
                         }
-                        Text("${pager.currentPage + 1} / ${pages.size}", color = Color.White)
-                        TextButton(
-                            onClick = { pagerScope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
-                            enabled = pager.currentPage < pages.lastIndex,
-                        ) {
-                            Text(localizedText("Next", "下一项"), color = Color.White)
+                        if (pages.size > 1) {
+                            GalleryFilmstrip(
+                                pages = pages,
+                                currentPage = pager.currentPage.coerceIn(0, pages.lastIndex),
+                                onSelect = { index ->
+                                    if (index != pager.currentPage) {
+                                        haptic.play(HapticEffect.Light)
+                                        pagerScope.launch { pager.animateScrollToPage(index) }
+                                    }
+                                },
+                                onEnsureDownloaded = onEnsureDownloaded,
+                            )
                         }
                     }
                 }
@@ -982,26 +1217,203 @@ internal fun AttachmentGalleryDialog(
 }
 
 @Composable
-private fun GalleryPage(
-    attachment: Attachment,
+private fun GalleryTopBar(
+    title: String?,
     foreground: Color,
-    onEnsureDownloaded: (Attachment) -> Unit,
-    onSave: (Attachment) -> Unit,
-    onOpenDocument: (Attachment) -> Unit,
+    translucentDark: Boolean,
+    ready: Boolean,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
+    onForward: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(attachment.id, attachment.localUri) {
-        if (attachment.localUri == null && attachment.state != AttachmentState.Failed) {
-            onEnsureDownloaded(attachment)
+    val pillBackground = if (translucentDark) Color(0xFF0A0C10).copy(alpha = 0.48f) else foreground.copy(alpha = 0.10f)
+    val pillBorder = if (translucentDark) Color.White.copy(alpha = 0.18f) else foreground.copy(alpha = 0.16f)
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        GalleryChromeButton(
+            icon = Icons.Default.Close,
+            label = localizedText("Close", "关闭"),
+            tint = foreground,
+            background = pillBackground,
+            border = pillBorder,
+            onClick = onDismiss,
+        )
+        if (title != null) {
+            Text(
+                title,
+                Modifier.weight(1f),
+                color = foreground,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        Row(
+            Modifier
+                .height(44.dp)
+                .clip(CircleShape)
+                .background(pillBackground)
+                .border(0.75.dp, pillBorder, CircleShape)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GalleryChromeIcon(Icons.Outlined.FileDownload, localizedText("Download", "下载"), foreground, ready, onSave)
+            GalleryChromeIcon(Icons.Outlined.IosShare, localizedText("Share", "分享"), foreground, ready, onShare)
+            GalleryChromeIcon(Icons.AutoMirrored.Outlined.Reply, localizedText("Forward", "转发"), foreground, ready, onForward)
+        }
+    }
+}
+
+@Composable
+private fun GalleryFilmstrip(
+    pages: List<GalleryEntry>,
+    currentPage: Int,
+    onSelect: (Int) -> Unit,
+    onEnsureDownloaded: (GalleryEntry) -> Unit,
+) {
+    val itemSize = 48.dp
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .testTag("attachment-gallery-filmstrip"),
+    ) {
+        val sidePadding = ((maxWidth - itemSize) / 2).coerceAtLeast(16.dp)
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentPage)
+        var initialized by remember { mutableStateOf(false) }
+        LaunchedEffect(currentPage) {
+            if (!initialized) {
+                initialized = true
+                listState.scrollToItem(currentPage)
+            } else {
+                listState.animateScrollToItem(currentPage)
+            }
+        }
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = sidePadding),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(pages, key = { _, entry -> entry.key }) { index, entry ->
+                GalleryFilmstripItem(
+                    entry = entry,
+                    index = index,
+                    selected = index == currentPage,
+                    onClick = { onSelect(index) },
+                    onEnsureDownloaded = onEnsureDownloaded,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryFilmstripItem(
+    entry: GalleryEntry,
+    index: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onEnsureDownloaded: (GalleryEntry) -> Unit,
+) {
+    val attachment = entry.attachment
+    LaunchedEffect(entry.key, attachment.localUri, attachment.state) {
+        if (attachment.localUri == null &&
+            attachment.state != AttachmentState.Downloading &&
+            attachment.state != AttachmentState.Failed
+        ) {
+            onEnsureDownloaded(entry)
+        }
+    }
+    val thumbnail = rememberDecodedBitmap(attachment.localUri, maxSizePx = 192)
+    val shape = RoundedCornerShape(9.dp)
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(shape)
+            .background(Color(0xFF22252D))
+            .then(if (selected) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .clickable(
+                onClickLabel = localizedText("Photo ${index + 1}", "第 ${index + 1} 张照片"),
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .testTag("attachment-gallery-thumbnail-${attachment.id}"),
+    ) {
+        if (thumbnail != null) {
+            Image(
+                bitmap = thumbnail,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (!selected) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+        }
+    }
+}
+
+@Composable
+private fun GalleryPage(
+    entry: GalleryEntry,
+    foreground: Color,
+    onEnsureDownloaded: (GalleryEntry) -> Unit,
+    onSave: (GalleryEntry) -> Unit,
+    onOpenDocument: (GalleryEntry) -> Unit,
+    onToggleControls: () -> Unit,
+) {
+    val attachment = entry.attachment
+    LaunchedEffect(entry.key, attachment.localUri, attachment.state) {
+        if (attachment.localUri == null &&
+            attachment.state != AttachmentState.Downloading &&
+            attachment.state != AttachmentState.Failed
+        ) {
+            onEnsureDownloaded(entry)
         }
     }
     val image = rememberPreviewImage(attachment.localUri)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(
+                if (image == null && attachment.isImage) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onToggleControls,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
         if (image != null) {
-            ZoomableImage(image, attachment.alt ?: attachment.name, Modifier.fillMaxSize())
+            ZoomableImage(
+                image = image,
+                contentDescription = entry.caption ?: attachment.alt ?: attachment.name,
+                modifier = Modifier.fillMaxSize(),
+                onTap = onToggleControls,
+            )
         } else if (!attachment.isImage) {
-            DocumentPreview(attachment, onDownload = { onSave(attachment) }, onOpenExternally = { onOpenDocument(attachment) })
+            DocumentPreview(
+                attachment,
+                onDownload = { onSave(entry) },
+                onOpenExternally = { onOpenDocument(entry) },
+            )
         } else if (attachment.state == AttachmentState.Failed) {
-            TextButton(onClick = { onEnsureDownloaded(attachment) }) {
+            TextButton(onClick = { onEnsureDownloaded(entry) }) {
                 Text(localizedText("Retry download", "重试下载"), color = foreground)
             }
         } else {
@@ -1011,13 +1423,20 @@ private fun GalleryPage(
 }
 
 @Composable
-private fun GalleryChromeButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+private fun GalleryChromeButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    background: Color,
+    border: Color,
+    onClick: () -> Unit,
+) {
     Box(
         Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .background(tint.copy(alpha = 0.10f))
-            .border(0.75.dp, tint.copy(alpha = 0.16f), CircleShape)
+            .background(background)
+            .border(0.75.dp, border, CircleShape)
             .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

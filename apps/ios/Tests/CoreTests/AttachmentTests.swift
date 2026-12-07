@@ -42,6 +42,27 @@ final class AttachmentTests: XCTestCase {
     XCTAssertEqual(message.displayContent, "A useful photo")
     message.metadata = .object(["attachments": .array([asset]), "type": .string("attachment")])
     XCTAssertEqual(message.displayContent, "A useful photo")
+
+    let pdf: JSON = .object([
+      "assetId": .string(String(repeating: "b", count: 64)), "fileName": .string("report.pdf"),
+      "mimeType": .string("application/pdf"), "kind": .string("pdf"), "byteSize": .number(1024),
+    ])
+    message.metadata = .object(["attachments": .array([asset]), "type": .string("text")])
+    message.content = "Photo.png"
+    XCTAssertEqual(message.displayContent, "")
+    message.metadata = .object(["attachments": .array([pdf]), "type": .string("text")])
+    message.content = " report.pdf\n"
+    XCTAssertEqual(message.displayContent, "")
+    message.metadata = .object(["attachments": .array([asset, pdf]), "type": .string("text")])
+    message.content = "Photo.png, report.pdf"
+    XCTAssertEqual(message.displayContent, "")
+    message.content = "Photo.png"
+    XCTAssertEqual(message.displayContent, "")
+    message.content = "   "
+    XCTAssertEqual(message.displayContent, "")
+    XCTAssertEqual(message.replyQuoteText, "Photo.png, report.pdf")
+    message.content = "See both files"
+    XCTAssertEqual(message.replyQuoteText, "See both files")
   }
 
   func testTemplateExportUsesPortableRecipeWithoutAccountData() throws {

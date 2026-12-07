@@ -495,16 +495,17 @@ export function oauthRedirectUrl(publicUrl: string, _connectionId: string): stri
 }
 
 export function connectionWorkWebhookView(
-  connection: { id: string; webhookReceivedAt?: Date | null },
+  connection: { id: string; configuration?: unknown; webhookReceivedAt?: Date | null },
   webhook: PluginWorkTracking["webhook"],
   baseUrl: string | null
 ): PluginWorkWebhookView {
   if (!webhook) return {};
   const webhookPath = workWebhookPath(connection.id);
+  const pairedUrl = jsonObject(connection.configuration).pairedWebhookUrl;
   return {
     supportsWorkWebhook: true,
     webhookPath,
-    webhookUrl: baseUrl ? `${baseUrl}${webhookPath}` : null,
+    webhookUrl: baseUrl ? `${baseUrl}${webhookPath}` : typeof pairedUrl === "string" ? pairedUrl : null,
     webhookReceivedAt: connection.webhookReceivedAt?.toISOString() ?? null,
   };
 }

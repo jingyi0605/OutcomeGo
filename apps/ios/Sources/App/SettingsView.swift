@@ -602,6 +602,21 @@ struct ConversationDetails: View {
             ownerID: bot?.id ?? channel.id, isGroup: channel.isGroup,
             refreshID: routineRefreshID, onAdd: { addingRoutine = true },
             onEdit: { editingRoutine = $0 })
+          if let bot {
+            Section {
+              NavigationLink {
+                BotMemoryView(botID: bot.id, botName: bot.name)
+              } label: {
+                HStack {
+                  Label("Memories", systemImage: "brain")
+                  if store.unseenMemoryBots.contains(bot.id) {
+                    Spacer()
+                    Text("Updated").font(.footnote).foregroundStyle(NativePalette.muted)
+                  }
+                }
+              }.accessibilityIdentifier("profile-memory")
+            }.listRowBackground(NativePalette.assistant)
+          }
           if bot != nil {
             Section {
               Button {

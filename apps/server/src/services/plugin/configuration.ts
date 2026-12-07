@@ -164,11 +164,12 @@ export class PluginConfiguration {
       };
     });
 
-  save = (id: string, input: PluginConfigurationInput) =>
+  save = (id: string, input: PluginConfigurationInput, pairedWebhookUrl?: string) =>
     serviceEffect(async () => {
       const { connection, fields, plugin, connector } = await this.connection(id);
       const workTracking = connector?.workTracking;
       const config = { ...jsonObject(connection.configuration) };
+      if (pairedWebhookUrl) config.pairedWebhookUrl = pairedWebhookUrl;
       let credentials = { ...jsonObject(connection.credentials) };
       if (credentials.stateRemovalPending === true)
         throw new ApiError(409, "plugin_account_removal_pending", "Account removal must finish before changing configuration.");

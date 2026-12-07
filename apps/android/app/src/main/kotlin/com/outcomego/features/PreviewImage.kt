@@ -95,9 +95,14 @@ private fun tileSpans(length: Int, sample: Int, from: Float, to: Float): List<Pa
 
 /** A fitted image that can be zoomed, and stays sharp when a large one is zoomed into. */
 @Composable
-internal fun ZoomableImage(image: PreviewImage, contentDescription: String, modifier: Modifier = Modifier) {
+internal fun ZoomableImage(
+    image: PreviewImage,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    onTap: (() -> Unit)? = null,
+) {
     val source = Size(image.sourceSize.width.toFloat(), image.sourceSize.height.toFloat())
-    ZoomableViewport(image, modifier, contentSize = source, yieldsSideSwipes = true) { controller ->
+    ZoomableViewport(image, modifier, contentSize = source, yieldsSideSwipes = true, onTap = onTap) { controller ->
         Image(image.bitmap, contentDescription, Modifier.fillMaxSize())
         if (image.sourceSize.width > image.bitmap.width) ImageDetail(image, controller)
     }

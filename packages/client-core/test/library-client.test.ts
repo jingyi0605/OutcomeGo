@@ -52,6 +52,8 @@ test("maps every library mutation to its endpoint and preserves request bodies",
   await client.library.deletePermanently(entryId);
   await client.library.addLink(entryId, { outcomeId });
   await client.library.removeLink(entryId, outcomeId);
+  await client.library.preferences();
+  await client.library.updatePreferences({ hiddenBotIds: ["00000000-0000-4000-a000-000000000001"] });
 
   expect(calls.map(({ url, method, body }) => [url, method, body])).toEqual([
     ["https://outcomego.test/api/v0/library/files", "POST", { attachments: [], clientRequestId: mutation.clientRequestId }],
@@ -64,6 +66,8 @@ test("maps every library mutation to its endpoint and preserves request bodies",
     ["https://outcomego.test/api/v0/library/entries/entry%2F1", "DELETE", null],
     ["https://outcomego.test/api/v0/library/entries/entry%2F1/links", "POST", { outcomeId }],
     ["https://outcomego.test/api/v0/library/entries/entry%2F1/links/outcome%2F1", "DELETE", null],
+    ["https://outcomego.test/api/v0/library/preferences", "GET", null],
+    ["https://outcomego.test/api/v0/library/preferences", "PUT", { hiddenBotIds: ["00000000-0000-4000-a000-000000000001"] }],
   ]);
 });
 
