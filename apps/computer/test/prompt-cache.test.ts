@@ -137,7 +137,7 @@ const fixture = () => {
   const restart = () => {
     for (const [key, value] of snapshots) snapshots.set(key, JSON.parse(JSON.stringify(value)));
   };
-  return { recent, groups, state, prompt, restart };
+  return { recent, groups, state, prompt, restart, messaging };
 };
 const leading = (p: any) =>
   botUserInfoMessage(
@@ -163,6 +163,27 @@ test("unchanged calls and a serialized snapshot restart preserve the model prefi
   expect(b.instructions).toBe(a.instructions);
   expect(b.userInfo).toBe(a.userInfo);
   expect(leading(b)).toEqual(leading(a));
+});
+
+test("reply streaming leaves the prompt and the way the bot sends unchanged", async () => {
+  now();
+  const f = fixture();
+  const prisma = f.messaging.prisma as any;
+  let streamBotReplies = false;
+  prisma.featureSettings.findUnique = async () => ({ streamBotReplies });
+  prisma.contextSession.findFirst = async () => ({ scope: "channel", scopeId: "dm" });
+  prisma.channel.findFirst = async ({ where }: any) => (where.kind === "bot_dm" ? { id: "dm" } : null);
+  prisma.automationResult = { findMany: async () => [] };
+  const dm = () => AgentMessaging.prototype.platformPrompt.call(
+    f.messaging as unknown as AgentMessaging,
+    "main", "same-context", "", "dm", undefined, undefined, undefined, undefined, true
+  );
+  const off = await dm();
+  streamBotReplies = true;
+  const on = await dm();
+  expect(on.instructions).toBe(off.instructions);
+  expect(on.directTextReply).toBeUndefined();
+  expect([off.replyPreview, on.replyPreview]).toEqual([undefined, true]);
 });
 
 const cases: Array<[string, (f: ReturnType<typeof fixture>) => void]> = [

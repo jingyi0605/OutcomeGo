@@ -967,6 +967,8 @@ export class RuntimeTools {
     }
     try {
       const result = await run;
+      // A preview the send did not turn into a message is taken back.
+      if (tool === SEND_TO_USER_TOOL.name) active.replyPreview?.finish(callId, result.details?.sent !== true);
       // Connected channels can report a failed delivery in a successful HTTP
       // response. Preserve that receipt, but apply the same batch rules as a rejected send.
       if (result.details?.isError === true) {
@@ -977,7 +979,10 @@ export class RuntimeTools {
       }
       return result;
     } catch (error) {
-      if (tool === SEND_TO_USER_TOOL.name) active.failedResponseSends?.add(callId);
+      if (tool === SEND_TO_USER_TOOL.name) {
+        active.failedResponseSends?.add(callId);
+        active.replyPreview?.finish(callId, true);
+      }
       if (signal?.aborted) throw error;
       const reminders = toolGuidance(error);
       if (reminders) return {

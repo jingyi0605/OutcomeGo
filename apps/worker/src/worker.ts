@@ -2090,7 +2090,7 @@ export class WakeWorker {
         ? triggeringMessage.metadata as Record<string, unknown>
         : null;
       const voiceTurn = Boolean(triggeringMetadata?.voice && typeof triggeringMetadata.voice === "object" && !Array.isArray(triggeringMetadata.voice));
-      const streamReply = platformPrompt.directTextReply && !voiceTurn && claimed.origin === "user" &&
+      const streamReply = platformPrompt.replyPreview && !voiceTurn && claimed.origin === "user" &&
         triggeringMessage && !triggeringMetadata?.branched &&
         !(await this.prisma.externalMessageReceipt.findFirst({
           where: { runId: claimed.runId, status: "accepted", mappingId: { not: null } },

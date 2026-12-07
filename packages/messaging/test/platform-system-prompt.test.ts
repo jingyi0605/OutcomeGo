@@ -103,7 +103,7 @@ const mainAgent = (id: string) => {
 };
 
 describe("platform prompt integration", () => {
-  test("text replies share a stable DM prompt across user and background wakes", async () => {
+  test("reply streaming flags a DM for preview without changing its prompt", async () => {
     const { messaging } = mainAgent("agent");
     const database = (messaging as unknown as { prisma: Record<string, unknown> }).prisma;
     let enabled = false;
@@ -117,16 +117,16 @@ describe("platform prompt integration", () => {
     database.automationResult = { findMany: async () => [] };
     const prompt = (origin: string, allow = true) =>
       messaging.platformPrompt("agent", "context", "", "dm", undefined, origin, undefined, undefined, allow);
-    expect((await prompt("user")).instructions).toContain("Plain assistant text is private");
+    const off = await prompt("user");
+    expect(off.instructions).toContain("Plain assistant text is private");
+    expect(off.replyPreview).toBeUndefined();
     enabled = true;
-    const ordinary = await prompt("user");
-    expect(ordinary.directTextReply).toBe(true);
-    expect(ordinary.instructions).toContain("Your assistant text is delivered to the user");
-    expect(ordinary.instructions).toContain("SendRichMessageToUser");
-    expect(ordinary.instructions).toContain("NO_REPLY");
-    expect(ordinary.instructions).not.toContain("Plain assistant text is private");
-    expect((await prompt("background_revival")).instructions).toBe(ordinary.instructions);
-    expect((await prompt("user", false)).directTextReply).toBeUndefined();
+    const on = await prompt("user");
+    expect(on.replyPreview).toBe(true);
+    expect(on.directTextReply).toBeUndefined();
+    expect(on.instructions).toBe(off.instructions);
+    expect((await prompt("background_revival")).instructions).toBe(off.instructions);
+    expect((await prompt("user", false)).replyPreview).toBeUndefined();
   });
 
   test("goal guidance is part of the prompt only while goal management is on", () => {
