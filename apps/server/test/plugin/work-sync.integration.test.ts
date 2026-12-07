@@ -12,11 +12,13 @@ const tracking = {
   },
   list: {
     tool: "list", itemsPath: "sessions", idPath: "id", workspacePath: "scope", titlePath: "title",
-    updatedAtPath: "time", running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
+    updatedAtPath: "time", agentTypePath: "adapterName",
+    running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
     waitingWhen: { path: "waiting", equals: true },
     skipWhen: [{ path: "child", equals: true }, { path: "blank", equals: true }],
   },
   questions: { tool: "questions", idArg: "id", itemsPath: "items", refPath: "ref", openWhen: { path: "open", equals: true } },
+  history: { tool: "history", idArg: "id", limitArg: "limit", limit: 8, itemsPath: "messages", rolePath: "role", textPath: "text" },
 } satisfies PluginWorkTracking;
 
 const result = (structuredContent: object) => ({ structuredContent });
@@ -225,4 +227,45 @@ test("refresh requests coalesce, run in the background, and contain rejected rea
   expect(queries).toBe(0);
   await sleep(20);
   expect(queries).toBe(1);
+});
+
+test.skipIf(!databaseUrl)("syncs agentType and history context for active sessions and isolates history failures", async () => {
+  const db = await fixture();
+  const sync = db.syncer();
+  db.respond(async (tool, args) => {
+    if (tool === "list") {
+      return result({
+        sessions: [
+          session("active-codex", { adapterName: "Codex", status: "running" }),
+          session("active-dsh", { adapterName: "DSH", status: "running" }),
+          session("dormant", { adapterName: "Claude Code", status: "idle" }),
+        ],
+      });
+    }
+    if (tool === "history") {
+      if (args.id === "active-dsh") return { isError: true, content: [{ type: "text", text: "history unavailable for session" }] };
+      return result({
+        messages: [
+          { role: "user", text: "Investigate why plugin work cards show truncated default titles." },
+          { role: "assistant", text: "Adding session_history context and digest summarization." },
+        ],
+      });
+    }
+    return result({ items: [] });
+  });
+  await sync.pollDue();
+  const rows = new Map((await db.items()).map((row) => [row.externalId, row]));
+  expect(rows.get("active-codex")).toMatchObject({
+    agentType: "Codex",
+    historyContext: "user: Investigate why plugin work cards show truncated default titles.\nassistant: Adding session_history context and digest summarization.",
+  });
+  expect(rows.get("active-dsh")).toMatchObject({
+    agentType: "DSH",
+    historyContext: null,
+  });
+  expect(rows.get("dormant")).toMatchObject({
+    agentType: "Claude Code",
+    historyContext: null,
+  });
+  expect(db.calls.filter((c) => c.tool === "history").map((c) => c.args.id).sort()).toEqual(["active-codex", "active-dsh"]);
 });

@@ -152,6 +152,7 @@ export class PluginWebhookReceiver {
 
     const title = readText(payload, webhook.sessionTitlePath);
     const actorLabel = readText(payload, webhook.actorPath);
+    const agentType = readText(payload, webhook.agentTypePath)?.slice(0, 80) ?? null;
     const summary = readWorkSummary(payload, mapping.summaryPath)?.replaceAll("\0", "") || null;
     let event: AutomationEvent;
     try {
@@ -164,7 +165,7 @@ export class PluginWebhookReceiver {
     }
     if (!receipt) {
       const scopeName = readText(payload, webhook.workspaceNamePath);
-      await this.persistEdge(tx, connection.id, tracking, externalId, { scopeId, scopeName, title, summary, actorLabel }, {
+      await this.persistEdge(tx, connection.id, tracking, externalId, { scopeId, scopeName, title, summary, actorLabel, agentType }, {
         kind: "edge", state, attention: mapping.attention, attentionRef: ref, occurredAt, observedAt: receivedAt,
       });
       await tx.idempotencyRecord.create({ data: { ...key, requestHash, expiresAt: new Date(receivedAt.getTime() + RECEIPT_TTL_MS) } });
@@ -174,7 +175,7 @@ export class PluginWebhookReceiver {
 
   private async persistEdge(
     tx: Prisma.TransactionClient, connectionId: string, tracking: PluginWorkTracking, externalId: string,
-    display: { scopeId: string; scopeName: string | null; title: string | null; summary: string | null; actorLabel: string | null },
+    display: { scopeId: string; scopeName: string | null; title: string | null; summary: string | null; actorLabel: string | null; agentType: string | null },
     observation: Edge,
   ) {
     const existing = await tx.pluginWorkItem.findUnique({ where: { connectionId_externalId: { connectionId, externalId } } });
@@ -192,6 +193,7 @@ export class PluginWebhookReceiver {
       ...display, title: display.title ?? existing?.title ?? "Untitled session",
       scopeName: display.scopeName ?? (existing?.scopeId === display.scopeId ? existing.scopeName : null),
       actorLabel: display.actorLabel ?? existing?.actorLabel ?? null,
+      agentType: display.agentType ?? existing?.agentType ?? null,
       state, attention, attentionRef, revision, stateSince, edgeOccurredAt, baselineUpdatedAt, idleStreak, goneAt,
       ...attribution.get(externalId),
     };

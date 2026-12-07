@@ -8,7 +8,7 @@ import type { PollableConnection } from "./events";
 import { isUnsupportedPollTool, unpackMcpResult } from "./mcp-result";
 import { definitionFromManifest, jsonObject } from "./values";
 import { resolvePluginWorkAttribution } from "./work-attribution";
-import { parseWorkExclusions, parseWorkList, parseWorkQuestions, parseWorkScope, readWorkPath, type PluginWorkListItem } from "./work-mapping";
+import { parseWorkExclusions, parseWorkHistory, parseWorkList, parseWorkQuestions, parseWorkScope, readWorkPath, type PluginWorkListItem } from "./work-mapping";
 import type { PluginWorkConfirmation } from "./work-notify";
 
 const TICK_MS = 15_000;
@@ -19,6 +19,8 @@ const REFRESH_COOLDOWN_MS = 2_000;
 const LIST_PAGE_SIZE = 100;
 const MAX_LIST_PAGES = 3;
 const MAX_QUESTION_CALLS = 12;
+const MAX_HISTORY_CALLS = 8;
+const HISTORY_DEFAULT_LIMIT = 8;
 
 const eligibleConnection = { status: "ready", transport: { in: ["stdio", "http"] }, installation: { status: "installed" } } satisfies Prisma.PluginConnectionWhereInput;
 const connectionSelect = {
@@ -60,6 +62,20 @@ const questionPriority = (item: PluginWorkListItem, previous: Pick<PluginWorkIte
   return 2;
 };
 
+type HistorySnapshot = Pick<PluginWorkItem, "state" | "historyContext" | "listUpdatedAt">;
+const historyPriority = (item: PluginWorkListItem, previous: HistorySnapshot | undefined) => {
+  const active = item.status === "running" || item.waiting || previous?.state === "working" ||
+    previous?.state === "waiting_owner" || previous?.state === "failed";
+  if (active) {
+    const updatedChanged = item.updatedAt !== null && new Date(item.updatedAt).getTime() !== previous?.listUpdatedAt?.getTime();
+    if (!previous?.historyContext || item.status === "running" || updatedChanged) return 0;
+  }
+  if (!previous?.historyContext && (previous?.state === "completed" || previous?.state === "interrupted" || previous?.state === "ended")) {
+    return 1;
+  }
+  return 2;
+};
+
 const dateTime = (date: Date | null | undefined) => date?.getTime() ?? null;
 type EdgeVersion = Pick<PluginWorkItem, "edgeOccurredAt" | "revision">;
 
@@ -76,6 +92,8 @@ export class PluginWorkSyncer {
   private readonly unsupportedLogged = new Set<string>();
   private readonly questionsRetryAt = new Map<string, number>();
   private readonly questionCursors = new Map<string, string>();
+  private readonly historyRetryAt = new Map<string, number>();
+  private readonly historyCursors = new Map<string, string>();
   private readonly now: () => Date;
   private readonly readPolicy: () => Promise<WorkPolicy>;
   private readonly remoteTimeoutMs: number;
@@ -163,7 +181,7 @@ export class PluginWorkSyncer {
     console.warn(event, { connectionId });
   }
 
-  private logUnsupported(connectionId: string, kind: "work" | "questions") {
+  private logUnsupported(connectionId: string, kind: "work" | "questions" | "history") {
     const key = `${connectionId}:${kind}`;
     if (this.unsupportedLogged.has(key)) return;
     this.unsupportedLogged.add(key);
@@ -197,7 +215,8 @@ export class PluginWorkSyncer {
     const owned = { ...current, workPolledAt: now };
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.remoteTimeoutMs)]);
     const snapshot = await this.prisma.pluginWorkItem.findMany({
-      where: { connectionId: connection.id }, select: { externalId: true, state: true, attention: true, edgeOccurredAt: true, revision: true },
+      where: { connectionId: connection.id },
+      select: { externalId: true, state: true, attention: true, edgeOccurredAt: true, revision: true, historyContext: true, listUpdatedAt: true },
     });
     const previous = new Map(snapshot.map((row) => [row.externalId, row]));
     const fetch = (tool: string, args: Record<string, unknown>) => this.callBounded(connection, tool, args, signal);
@@ -246,6 +265,8 @@ export class PluginWorkSyncer {
         const display = {
           scopeId: item.scopeId, scopeName: observation.scopes.get(item.scopeId) ?? null,
           title: item.title ?? existing?.title ?? "Untitled session", actorLabel: item.actorLabel ?? existing?.actorLabel ?? null,
+          agentType: item.agentType ?? existing?.agentType ?? null,
+          historyContext: observation.history.get(item.externalId) ?? existing?.historyContext ?? null,
         };
         const fields = { ...writableFields(state), ...attribution.get(item.externalId) };
         const saved = existing
@@ -279,7 +300,7 @@ export class PluginWorkSyncer {
   private async observe(
     connection: Connection,
     tracking: PluginWorkTracking,
-    previous: Map<string, Pick<PluginWorkItem, "state" | "attention">>,
+    previous: Map<string, Pick<PluginWorkItem, "state" | "attention" | "historyContext" | "listUpdatedAt">>,
     fetch: (tool: string, args: Record<string, unknown>) => Promise<unknown>,
   ) {
     const config = jsonObject(jsonObject(connection.configuration).values);
@@ -302,7 +323,7 @@ export class PluginWorkSyncer {
     let hasQuestionsTool = mapping !== undefined && this.now().getTime() >= (this.questionsRetryAt.get(questionKey) ?? 0);
     if (mapping && hasQuestionsTool) {
       try {
-        for (const item of this.questionTargets(connection.id, items, previous)) {
+        for (const item of this.pickTargets(connection.id, items, previous, this.questionCursors, questionPriority, MAX_QUESTION_CALLS)) {
           const checked = parseWorkQuestions(await fetch(mapping.tool, { [mapping.idArg]: item.externalId }), mapping);
           if (checked.invalidItems) {
             invalidItems += checked.invalidItems;
@@ -319,21 +340,54 @@ export class PluginWorkSyncer {
         this.logUnsupported(connection.id, "questions");
       }
     }
+
+    const history = new Map<string, string>();
+    const historyMapping = tracking.history;
+    const historyKey = JSON.stringify([connection.id, connection.runtimeGeneration, historyMapping?.tool]);
+    if (historyMapping && this.now().getTime() >= (this.historyRetryAt.get(historyKey) ?? 0)) {
+      for (const item of this.pickTargets(connection.id, items, previous, this.historyCursors, historyPriority, MAX_HISTORY_CALLS)) {
+        try {
+          const args: Record<string, unknown> = { [historyMapping.idArg]: item.externalId };
+          if (historyMapping.limitArg) args[historyMapping.limitArg] = historyMapping.limit ?? HISTORY_DEFAULT_LIMIT;
+          const checked = parseWorkHistory(await fetch(historyMapping.tool, args), historyMapping);
+          invalidItems += checked.invalidItems;
+          if (checked.context !== null) history.set(item.externalId, checked.context);
+          this.historyRetryAt.delete(historyKey);
+        } catch (error) {
+          if (isUnsupportedPollTool(error)) {
+            this.historyRetryAt.set(historyKey, this.now().getTime() + UNSUPPORTED_RETRY_MS);
+            this.logUnsupported(connection.id, "history");
+            break;
+          }
+          if (error instanceof DOMException && error.name === "AbortError") throw error;
+          if (error instanceof Error && error.name === "AbortError") throw error;
+          // History enrichment is best-effort; a single session history error must not fail list synchronization.
+        }
+      }
+    }
+
     if (invalidItems) this.logFailure(connection.id, "plugin.work.invalid_items");
-    return { scopes: scope.scopes, items, questions, hasQuestionsTool };
+    return { scopes: scope.scopes, items, questions, hasQuestionsTool, history };
   }
 
-  private questionTargets(connectionId: string, items: Map<string, PluginWorkListItem>, previous: Map<string, Pick<PluginWorkItem, "state" | "attention">>) {
+  private pickTargets<Snapshot>(
+    connectionId: string,
+    items: Map<string, PluginWorkListItem>,
+    previous: Map<string, Snapshot>,
+    cursors: Map<string, string>,
+    priorityOf: (item: PluginWorkListItem, snapshot: Snapshot | undefined) => number,
+    maxCalls: number,
+  ) {
     const result: PluginWorkListItem[] = [];
     for (const priority of [0, 1]) {
       const key = `${connectionId}:${priority}`;
-      const candidates = [...items.values()].filter((item) => questionPriority(item, previous.get(item.externalId)) === priority);
-      const cursor = candidates.findIndex((item) => item.externalId === this.questionCursors.get(key)) + 1;
-      const batch = [...candidates.slice(cursor), ...candidates.slice(0, cursor)].slice(0, MAX_QUESTION_CALLS - result.length);
+      const candidates = [...items.values()].filter((item) => priorityOf(item, previous.get(item.externalId)) === priority);
+      const cursor = candidates.findIndex((item) => item.externalId === cursors.get(key)) + 1;
+      const batch = [...candidates.slice(cursor), ...candidates.slice(0, cursor)].slice(0, maxCalls - result.length);
       result.push(...batch);
       const last = batch.at(-1);
-      if (last) this.questionCursors.set(key, last.externalId);
-      if (result.length === MAX_QUESTION_CALLS) break;
+      if (last) cursors.set(key, last.externalId);
+      if (result.length === maxCalls) break;
     }
     return result;
   }

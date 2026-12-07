@@ -70,6 +70,35 @@ describe("ActivityDigestService", () => {
     expect(batches.map((batch) => batch.length)).toEqual([2]);
   });
 
+  test("forced sources with context are summarized even when short and trigger onSaved", async () => {
+    const rows = new Map<string, StoredActivityDigest>();
+    const prompts: string[] = [];
+    const savedEvents: Array<readonly string[]> = [];
+    const service = new ActivityDigestService(
+      async ({ prompt }) => {
+        prompts.push(prompt);
+        return { text: JSON.stringify({ items: [{ key: "1", title: "优化 DSH 会话标题", brief: "正在补充 adapterId" }] }) };
+      },
+      {
+        find: async (ids) => ids.flatMap((id) => rows.get(id) ?? []),
+        save: async (row) => void rows.set(row.itemId, row),
+      },
+      () => 0,
+      (ids) => { savedEvents.push(ids); },
+    );
+    await service.lookup([
+      source("plugin_work:1", { title: "目前本项目的bot", progress: null, context: "user: 优化 DSH-WEB 进行中会话标题\nassistant: 正在修改", forceCondense: true }),
+      source("plugin_work:2", { title: "Short", progress: null, context: null, forceCondense: true }),
+    ]);
+    await service.settled();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("优化 DSH-WEB 进行中会话标题");
+    expect(savedEvents).toEqual([["plugin_work:1"]]);
+    expect((await service.lookup([
+      source("plugin_work:1", { title: "目前本项目的bot", progress: null, context: "user: 优化 DSH-WEB 进行中会话标题\nassistant: 正在修改", forceCondense: true }),
+    ])).get("plugin_work:1")).toEqual({ title: "优化 DSH 会话标题", brief: "正在补充 adapterId" });
+  });
+
   test("a failure is retried only after a pause", async () => {
     const { service, batches, clock } = setup(() => "not json");
     for (const expected of [1, 1]) {

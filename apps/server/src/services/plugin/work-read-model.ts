@@ -20,6 +20,7 @@ const trackedConnection = {
 type WorkProjection = {
   activity: PluginWorkActivityItem;
   needsMe: PluginWorkNeedsMeItem | null;
+  historyContext: string | null;
   stateSince: Date;
   requestRunId: string | null;
   outcomeId: string | null;
@@ -50,7 +51,7 @@ export class PluginWorkReadModel {
           where: { goneAt: null },
           select: {
             id: true, externalId: true, botId: true, origin: true, requestRunId: true, outcomeId: true, scopeId: true, scopeName: true,
-            title: true, summary: true, actorLabel: true, attention: true, state: true, stateSince: true, revision: true,
+            title: true, summary: true, actorLabel: true, agentType: true, historyContext: true, attention: true, state: true, stateSince: true, revision: true,
             ackedRevision: true, goneAt: true, listUpdatedAt: true, edgeOccurredAt: true, attentionRef: true,
             outcome: { select: { ownerId: true } },
           },
@@ -105,6 +106,7 @@ export class PluginWorkReadModel {
         const id = `plugin_work:${row.id}`;
         const common = {
           plugin, account, workspaceId: row.scopeId, title: row.title, attention: row.attention, origin: row.origin,
+          ...(row.agentType ? { agentType: row.agentType } : {}),
           ...(row.scopeName ? { workspaceName: row.scopeName } : {}),
           ...(row.botId ? { botId: row.botId } : {}),
         };
@@ -123,7 +125,7 @@ export class PluginWorkReadModel {
             ? [row.attentionRef, row.summary].filter(Boolean).join(": ") : row.summary,
           since: row.stateSince.toISOString(), revision: row.revision,
         } : null;
-        work.push({ activity, needsMe: queueItem, stateSince: row.stateSince, requestRunId: row.requestRunId, outcomeId: row.outcomeId });
+        work.push({ activity, needsMe: queueItem, historyContext: row.historyContext, stateSince: row.stateSince, requestRunId: row.requestRunId, outcomeId: row.outcomeId });
       }
     }
     return { work, sync };

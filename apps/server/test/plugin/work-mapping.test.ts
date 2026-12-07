@@ -4,6 +4,7 @@ import { isUnsupportedPollTool, parsePollResult } from "../../src/services/plugi
 import {
   matchesWorkCondition,
   parseWorkExclusions,
+  parseWorkHistory,
   parseWorkList,
   parseWorkQuestions,
   parseWorkScope,
@@ -18,7 +19,7 @@ const tracking = {
   },
   list: {
     tool: "session_list", itemsPath: "sessions", idPath: "sessionId", workspacePath: "workspaceId",
-    titlePath: "title", updatedAtPath: "updatedAt", actorPath: "agentId",
+    titlePath: "title", updatedAtPath: "updatedAt", actorPath: "agentId", agentTypePath: "adapterName",
     running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
     waitingWhen: { path: "waiting", equals: true },
     skipWhen: [{ path: "origin", equals: "subagent" }, { path: "blank", equals: true }],
@@ -26,6 +27,10 @@ const tracking = {
   questions: {
     tool: "session_questions", idArg: "sessionId", itemsPath: "questions", refPath: "callId",
     openWhen: { path: "state", equals: "open" },
+  },
+  history: {
+    tool: "session_history", idArg: "sessionId", limitArg: "limit", limit: 8,
+    itemsPath: "messages", rolePath: "role", textPath: "text",
   },
 } satisfies PluginWorkTracking;
 
@@ -84,7 +89,7 @@ test("session rows normalize timestamps and keep only permitted, non-skipped row
   const title = `<b>${"t".repeat(210)}</b>`;
   const row = { workspaceId: "allowed", status: "idle", updatedAt: 1_768_435_200_000 };
   const result = { structuredContent: { sessions: [
-    { ...row, sessionId: "active", title, status: "running", waiting: true, agentId: "agent" },
+    { ...row, sessionId: "active", title, status: "running", waiting: true, agentId: "agent", adapterName: "Codex" },
     { ...row, sessionId: "idle", waiting: "true" },
     { ...row, sessionId: "unknown", status: "unrecognized", updatedAt: "2026-01-15T08:00:00+08:00" },
     { ...row, sessionId: "bad-time", updatedAt: Number.MAX_VALUE },
@@ -99,15 +104,15 @@ test("session rows normalize timestamps and keep only permitted, non-skipped row
   expect(parseWorkList(result, tracking.list, new Set(["allowed"]))).toEqual({
     items: [
       { externalId: "active", scopeId: "allowed", status: "running", waiting: true,
-        title: title.slice(0, 200), actorLabel: "agent", updatedAt: "2026-01-15T00:00:00.000Z" },
+        title: title.slice(0, 200), actorLabel: "agent", agentType: "Codex", updatedAt: "2026-01-15T00:00:00.000Z" },
       { externalId: "idle", scopeId: "allowed", status: "idle", waiting: false,
-        title: null, actorLabel: null, updatedAt: "2026-01-15T00:00:00.000Z" },
+        title: null, actorLabel: null, agentType: null, updatedAt: "2026-01-15T00:00:00.000Z" },
       { externalId: "unknown", scopeId: "allowed", status: "unknown", waiting: false,
-        title: null, actorLabel: null, updatedAt: "2026-01-15T00:00:00.000Z" },
+        title: null, actorLabel: null, agentType: null, updatedAt: "2026-01-15T00:00:00.000Z" },
       { externalId: "bad-time", scopeId: "allowed", status: "idle", waiting: false,
-        title: null, actorLabel: null, updatedAt: null },
+        title: null, actorLabel: null, agentType: null, updatedAt: null },
       { externalId: "legacy", scopeId: "allowed", status: "idle", waiting: false,
-        title: null, actorLabel: null, updatedAt: null },
+        title: null, actorLabel: null, agentType: null, updatedAt: null },
     ],
     invalidItems: 3,
   });
@@ -176,4 +181,28 @@ test("event polling still requires events and preserves its MCP error and cursor
   expect(() => parsePollResult({ isError: true, content: [{ type: "text", text: "x".repeat(501) }] }))
     .toThrow(new RegExp(`^${"x".repeat(500)}$`));
   expect(() => parsePollResult({})).toThrow("The event poll returned unreadable output");
+});
+
+test("history parser extracts bounded plain-text conversation context and keeps opener when truncated", () => {
+  expect(parseWorkHistory(textResult({
+    messages: [
+      { role: "user", text: "   \n  " },
+      { role: "user", text: "Help me refactor the DSH-WEB sync pipeline.\nPlease keep tests green." },
+      { role: "assistant", text: "I am updating work-sync.ts now." },
+      7,
+    ],
+  }), tracking.history!)).toEqual({
+    context: "user: Help me refactor the DSH-WEB sync pipeline. Please keep tests green.\nassistant: I am updating work-sync.ts now.",
+    invalidItems: 1,
+  });
+
+  const longMessages = Array.from({ length: 10 }, (_, idx) => ({
+    role: idx % 2 === 0 ? "user" : "assistant",
+    text: `Turn ${idx}: ${"x".repeat(220)}`,
+  }));
+  const bounded = parseWorkHistory(textResult({ messages: longMessages }), tracking.history!);
+  expect(bounded.context).toContain("user: Turn 0:");
+  expect(bounded.context).toContain("assistant: Turn 9:");
+  expect(bounded.context!.length).toBeLessThanOrEqual(1200);
+  expect(parseWorkHistory(textResult({ messages: [] }), tracking.history!)).toEqual({ context: null, invalidItems: 0 });
 });
