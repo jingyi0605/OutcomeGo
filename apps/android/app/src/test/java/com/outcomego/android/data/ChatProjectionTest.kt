@@ -50,4 +50,17 @@ class ChatProjectionTest {
         assertEquals(listOf("context-24", "context-25", "message-1"), page.mergeAroundAnchor(emptyList(), limit = 3).map(ChatMessage::id))
         assertEquals("Unsupported message content", ChatMessage("bad", "Bot", "", metadata = kotlinx.serialization.json.buildJsonObject { put("type", "unknown") }).displayBody)
     }
+
+    @Test
+    fun attachmentOnlyAndRepeatedFileNameBodiesAreSuppressed() {
+        val image = Attachment("img-1", "night-secretary.png", "image/png", 4200, kind = "image")
+        val pdf = Attachment("doc-1", "report.pdf", "application/pdf", 1024, kind = "pdf")
+        val textMeta = kotlinx.serialization.json.buildJsonObject { put("type", "text") }
+
+        assertEquals(null, ChatMessage("m1", "Bot", "night-secretary.png", metadata = textMeta, attachments = listOf(image)).displayBody)
+        assertEquals(null, ChatMessage("m2", "Bot", " report.pdf\n", metadata = textMeta, attachments = listOf(pdf)).displayBody)
+        assertEquals(null, ChatMessage("m3", "You", "night-secretary.png, report.pdf", metadata = textMeta, attachments = listOf(image, pdf)).displayBody)
+        assertEquals(null, ChatMessage("m4", "Bot", "", metadata = textMeta, attachments = listOf(image)).displayBody)
+        assertEquals("Look at this portrait", ChatMessage("m5", "Bot", "Look at this portrait", metadata = textMeta, attachments = listOf(image)).displayBody)
+    }
 }

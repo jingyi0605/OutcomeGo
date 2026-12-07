@@ -230,12 +230,30 @@ data class ChatMessage(
             return OutcomeUpdateCard(outcomeId, card["title"].text().orEmpty(), card["stage"].text().orEmpty())
         }
 
+    val repeatsAttachmentFileNames: Boolean
+        get() {
+            if (attachments.isEmpty()) return false
+            if (metadata["type"].text() == "attachment") return true
+            val trimmed = body.trim()
+            if (trimmed.isEmpty()) return true
+            val names = attachments.map { it.name.trim() }.filter { it.isNotEmpty() }
+            return trimmed in names || (names.size > 1 && (
+                trimmed == names.joinToString(", ") ||
+                trimmed == names.joinToString(",") ||
+                trimmed == names.joinToString("\n")
+            ))
+        }
+
     /** A safe label for malformed or metadata-only messages. */
     val displayBody: String?
-        get() = body.ifBlank {
-            routineEvent?.label
-                ?: (if (sender == "system" && (metadata["event"] as? JsonObject)?.get("type").text() == "identity-changed") "Identity updated" else null)
-                ?: if (richMessage == null && metadata.isNotEmpty()) "Unsupported message content" else null
+        get() = if (repeatsAttachmentFileNames) {
+            null
+        } else {
+            body.ifBlank {
+                routineEvent?.label
+                    ?: (if (sender == "system" && (metadata["event"] as? JsonObject)?.get("type").text() == "identity-changed") "Identity updated" else null)
+                    ?: if (richMessage == null && attachments.isEmpty() && metadata.isNotEmpty()) "Unsupported message content" else null
+            }
         }
 }
 

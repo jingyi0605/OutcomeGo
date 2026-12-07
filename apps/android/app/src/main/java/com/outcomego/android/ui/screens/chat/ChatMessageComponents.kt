@@ -404,10 +404,8 @@ internal fun MessageBubble(
                                 modifier = Modifier.testTag("message-attachments-${message.id}"),
                             )
                         }
-                        val repeatsFileName = message.attachments.singleOrNull()?.let { it.name == message.body } == true ||
-                            (message.attachments.isNotEmpty() && (message.metadata["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "attachment")
                         val suppressesFallbackBody = message.richMessage?.let { it.isQuestion || it.isSecretRequest } == true
-                        message.displayBody?.takeUnless { suppressesFallbackBody || repeatsFileName }?.let { body ->
+                        message.displayBody?.takeUnless { suppressesFallbackBody }?.let { body ->
                             MarkdownMessage(
                                 markdown = streamedReplyBody(body, streaming),
                                 modifier = Modifier.testTag("message-body-${message.id}"),

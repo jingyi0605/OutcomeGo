@@ -389,9 +389,8 @@ class AppViewModel @JvmOverloads constructor(
                 if (failure != null) {
                     mutableState.update { it.copy(error = failure?.message ?: "Attachment upload failed.", loading = false) }
                 } else {
-                    val displayText = text.ifBlank { attachments.joinToString(", ") { it.name } }
                     val id = newClientId()
-                    val optimistic = ChatMessage(id, "You", displayText, isMine = true, delivery = Delivery.SENDING, attachments = attachments)
+                    val optimistic = ChatMessage(id, "You", text, isMine = true, delivery = Delivery.SENDING, attachments = attachments)
                     val pending = PendingSend(
                         id = id,
                         channelId = conversationId,
