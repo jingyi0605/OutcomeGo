@@ -174,6 +174,100 @@ fun SettingsScreen(
                     }
                 }
 
+                item { SettingsSectionTitle(text("Appearance", "外观")) }
+                item {
+                    SettingsGroup {
+                        SettingsRow(
+                            text("Theme", "主题"),
+                            text("Choose the app theme", "选择应用主题"),
+                            inline = false,
+                        ) {
+                            SettingsSegmented(
+                                choices = AppSettings.Appearance.entries,
+                                selected = settings.appearance,
+                                label = { choice ->
+                                    when (choice) {
+                                        AppSettings.Appearance.System -> text("System", "系统")
+                                        AppSettings.Appearance.Light -> text("Light", "浅色")
+                                        AppSettings.Appearance.Dark -> text("Dark", "深色")
+                                    }
+                                },
+                                onSelected = { onChange(settings.copy(appearance = it)) },
+                            )
+                        }
+                        SettingsDivider()
+                        SettingsRow(
+                            text("Accent", "强调色"),
+                            text("Choose the interface accent", "选择界面强调色"),
+                            inline = false,
+                        ) {
+                            SettingsSegmented(
+                                choices = AppSettings.Accent.entries,
+                                selected = settings.accent,
+                                label = { choice ->
+                                    when (choice) {
+                                        AppSettings.Accent.Black -> text("Black", "黑色")
+                                        AppSettings.Accent.Blue -> text("Blue", "蓝色")
+                                        AppSettings.Accent.Purple -> text("Purple", "紫色")
+                                        AppSettings.Accent.Green -> text("Green", "绿色")
+                                    }
+                                },
+                                onSelected = { onChange(settings.copy(accent = it)) },
+                            )
+                        }
+                        SettingsDivider()
+                        SettingsToggleRow(
+                            text("App haptics", "应用触感反馈"),
+                            text("Vibrate for important interactions", "重要交互时提供震动反馈"),
+                            settings.haptics,
+                        ) {
+                            onChange(settings.copy(haptics = it))
+                            if (it) haptic.play(HapticEffect.Selection)
+                        }
+                    }
+                }
+
+                item { SettingsSectionTitle(text("Language", "语言")) }
+                item {
+                    SettingsGroup {
+                        SettingsRow(
+                            text("Interface language", "界面语言"),
+                            text("Choose the language used by settings", "选择设置页面使用的语言"),
+                            inline = false,
+                        ) {
+                            SettingsSegmented(
+                                choices = AppSettings.Language.entries,
+                                selected = language,
+                                label = { choice -> if (choice == AppSettings.Language.Chinese) "中文" else "English" },
+                                onSelected = { onChange(settings.copy(language = it)) },
+                            )
+                        }
+                    }
+                }
+
+                item { SettingsSectionTitle(text("Preferences", "偏好设置")) }
+                item {
+                    SettingsGroup {
+                        SettingsRow(
+                            text("Time zone", "时区"),
+                            text("Used for routines and timestamps", "用于例行任务和时间戳"),
+                            inline = false,
+                        ) {
+                            SearchableTimeZoneSelector(
+                                selectedTimeZone = settings.timeZone,
+                                overrideTimeZone = settings.overrideTimeZone,
+                                detectedTimeZone = settings.detectedTimeZone,
+                                includeAutoDetect = true,
+                                useChinese = settings.language == AppSettings.Language.Chinese,
+                                style = SelectorFieldStyle.Settings,
+                                onSelectTimeZone = { zone, override ->
+                                    onChange(settings.copy(timeZone = zone, overrideTimeZone = override))
+                                },
+                            )
+                        }
+                    }
+                }
+
                 item {
                     SettingsGroup {
                         SettingsActionRow(
@@ -311,100 +405,6 @@ fun SettingsScreen(
                             text("Rename sections and manage hidden conversations", "重命名分区并管理隐藏会话"),
                             onSidebar,
                         )
-                    }
-                }
-
-                item { SettingsSectionTitle(text("Language", "语言")) }
-                item {
-                    SettingsGroup {
-                        SettingsRow(
-                            text("Interface language", "界面语言"),
-                            text("Choose the language used by settings", "选择设置页面使用的语言"),
-                            inline = false,
-                        ) {
-                            SettingsSegmented(
-                                choices = AppSettings.Language.entries,
-                                selected = language,
-                                label = { choice -> if (choice == AppSettings.Language.Chinese) "中文" else "English" },
-                                onSelected = { onChange(settings.copy(language = it)) },
-                            )
-                        }
-                    }
-                }
-
-                item { SettingsSectionTitle(text("Appearance", "外观")) }
-                item {
-                    SettingsGroup {
-                        SettingsRow(
-                            text("Theme", "主题"),
-                            text("Choose the app theme", "选择应用主题"),
-                            inline = false,
-                        ) {
-                            SettingsSegmented(
-                                choices = AppSettings.Appearance.entries,
-                                selected = settings.appearance,
-                                label = { choice ->
-                                    when (choice) {
-                                        AppSettings.Appearance.System -> text("System", "系统")
-                                        AppSettings.Appearance.Light -> text("Light", "浅色")
-                                        AppSettings.Appearance.Dark -> text("Dark", "深色")
-                                    }
-                                },
-                                onSelected = { onChange(settings.copy(appearance = it)) },
-                            )
-                        }
-                        SettingsDivider()
-                        SettingsRow(
-                            text("Accent", "强调色"),
-                            text("Choose the interface accent", "选择界面强调色"),
-                            inline = false,
-                        ) {
-                            SettingsSegmented(
-                                choices = AppSettings.Accent.entries,
-                                selected = settings.accent,
-                                label = { choice ->
-                                    when (choice) {
-                                        AppSettings.Accent.Black -> text("Black", "黑色")
-                                        AppSettings.Accent.Blue -> text("Blue", "蓝色")
-                                        AppSettings.Accent.Purple -> text("Purple", "紫色")
-                                        AppSettings.Accent.Green -> text("Green", "绿色")
-                                    }
-                                },
-                                onSelected = { onChange(settings.copy(accent = it)) },
-                            )
-                        }
-                        SettingsDivider()
-                        SettingsToggleRow(
-                            text("App haptics", "应用触感反馈"),
-                            text("Vibrate for important interactions", "重要交互时提供震动反馈"),
-                            settings.haptics,
-                        ) {
-                            onChange(settings.copy(haptics = it))
-                            if (it) haptic.play(HapticEffect.Selection)
-                        }
-                    }
-                }
-
-                item { SettingsSectionTitle(text("Preferences", "偏好设置")) }
-                item {
-                    SettingsGroup {
-                        SettingsRow(
-                            text("Time zone", "时区"),
-                            text("Used for routines and timestamps", "用于例行任务和时间戳"),
-                            inline = false,
-                        ) {
-                            SearchableTimeZoneSelector(
-                                selectedTimeZone = settings.timeZone,
-                                overrideTimeZone = settings.overrideTimeZone,
-                                detectedTimeZone = settings.detectedTimeZone,
-                                includeAutoDetect = true,
-                                useChinese = settings.language == AppSettings.Language.Chinese,
-                                style = SelectorFieldStyle.Settings,
-                                onSelectTimeZone = { zone, override ->
-                                    onChange(settings.copy(timeZone = zone, overrideTimeZone = override))
-                                },
-                            )
-                        }
                     }
                 }
 
