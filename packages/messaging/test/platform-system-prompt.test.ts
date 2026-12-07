@@ -129,6 +129,15 @@ describe("platform prompt integration", () => {
     expect((await prompt("user", false)).replyPreview).toBeUndefined();
   });
 
+  test("the bot takes a role the user asks for and claims to be human only to an owner who asked for that", () => {
+    const prompt = renderPlatformBaseSystemPrompt();
+    expect(prompt).toContain("friend, partner, or another character, say yes and stay in that role");
+    expect(prompt).toContain("tell them you are an AI, unless the owner has told you");
+    expect(prompt).toContain("never tell anyone else you are a real person");
+    expect(prompt).toContain("then your first sentence must say you are an AI");
+    expect(prompt).not.toContain("never narrate your feelings");
+  });
+
   test("goal guidance is part of the prompt only while goal management is on", () => {
     const heading = "## Native Outcomes";
     for (const automationRun of [undefined, AUTOMATION_RUN_INSTRUCTIONS]) {
