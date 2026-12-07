@@ -7,6 +7,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +38,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +52,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,9 +72,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
@@ -264,6 +275,16 @@ internal fun OutcomeOverviewTab(
                     Text(retryLabel)
                 }
             }
+            val metricsScroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+            val needsMeCount = overviewCount(queue.size)
+            val inProgressCount = overviewCount(progress.size + activeCount, data.goalsTruncated)
+            OverviewMetrics(
+                state = metricsScroll.state,
+                needsMe = needsMeCount,
+                inProgress = inProgressCount,
+                accepted = overviewCount(data.goals.count { it.status == "accepted" }, data.goalsTruncated),
+                total = overviewCount(data.goals.size, data.goalsTruncated),
+            )
             if (nothingAtAll) {
                 PullToRefreshBox(
                     isRefreshing = pullRefreshing,
@@ -273,6 +294,7 @@ internal fun OutcomeOverviewTab(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .nestedScroll(metricsScroll.nestedScrollConnection)
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.xs),
                     ) {
@@ -313,8 +335,8 @@ internal fun OutcomeOverviewTab(
                 val labels = sections.map { sectionLabel(it) }
                 val counts = sections.map { section ->
                     when (section) {
-                        OverviewSection.NeedsMe -> overviewCount(queue.size)
-                        OverviewSection.InProgress -> overviewCount(progress.size + activeCount, data.goalsTruncated)
+                        OverviewSection.NeedsMe -> needsMeCount
+                        OverviewSection.InProgress -> inProgressCount
                         OverviewSection.Upcoming -> overviewCount(upcoming.size)
                         OverviewSection.Completed -> overviewCount(completed.size + finishedCount)
                     }
@@ -337,7 +359,7 @@ internal fun OutcomeOverviewTab(
                 ) {
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().nestedScroll(metricsScroll.nestedScrollConnection),
                         key = { sections[it].ordinal },
                     ) { index ->
                     SectionPage {
@@ -403,6 +425,43 @@ internal fun OutcomeOverviewTab(
                 }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OverviewMetrics(
+    state: TopAppBarState,
+    needsMe: String,
+    inProgress: String,
+    accepted: String,
+    total: String,
+) {
+    val colors = SpatialTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .draggable(
+                state = rememberDraggableState { delta -> state.heightOffset += delta },
+                orientation = Orientation.Vertical,
+            )
+            .layout { measurable, constraints ->
+                val grid = measurable.measure(constraints)
+                state.heightOffsetLimit = -grid.height.toFloat()
+                val offset = state.heightOffset.roundToInt().coerceIn(-grid.height, 0)
+                layout(grid.width, grid.height + offset) { grid.placeRelative(0, offset) }
+            }
+            .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(SpatialSpacing.xs),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(SpatialSpacing.xs)) {
+            OutcomeMetricTile(localizedText("Needs me", "需要我处理"), needsMe, Icons.Outlined.Checklist, colors.warning, Modifier.weight(1f))
+            OutcomeMetricTile(localizedText("In progress", "进行中"), inProgress, Icons.Outlined.PlayCircle, colors.accent, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(SpatialSpacing.xs)) {
+            OutcomeMetricTile(localizedText("Accepted", "已验收"), accepted, Icons.Outlined.CheckCircle, colors.success, Modifier.weight(1f))
+            OutcomeMetricTile(localizedText("All goals", "全部目标"), total, Icons.Outlined.Flag, colors.textSecondary, Modifier.weight(1f))
         }
     }
 }
