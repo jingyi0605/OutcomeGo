@@ -169,9 +169,20 @@ const isLinkedSql = (ownerId: string) => Prisma.sql`
   ) END
 `;
 
-async function listPredicate(db: Db, ownerId: string, input: LibraryListInput) {
+export async function readLibraryHiddenBotIds(db: Db, ownerId: string): Promise<string[]> {
+  const row = await db.libraryPreferences.findUnique({
+    where: { ownerId },
+    select: { hiddenBotIds: true },
+  });
+  return row?.hiddenBotIds ?? [];
+}
+
+async function listPredicate(db: Db, ownerId: string, input: LibraryListInput, hiddenBotIds: readonly string[]) {
   const predicates = [ownerPredicate(ownerId)];
   if (input.botId) predicates.push(Prisma.sql`entry."botId" = ${input.botId}::uuid`);
+  else if (!input.outcomeId && hiddenBotIds.length > 0) {
+    predicates.push(Prisma.sql`(entry."botId" IS NULL OR NOT (entry."botId" = ANY(ARRAY[${Prisma.join(hiddenBotIds)}]::uuid[])))`);
+  }
   if (input.outcomeId) {
     const target = await db.outcome.findFirst({
       where: { id: input.outcomeId, ownerId },
@@ -229,7 +240,8 @@ export async function queryLibraryList(db: Db, ownerId: string, input: LibraryLi
   } catch {
     throw new ApiError(400, "invalid_library_cursor", "Invalid materials page cursor");
   }
-  const base = await listPredicate(db, ownerId, input);
+  const hiddenBotIds = await readLibraryHiddenBotIds(db, ownerId);
+  const base = await listPredicate(db, ownerId, input, hiddenBotIds);
   const isTrash = scope === "trash";
   const scopeWhere = scopes[scope];
   const time = sort === "created" ? Prisma.sql`entry."createdAt"` : sort === "opened"
@@ -276,12 +288,18 @@ export async function queryLibraryList(db: Db, ownerId: string, input: LibraryLi
     }) : null,
     facets,
     scopeCounts: counts[0]!,
+    hiddenBotIds,
   };
 }
 
 export async function queryLibraryRecent(db: Db, ownerId: string, limit: number): Promise<LibraryRecentResponse> {
+  const hiddenBotIds = await readLibraryHiddenBotIds(db, ownerId);
   const where: Prisma.LibraryEntryWhereInput = {
-    AND: [libraryOwnerFilter(ownerId), { OR: [{ kind: "file" }, { outcome: { status: "active" } }] }],
+    AND: [
+      libraryOwnerFilter(ownerId),
+      { OR: [{ kind: "file" }, { outcome: { status: "active" } }] },
+      ...(hiddenBotIds.length ? [{ OR: [{ botId: null }, { botId: { notIn: hiddenBotIds } }] }] : []),
+    ],
     trashedAt: null, lastOpenedAt: { not: null },
   };
   const [rows, total] = await Promise.all([

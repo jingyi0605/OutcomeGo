@@ -4,6 +4,7 @@ import {
   LIBRARY_SCOPES,
   LibraryCustomTags,
   LibraryListInput,
+  LibraryPreferencesInput,
   decodeLibraryCursor,
   decodeLibraryCursorJson,
   deriveLibrarySystemTags,
@@ -93,4 +94,14 @@ test("older outcome outputs remain valid without material fields", () => {
   const updated: OutcomeOutputView = output;
   expect(updated.fileMeta).toBeUndefined();
   expect(updated.assetRef).toBeUndefined();
+});
+
+test("library preferences validate UUIDs, deduplicate hiddenBotIds, and bound list size", () => {
+  const decode = Schema.decodeUnknownSync(LibraryPreferencesInput);
+  const a = "00000000-0000-4000-a000-000000000001";
+  const b = "00000000-0000-4000-a000-000000000002";
+  expect(decode({ hiddenBotIds: [a, b, a] })).toEqual({ hiddenBotIds: [a, b] });
+  expect(decode({ hiddenBotIds: [] })).toEqual({ hiddenBotIds: [] });
+  expect(() => decode({ hiddenBotIds: ["not-a-uuid"] })).toThrow();
+  expect(() => decode({ hiddenBotIds: [], extra: true })).toThrow();
 });

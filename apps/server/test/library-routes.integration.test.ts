@@ -357,4 +357,88 @@ describe.skipIf(!databaseUrl)("materials HTTP routes", () => {
     expect(await expectJson<{ assetRef: AssetRef }>(await post(alias), 200)).toEqual(byOutput);
     expect(await fixture.prisma.outcomeOutput.findUniqueOrThrow({ where: { id: legacy.id } })).toMatchObject({ assetRef: byOutput.assetRef });
   });
+
+  test("persists hidden bot preferences per owner and filters default list and recent views", async () => {
+    const hiddenBot = await fixture.bot("Night Bot");
+    const visibleBot = await fixture.bot("Visible Bot");
+    const userUpload = await upload("mine.pdf");
+    const hiddenDeliverable = await settleFiles({ "night-shot.png": "png bytes" });
+    await fixture.prisma.libraryEntry.updateMany({
+      where: { outcomeId: hiddenDeliverable.outcome.id },
+      data: { botId: hiddenBot.id },
+    });
+    const hiddenEntry = await fixture.prisma.libraryEntry.findFirstOrThrow({
+      where: { outcomeId: hiddenDeliverable.outcome.id, kind: "file" },
+    });
+    const visibleAsset = await fixture.asset("visible.png");
+    const visibleEntry = await fixture.prisma.libraryEntry.create({
+      data: {
+        ownerId: fixture.ownerId,
+        kind: "file",
+        sourceKind: "channel_message",
+        origin: "bot",
+        dedupeKey: `${fixture.marker}:visible-bot`,
+        title: "visible.png",
+        assetId: visibleAsset.assetId,
+        assetRef: visibleAsset,
+        fileName: visibleAsset.fileName,
+        mimeType: visibleAsset.mimeType,
+        byteSize: visibleAsset.byteSize,
+        systemTags: ["sys:image"],
+        botId: visibleBot.id,
+        lastOpenedAt: new Date("2026-12-07T02:00:00.000Z"),
+      },
+    });
+    await fixture.prisma.libraryEntry.update({
+      where: { id: hiddenEntry.id },
+      data: { lastOpenedAt: new Date("2026-12-07T03:00:00.000Z") },
+    });
+
+    expect(await expectJson<{ hiddenBotIds: string[] }>(await call("/library/preferences"), 200)).toEqual({
+      hiddenBotIds: [],
+    });
+    await expectError(
+      await call("/library/preferences", { method: "PUT", body: { hiddenBotIds: ["not-a-uuid"] } }),
+      400,
+      "invalid_request",
+    );
+
+    const saved = await expectJson<{ hiddenBotIds: string[] }>(
+      await call("/library/preferences", { method: "PUT", body: { hiddenBotIds: [hiddenBot.id, hiddenBot.id] } }),
+      200,
+    );
+    expect(saved).toEqual({ hiddenBotIds: [hiddenBot.id] });
+    expect(await expectJson<{ hiddenBotIds: string[] }>(await call("/library/preferences"), 200)).toEqual({
+      hiddenBotIds: [hiddenBot.id],
+    });
+    expect(
+      await expectJson<{ hiddenBotIds: string[] }>(await call("/library/preferences", { sessionId: otherSessionId }), 200),
+    ).toEqual({ hiddenBotIds: [] });
+
+    const allPage = await expectJson<LibraryListResponse>(await call(entriesPath), 200);
+    expect(allPage.hiddenBotIds).toEqual([hiddenBot.id]);
+    expect(allPage.items.map(item => item.id).sort()).toEqual([userUpload.item.id, visibleEntry.id].sort());
+    expect(allPage.scopeCounts.all).toBe(2);
+    expect(allPage.scopeCounts.bot_sent).toBe(1);
+    expect(allPage.scopeCounts.user_sent).toBe(1);
+    expect(allPage.facets.find(f => f.key === "sys:image")?.count).toBe(1);
+
+    const explicitBotPage = await expectJson<LibraryListResponse>(
+      await call(`${entriesPath}?botId=${hiddenBot.id}`),
+      200,
+    );
+    expect(explicitBotPage.items.map(item => item.id)).toEqual([hiddenEntry.id]);
+    expect(explicitBotPage.hiddenBotIds).toEqual([hiddenBot.id]);
+
+    const outcomePage = await expectJson<LibraryListResponse>(
+      await call(`${entriesPath}?outcomeId=${hiddenDeliverable.outcome.id}`),
+      200,
+    );
+    expect(outcomePage.items.map(item => item.id)).toContain(hiddenEntry.id);
+
+    const recent = await expectJson<LibraryRecentResponse>(await call(`${entriesPath}/recent`), 200);
+    expect(recent.items.map(item => item.id)).not.toContain(hiddenEntry.id);
+    expect(recent.items.map(item => item.id)).toContain(visibleEntry.id);
+    expect(recent.items.map(item => item.id)).toContain(userUpload.item.id);
+  });
 });
