@@ -704,6 +704,8 @@ internal fun BotAvatar(
                 bitmap = avatar,
                 contentDescription = conversation.title,
                 modifier = Modifier.size(size).clip(CircleShape),
+                // A portrait photo keeps its top, where the face usually is.
+                alignment = Alignment.TopCenter,
                 contentScale = ContentScale.Crop,
             )
         } else {
