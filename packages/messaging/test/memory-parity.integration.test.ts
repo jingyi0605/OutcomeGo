@@ -75,7 +75,9 @@ databaseTest(
       expect(first.prompt.memory.policy).toStartWith(
         "## Shared user memory\nUser memory: durable facts shared across every assistant this user runs."
       );
-      expect(first.prompt.memory.policy).toContain("\n\n## Memory\nMemory: durable facts you have learned about the user and their world.");
+      expect(first.prompt.memory.policy).toContain(
+        "\n\n## Memory\nMemory: durable facts you have learned about the user and their world (not your short bot description or your long-term identity and standing instructions, which belong in UpdateProfile)."
+      );
       expect(first.prompt.memory.policy).not.toContain("PARITY");
       expect(first.facts).toBe(first.prompt.memory.facts);
       expect(first.facts).toContain("- (learned 2020-01-02) [via Memory parity] Own shared PARITY fact.");
