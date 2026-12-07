@@ -196,9 +196,11 @@ describe("plugin work in the owner's queue", () => {
         ],
       }),
     });
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
     const row = workRows()[0]!;
     expect(row.textContent).toContain("确认是否保留旧字段");
     expect(row.querySelector('[data-plugin-agent="Claude Code"]')?.textContent).toBe("Claude Code");
+    expect(row.querySelector('[data-agent-icon="claude-code"]')).not.toBeNull();
   });
 });
 

@@ -19,6 +19,7 @@ import {
   type PluginActivityGroup,
 } from "./activity-state";
 import { waitingMinutes } from "./dashboard-state";
+import { PluginAgentBadge } from "./lazy-plugin-agent-badge";
 
 /**
  * Unified "In progress" / bot activity view. Cards while the list is short, one table past the owner's limit;
@@ -151,11 +152,6 @@ function PluginGroupTitle({ group }: { group: PluginActivityGroup }) {
   </>;
 }
 
-function PluginAgentTag({ agentType }: { agentType?: string }) {
-  if (!agentType?.trim()) return null;
-  return <span className="outcome-activity-agent-pill" data-plugin-agent={agentType} title={agentType}>{agentType}</span>;
-}
-
 function PluginActivityText({ item, showWorkspace, showAgentTag, text = pluginWorkCardText(item) }: {
   item: PluginWorkActivityItem;
   showWorkspace?: boolean;
@@ -165,7 +161,7 @@ function PluginActivityText({ item, showWorkspace, showAgentTag, text = pluginWo
   const { t, locale } = useI18n();
   const source = pluginWorkName(item.plugin);
   const titleNode = showAgentTag && item.agentType?.trim()
-    ? <span className="outcome-activity-title-row"><PluginAgentTag agentType={item.agentType} /><span className="outcome-activity-title" title={text.full}>{text.title}</span></span>
+    ? <span className="outcome-activity-title-row"><PluginAgentBadge agentType={item.agentType} /><span className="outcome-activity-title" title={text.full}>{text.title}</span></span>
     : <span className="outcome-activity-title" title={text.full}>{text.title}</span>;
   return <>
     {titleNode}
@@ -187,7 +183,7 @@ function PluginActivityCard({ item, showWorkspace }: { item: PluginWorkActivityI
     <div className="outcome-activity-card" title={text.full}>
       <span className="outcome-activity-head">
         <PluginStateBadge item={item} />
-        <PluginAgentTag agentType={item.agentType} />
+        <PluginAgentBadge agentType={item.agentType} />
         <Age at={item.lastActivityAt} />
       </span>
       <PluginActivityText item={item} text={text} showWorkspace={Boolean(showWorkspace)} />

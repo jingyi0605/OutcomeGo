@@ -434,6 +434,7 @@ const readLazyClosures = async () => {
       chatGoals: ["src/renderer/components/outcomego/outcomes/chat-goals.tsx"],
       outcomeExecutionCard: ["src/renderer/components/outcomego/outcomes/outcome-execution-card.tsx"],
       outcomeExecutionToolRow: ["src/renderer/components/outcomego/outcomes/execution-tool-row.tsx"],
+      pluginAgentBadge: ["src/renderer/components/outcomego/outcomes/dashboard/plugin-agent-badge.tsx"],
       groupTasksBottomSheet: ["src/renderer/components/outcomego/group-tasks-bottom-sheet.tsx"],
       workThreadNavigation: ["src/renderer/components/outcomego/work-thread-navigation.tsx"],
       attachmentStage: ["src/renderer/components/outcomego/attachment-stage.tsx"],

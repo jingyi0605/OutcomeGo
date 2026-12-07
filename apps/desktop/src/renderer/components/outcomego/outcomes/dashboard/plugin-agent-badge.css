@@ -1,0 +1,39 @@
+.outcome-activity-agent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 9rem;
+  flex-shrink: 1;
+  padding: 0 0.4375rem;
+  border: 0.5px solid color-mix(in srgb, var(--foreground) 14%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.7;
+  color: var(--foreground-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.outcome-activity-agent-pill[data-icon-only="true"] {
+  flex-shrink: 0;
+  justify-content: center;
+  min-height: 1.25rem;
+  padding: 0 0.3125rem;
+}
+.outcome-activity-agent-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+.outcome-activity-agent-icon[data-circular="true"] {
+  border-radius: 50%;
+}
+.outcome-activity-agent-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -155,14 +155,55 @@ describe("plugin work in activity", () => {
         }),
       });
       const active = section("In progress")!;
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
       const card = active.querySelector('[data-plugin-activity="plugin_work:目前本项目的bot机器人对话都"]')!;
       expect(card.textContent).toContain("Codex");
       expect(card.textContent).toContain("优化 DSH 会话标题与标签");
       expect(card.textContent).toContain("正在修改工作流与卡片样式");
       expect(card.querySelector('[data-plugin-agent="Codex"]')?.textContent).toBe("Codex");
+      expect(card.querySelector('[data-agent-icon="codex"]')).not.toBeNull();
       expect(card.querySelector('[title*="目前本项目的bot机器人对话都"]')).not.toBeNull();
+
+      const dshCard = active.querySelector('[data-plugin-activity="plugin_work:Second session"]')!;
+      expect(dshCard.querySelector('[data-agent-icon="dsh"]')).not.toBeNull();
     });
   }
+
+  test("PluginAgentBadge collapses to icon-only when container width is insufficient", async () => {
+    const { PluginAgentBadge } = await import("../src/renderer/components/outcomego/outcomes/dashboard/plugin-agent-badge");
+    let resizeCallback: (() => void) | undefined;
+    const originalResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      constructor(cb: () => void) { resizeCallback = cb; }
+      observe() {}
+      disconnect() {}
+    };
+    try {
+      host = dom.window.document.createElement("div");
+      dom.window.document.body.appendChild(host);
+      let clientWidth = 110;
+      let scrollWidth = 175;
+      Object.defineProperty(host, "clientWidth", { configurable: true, get: () => clientWidth });
+      Object.defineProperty(host, "scrollWidth", { configurable: true, get: () => scrollWidth });
+      root = createRoot(host);
+      await act(async () => {
+        root!.render(createElement(PluginAgentBadge, { agentType: "Claude Code" }));
+      });
+      const pill = host.querySelector('[data-plugin-agent="Claude Code"]')!;
+      expect(pill.getAttribute("data-icon-only")).toBe("true");
+      expect(pill.querySelector('[data-agent-icon="claude-code"]')).not.toBeNull();
+      expect(pill.textContent).toBe("");
+
+      clientWidth = 220;
+      scrollWidth = 220;
+      await act(async () => { resizeCallback?.(); });
+      expect(pill.getAttribute("data-icon-only")).toBeNull();
+      expect(pill.textContent).toBe("Claude Code");
+    } finally {
+      if (originalResizeObserver === undefined) Reflect.deleteProperty(globalThis, "ResizeObserver");
+      else (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
+    }
+  });
 
   test("stale status is shown by the workspace name and matching account only", async () => {
     const syncedAt = new Date(Date.now() - 12.5 * 60_000).toISOString();

@@ -38,6 +38,7 @@ import {
   type AttentionRow,
 } from "./dashboard-state";
 import { ActivitySection } from "./activity-section";
+import { PluginAgentBadge } from "./lazy-plugin-agent-badge";
 import { completedActivityItems, estimateInProgressRows, groupActivityByPlugin, isCompletedPluginWork, mergeInProgressItems, pluginWorkName, pluginWorkWorkspace, styleForActivity, visibleActivity } from "./activity-state";
 import { GoalFocusDetail, type GoalFocusClient } from "./goal-focus";
 import { QuickDecision } from "./quick-decision";
@@ -247,7 +248,7 @@ function PluginWorkRow({ item, onAcknowledge, acknowledging }: {
             <span className="outcome-dash-tag" data-zone={item.zone}>{t(reason)}</span>
             {` · ${source} · ${pluginWorkWorkspace(item)}`}
             {` · ${t(item.origin === "bot" ? "Started by a bot" : "Started outside OutcomeGo")}`}
-            {item.agentType && <>{" "}<span className="outcome-activity-agent-pill" data-plugin-agent={item.agentType}>{item.agentType}</span></>}
+            {item.agentType && <>{" "}<PluginAgentBadge agentType={item.agentType} /></>}
           </span>
           {!interrupted && detail && <span className="outcome-row-meta break-words">
             {detail}{` (${t("From {source}", { source })})`}

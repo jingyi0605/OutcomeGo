@@ -253,6 +253,7 @@ const lazyBudgets: Record<string, number> = {
   chatGoals: 185_000,
   outcomeExecutionCard: 65_000,
   outcomeExecutionToolRow: 8_000,
+  pluginAgentBadge: 50_000,
   groupTasksBottomSheet: 12_000,
   workThreadNavigation: 10_000,
   attachmentStage: 38_000,
