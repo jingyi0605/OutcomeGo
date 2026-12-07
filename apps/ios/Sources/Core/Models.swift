@@ -174,6 +174,11 @@ public struct Message: Codable, Identifiable, Sendable, Hashable {
     return content
   }
 
+  public var replyQuoteText: String {
+    if !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return content }
+    return attachments.map(\.fileName).joined(separator: ", ")
+  }
+
   private static func repeatsAttachmentFileNames(_ text: String, assets: [Asset]) -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return true }

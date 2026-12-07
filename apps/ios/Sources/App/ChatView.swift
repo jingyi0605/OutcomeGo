@@ -733,6 +733,14 @@ struct MessageRow: View {
       }
     }.modifier(SystemMessageContext(message: message, channel: channel))
   }
+  private var attachmentRows: some View {
+    let hold: (() -> Void)? = viewOnly ? nil : { openActions() }
+    return ForEach(message.attachments, id: \.self) { asset in
+      AttachmentView(asset: asset, channelID: channel.id, messageID: message.id,
+        onHold: hold)
+        .gesture(replyGesture)
+    }
+  }
   private var bubbleContent: some View {
     HStack(alignment: .bottom, spacing: 0) {
       if message.isUser { Spacer(minLength: 44) }
@@ -781,13 +789,11 @@ struct MessageRow: View {
                 : NativePalette.assistant,
               in: RoundedRectangle(cornerRadius: 24))
           }
-          ForEach(message.attachments, id: \.self) {
-            AttachmentView(asset: $0, channelID: channel.id, messageID: message.id)
-          }
         }.highPriorityGesture(
           LongPressGesture(minimumDuration: 0.45).onEnded { _ in openActions() }
         )
         .gesture(replyGesture)
+        attachmentRows
         // Native form controls own their taps, drags and text-selection holds.
         // A system context menu supplies message actions on the card itself.
         RichMessageCard(message: message).allowsHitTesting(!viewOnly).contextMenu {
@@ -1135,6 +1141,7 @@ struct MessageReplyQuote: View {
   var onOpen: (() -> Void)?
   var body: some View {
     let original = store.messages(channelID).first(where: { $0.id == replyID })
+    let quote = original?.replyQuoteText ?? L10n.text("View original message")
       Button {
         if let onOpen { onOpen(); return }
         Task {
@@ -1148,15 +1155,14 @@ struct MessageReplyQuote: View {
       } label: {
         HStack(spacing: 5) {
           Image(systemName: "arrow.turn.up.right").font(.system(size: 10))
-          Text(original.map { $0.content.isEmpty ? L10n.text("Attachment") : $0.content }
-            ?? "View original message").font(.system(size: 12)).lineLimit(1)
+          Text(quote.isEmpty ? L10n.text("Attachment") : quote).font(.system(size: 12)).lineLimit(1)
         }.padding(.horizontal, 10).padding(.vertical, 5)
           .foregroundStyle(NativePalette.chatMuted)
           .background(NativePalette.surface.opacity(0.5), in: Capsule())
           .overlay(Capsule().strokeBorder(NativePalette.separator, lineWidth: 0.5))
           .frame(maxWidth: 328, alignment: .trailing)
       }.buttonStyle(.plain).accessibilityIdentifier("reply-quote-" + ownerID)
-        .accessibilityLabel("Reply to: " + (original?.displayContent ?? "View original message"))
+        .accessibilityLabel("Reply to: " + quote)
   }
 }
 

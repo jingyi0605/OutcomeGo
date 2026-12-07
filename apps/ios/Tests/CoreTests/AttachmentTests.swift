@@ -60,6 +60,9 @@ final class AttachmentTests: XCTestCase {
     XCTAssertEqual(message.displayContent, "")
     message.content = "   "
     XCTAssertEqual(message.displayContent, "")
+    XCTAssertEqual(message.replyQuoteText, "Photo.png, report.pdf")
+    message.content = "See both files"
+    XCTAssertEqual(message.replyQuoteText, "See both files")
   }
 
   func testTemplateExportUsesPortableRecipeWithoutAccountData() throws {

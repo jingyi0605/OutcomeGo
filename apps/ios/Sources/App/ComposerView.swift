@@ -239,7 +239,7 @@ struct ComposerView: View {
         if !focusedReply, let reply = draft.replyTo {
           HStack(spacing: 7) {
             Image(systemName: "arrowshape.turn.up.left").font(.system(size: 12))
-            Text(store.messages(channel.id).first { $0.id == reply }?.content ?? L10n.text("Message")).font(
+            Text(store.messages(channel.id).first { $0.id == reply }?.replyQuoteText ?? L10n.text("Message")).font(
               .system(size: 13)
             ).lineLimit(1)
             Spacer(minLength: 0)
