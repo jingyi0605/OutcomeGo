@@ -57,6 +57,8 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -90,6 +92,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,6 +150,9 @@ internal fun OutcomeLibraryTab(
     var debouncedQuery by rememberSaveable { mutableStateOf("") }
     var selectedTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedBotId by rememberSaveable { mutableStateOf<String?>(null) }
+    var hiddenBotIds by remember(gateway) { mutableStateOf<List<String>>(emptyList()) }
+    var preferencesInFlight by remember(gateway) { mutableStateOf(0) }
+    var preferencesSequence by remember(gateway) { mutableStateOf(0) }
     var sort by rememberSaveable { mutableStateOf(LibrarySort.Recent) }
 
     var page by remember(gateway) { mutableStateOf<LibraryListPage?>(null) }
@@ -210,6 +216,9 @@ internal fun OutcomeLibraryTab(
                     unavailable = true
                     page = null
                 } else {
+                    if (preferencesInFlight == 0) {
+                        hiddenBotIds = next.hiddenBotIds
+                    }
                     scopeCounts = next.scopeCounts
                     page = if (more && page != null) {
                         next.copy(items = (page!!.items + next.items).distinctBy { it.id })
@@ -240,6 +249,35 @@ internal fun OutcomeLibraryTab(
 
     LaunchedEffect(gateway, selectedScope, debouncedQuery, selectedTags, selectedBotId, sort, refreshVersion) {
         load(more = false)
+    }
+
+    fun persistHiddenBots(next: List<String>, unselectBotId: String? = null) {
+        val previous = hiddenBotIds
+        val sequence = ++preferencesSequence
+        preferencesInFlight++
+        actionError = null
+        hiddenBotIds = next
+        scope.launch {
+            gateway.updateLibraryPreferences(next).fold(
+                onSuccess = { saved ->
+                    if (sequence == preferencesSequence) {
+                        hiddenBotIds = saved.hiddenBotIds
+                        if (unselectBotId != null && selectedBotId == unselectBotId) {
+                            selectedBotId = null
+                        } else {
+                            load(more = false)
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    if (sequence == preferencesSequence) {
+                        hiddenBotIds = previous
+                        actionError = err.message ?: updateErrorText
+                    }
+                },
+            )
+            preferencesInFlight--
+        }
     }
 
     suspend fun resolveAndDownloadFile(entry: LibraryEntry): Result<Attachment> {
@@ -466,6 +504,19 @@ internal fun OutcomeLibraryTab(
                         bots = mergedBots,
                         selectedBotId = selectedBotId,
                         onBotChange = { selectedBotId = it },
+                        hiddenBotIds = hiddenBotIds,
+                        onToggleHiddenBot = { targetBotId ->
+                            val isHidden = targetBotId in hiddenBotIds
+                            val next = if (isHidden) {
+                                hiddenBotIds.filterNot { it == targetBotId }
+                            } else {
+                                hiddenBotIds + targetBotId
+                            }
+                            persistHiddenBots(next, unselectBotId = if (isHidden) null else targetBotId)
+                        },
+                        onShowAllBots = {
+                            if (hiddenBotIds.isNotEmpty()) persistHiddenBots(emptyList())
+                        },
                         facets = page?.facets.orEmpty(),
                         selectedTags = selectedTags,
                         onToggleTag = { tag ->
@@ -776,6 +827,9 @@ private fun LibraryFilterStrip(
     bots: List<OutcomeBotOption>,
     selectedBotId: String?,
     onBotChange: (String?) -> Unit,
+    hiddenBotIds: List<String>,
+    onToggleHiddenBot: (String) -> Unit,
+    onShowAllBots: () -> Unit,
     facets: List<LibraryTagFacet>,
     selectedTags: List<String>,
     onToggleTag: (String) -> Unit,
@@ -828,8 +882,9 @@ private fun LibraryFilterStrip(
         }
 
         // Bot dropdown pill
-        if (bots.isNotEmpty()) {
+        if (bots.isNotEmpty() || hiddenBotIds.isNotEmpty()) {
             val activeBotName = bots.firstOrNull { it.id == selectedBotId }?.name
+            val hiddenSet = remember(hiddenBotIds) { hiddenBotIds.toSet() }
             Box {
                 LibraryControlPill(
                     label = activeBotName ?: localizedText("All Bots", "全部机器人"),
@@ -850,13 +905,60 @@ private fun LibraryFilterStrip(
                             onBotChange(null)
                         },
                     )
-                    bots.forEach { bot ->
+                    if (hiddenBotIds.isNotEmpty()) {
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    bot.name,
-                                    fontWeight = if (bot.id == selectedBotId) FontWeight.SemiBold else FontWeight.Normal,
+                                    localizedText("Show all bots", "显示全部机器人"),
+                                    color = colors.accent,
                                 )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.Visibility,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            onClick = {
+                                onShowAllBots()
+                            },
+                        )
+                    }
+                    if (bots.isNotEmpty()) {
+                        HorizontalDivider()
+                    }
+                    bots.forEach { bot ->
+                        val isHidden = bot.id in hiddenSet
+                        val toggleDesc = if (isHidden) {
+                            localizedText("Show ${bot.name} attachments", "显示「${bot.name}」的附件")
+                        } else {
+                            localizedText("Hide ${bot.name} attachments", "不显示「${bot.name}」的附件")
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = bot.name,
+                                    fontWeight = if (bot.id == selectedBotId) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isHidden) colors.textTertiary else colors.textPrimary,
+                                    textDecoration = if (isHidden) TextDecoration.LineThrough else null,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { onToggleHiddenBot(bot.id) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = toggleDesc,
+                                        tint = if (isHidden) colors.textSecondary else colors.textTertiary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             },
                             onClick = {
                                 botMenuOpen = false

@@ -572,6 +572,11 @@ interface FeatureGateway {
 
     suspend fun recentLibraryEntries(limit: Int = 15): Result<LibraryRecentPage?> = Result.success(null)
 
+    suspend fun getLibraryPreferences(): Result<LibraryPreferences?> = Result.success(null)
+
+    suspend fun updateLibraryPreferences(hiddenBotIds: List<String>): Result<LibraryPreferences> =
+        Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
+
     suspend fun materializeLibraryEntry(entryId: String): Result<LibraryEntry> =
         Result.failure(UnsupportedOperationException("Document Library is not available for this session."))
 

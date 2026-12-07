@@ -107,6 +107,27 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
         }
     }.onFailure { if (it is CancellationException) throw it }
 
+    override suspend fun getLibraryPreferences(): Result<LibraryPreferences?> = runCatching {
+        try {
+            mobileJson.decodeFromJsonElement(
+                LibraryPreferences.serializer(),
+                client.request(HttpMethod.GET, "/api/library/preferences"),
+            )
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun updateLibraryPreferences(hiddenBotIds: List<String>): Result<LibraryPreferences> = runCatching {
+        val body = buildJsonObject {
+            put("hiddenBotIds", JsonArray(hiddenBotIds.distinct().map { JsonPrimitive(it) }))
+        }
+        mobileJson.decodeFromJsonElement(
+            LibraryPreferences.serializer(),
+            client.request(HttpMethod.PUT, "/api/library/preferences", body),
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
     override suspend fun materializeLibraryEntry(entryId: String): Result<LibraryEntry> = runCatching {
         mobileJson.decodeFromJsonElement(
             LibraryEntry.serializer(),
