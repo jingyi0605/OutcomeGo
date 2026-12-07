@@ -475,7 +475,6 @@ fun OutcomeGoApp(
                     }
                     val routinesState = botId?.let { state.features.routinesByBotId[it] ?: FeatureLoadState.Loading }
                     val libraryState = state.features.libraryByChannelId[id]
-                    val shareLabel = localizedText("Share bot", "分享机器人")
                     BotDetailsScreen(
                         conversation = conversation,
                         routinesState = routinesState,
@@ -508,19 +507,6 @@ fun OutcomeGoApp(
                         loadInferenceCatalog = appViewModel::loadServerInferenceSettings,
                         onUpdateModel = appViewModel::setBotModel,
                         onOpenImageGenerationSettings = { navController.navigate(IMAGE_GENERATION) },
-                        onShare = {
-                            conversation?.let {
-                                context.startActivity(
-                                    Intent.createChooser(
-                                        Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, it.title)
-                                        },
-                                        shareLabel,
-                                    ),
-                                )
-                            }
-                        },
                     )
                 }
                 spatialComposable(CREATE) {
