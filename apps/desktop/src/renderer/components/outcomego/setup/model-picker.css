@@ -167,7 +167,7 @@
   --setup-line: var(--border);
   --setup-card: var(--popover);
   --setup-panel: var(--popover);
-  width: 250px;
+  width: 100%;
 }
 .setup-picker.setup-picker-settings {
   max-width: 100%;
