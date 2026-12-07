@@ -12,13 +12,28 @@ class TrayFixture extends EventEmitter {
   destroy() {}
   setContextMenu() {}
 }
+let notificationSupported = true;
+let notificationShowError: Error | null = null;
+let lastNotification: NotificationFixture | null = null;
+class NotificationFixture extends EventEmitter {
+  shown = false;
+  static isSupported() { return notificationSupported; }
+  constructor(readonly options: Record<string, unknown>) {
+    super();
+    lastNotification = this;
+  }
+  show() {
+    if (notificationShowError) throw notificationShowError;
+    this.shown = true;
+  }
+}
 mock.module("electron", () => ({
   Menu: { buildFromTemplate: (items: MenuItemConstructorOptions[]) => items },
   nativeImage: { createFromPath: () => ({ isEmpty: () => false, setTemplateImage: () => undefined }) },
-  Notification: class {},
+  Notification: NotificationFixture,
   Tray: TrayFixture,
 }));
-const { createTray } = await import("../src/main/tray");
+const { createTray, warnOnClose } = await import("../src/main/tray");
 
 test.each(["darwin", "win32"] as const)("tray click opens the window and right click displays commands on %s", platform => {
   popUpContextMenu.mockClear();
@@ -94,4 +109,30 @@ test("local right-click waits for quick refresh before popping up menu and falls
   });
   expect(menu.find((item) => item.label === "打开日志目录")?.click).toBe(logsFolder);
   tray.destroy();
+});
+
+test("warnOnClose shows tray notice and safely drops errors without throwing", () => {
+  notificationSupported = true;
+  notificationShowError = null;
+  lastNotification = null;
+  const open = mock(() => undefined);
+  expect(warnOnClose("zh-CN", open)).toBe(true);
+  expect(lastNotification?.shown).toBe(true);
+  lastNotification?.emit("click");
+  expect(open).toHaveBeenCalledTimes(1);
+
+  const originalError = console.error;
+  const logged: unknown[][] = [];
+  console.error = (...args: unknown[]) => {
+    logged.push(args);
+  };
+  try {
+    notificationShowError = new Error("Simulated toast failure");
+    expect(warnOnClose("en-US", open)).toBe(false);
+    expect(logged.length).toBeGreaterThanOrEqual(1);
+    expect(String(logged[0]?.[0])).toContain("tray-close");
+  } finally {
+    notificationShowError = null;
+    console.error = originalError;
+  }
 });

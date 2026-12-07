@@ -1,7 +1,8 @@
-import { Menu, nativeImage, Notification, Tray, type MenuItemConstructorOptions } from "electron";
+import { Menu, nativeImage, Tray, type MenuItemConstructorOptions } from "electron";
 import { join } from "node:path";
 import type { Locale } from "@outcomego/contracts/localization";
 import { localServiceTranslations } from "../renderer/lib/local-service-catalog";
+import { showNativeNotification } from "./native-notification";
 import { buildTrayMenu, type TrayMenuAction, type TrayMenuState } from "./tray-menu";
 
 const translate = (locale: Locale, key: string) =>
@@ -113,16 +114,19 @@ export const createTray = (options: {
 };
 
 export const warnOnClose = (locale: Locale, open: () => void): boolean => {
-  if (!Notification.isSupported()) return false;
-  const notice = new Notification({
-    title: "OutcomeGo",
-    silent: true,
-    body: translate(
-      locale,
-      "OutcomeGo is still running. Open or quit it from the tray icon."
-    ),
+  const notice = showNativeNotification({
+    context: "tray-close",
+    options: {
+      title: "OutcomeGo",
+      silent: true,
+      body: translate(
+        locale,
+        "OutcomeGo is still running. Open or quit it from the tray icon."
+      ),
+    },
+    configure: (notification) => {
+      notification.on("click", open);
+    },
   });
-  notice.on("click", open);
-  notice.show();
-  return true;
+  return notice !== null;
 };
