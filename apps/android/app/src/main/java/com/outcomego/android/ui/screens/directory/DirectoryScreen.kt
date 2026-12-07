@@ -6,9 +6,16 @@ import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,10 +38,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,10 +55,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.outcomego.android.R
 import com.outcomego.android.data.Conversation
 import com.outcomego.android.data.SearchResult
@@ -67,6 +83,7 @@ import com.outcomego.android.ui.designsystem.SpatialAmbientCanvas
 import com.outcomego.android.ui.designsystem.SpatialGlassBackdropProvider
 import com.outcomego.android.ui.designsystem.SpatialGlassSurface
 import com.outcomego.android.ui.designsystem.SpatialIconOrb
+import com.outcomego.android.ui.designsystem.SpatialRadii
 import com.outcomego.android.ui.designsystem.SpatialSpacing
 import com.outcomego.android.ui.designsystem.SpatialTheme
 import com.outcomego.android.ui.designsystem.rememberSpatialGlassBackdrop
@@ -75,6 +92,7 @@ import com.outcomego.android.ui.groupConversations
 import com.outcomego.features.HapticEffect
 import com.outcomego.features.LocalAppHaptics
 import com.outcomego.features.localizedText
+import com.outcomego.platform.UpdateIndicatorState
 
 @Composable
 internal fun DirectoryScreen(
@@ -97,8 +115,11 @@ internal fun DirectoryScreen(
     onToggleSection: (String?) -> Unit,
     onOutcomes: (() -> Unit)? = null,
     hasPendingOutcomes: Boolean = false,
+    updateIndicator: UpdateIndicatorState = UpdateIndicatorState(),
+    onOpenUpdates: () -> Unit = {},
 ) {
     var searchVisible by remember { mutableStateOf(false) }
+    var dismissedTipKey by rememberSaveable { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var searchFilter by remember { mutableStateOf(SearchFilter.All) }
     var rowMenuId by remember { mutableStateOf<String?>(null) }
@@ -115,7 +136,20 @@ internal fun DirectoryScreen(
     val pinnedRows = grouped.pinned
     val unassignedRows = grouped.unassigned
     val showSectionHeadings = grouped.showUnassignedHeading
-    val settingsLabel = localizedText("Settings", "设置")
+    val settingsLabel = if (updateIndicator.hasAnyUpdate) {
+        localizedText(
+            "Settings, ${updateIndicator.tipLabel(false)}",
+            "设置，${updateIndicator.tipLabel(true)}",
+        )
+    } else {
+        localizedText("Settings", "设置")
+    }
+    val updateTipText = localizedText(
+        updateIndicator.tipLabel(false),
+        updateIndicator.tipLabel(true),
+    )
+    val dismissTipLabel = localizedText("Dismiss update tip", "关闭更新提示")
+    val showUpdateTipBubble = updateIndicator.hasAnyUpdate && dismissedTipKey != updateIndicator.tipKey
     val closeSearch = {
         keyboardController?.hide()
         searchVisible = false
@@ -397,46 +431,167 @@ internal fun DirectoryScreen(
                             onClose = closeSearch,
                         )
                     } else {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                .navigationBarsPadding(),
                         ) {
-                            SpatialGlassSurface(
-                                tier = GlassTier.Floating,
-                                shape = CircleShape,
-                                shadowElevation = 6.dp,
-                                onClick = onSettings,
-                                hapticEffect = HapticEffect.Selection,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .semantics { contentDescription = settingsLabel },
+                            AnimatedVisibility(
+                                visible = showUpdateTipBubble,
+                                enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                                exit = fadeOut() + scaleOut(targetScale = 0.92f),
+                                modifier = Modifier.padding(start = SpatialSpacing.md, end = SpatialSpacing.md),
                             ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        accountName.take(1).uppercase().ifBlank { "O" },
-                                        color = colors.textPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.titleMedium,
-                                    )
-                                }
+                                SettingsUpdateTipBubble(
+                                    label = updateTipText,
+                                    isUpdating = updateIndicator.isUpdating,
+                                    dismissLabel = dismissTipLabel,
+                                    onClick = {
+                                        haptic.play(HapticEffect.Selection)
+                                        onOpenUpdates()
+                                    },
+                                    onDismiss = {
+                                        haptic.play(HapticEffect.Light)
+                                        dismissedTipKey = updateIndicator.tipKey
+                                    },
+                                )
                             }
-                            FloatingSearchBar(
-                                onClick = { searchVisible = true },
-                                modifier = Modifier.weight(1f),
-                            )
-                            SpatialIconOrb(
-                                icon = ImageVector.vectorResource(R.drawable.ic_plugins),
-                                contentDescription = localizedText("Plugins", "插件"),
-                                onClick = onPlugins,
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(modifier = Modifier.size(44.dp)) {
+                                    SpatialGlassSurface(
+                                        tier = GlassTier.Floating,
+                                        shape = CircleShape,
+                                        shadowElevation = 6.dp,
+                                        onClick = onSettings,
+                                        hapticEffect = HapticEffect.Selection,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .semantics { contentDescription = settingsLabel },
+                                    ) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                accountName.take(1).uppercase().ifBlank { "O" },
+                                                color = colors.textPrimary,
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = MaterialTheme.typography.titleMedium,
+                                            )
+                                        }
+                                    }
+                                    if (updateIndicator.hasAnyUpdate) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(if (updateIndicator.isUpdating) colors.accent else colors.danger)
+                                                .border(1.5.dp, colors.canvasBase, CircleShape)
+                                                .testTag("settings-update-badge"),
+                                        )
+                                    }
+                                }
+                                FloatingSearchBar(
+                                    onClick = { searchVisible = true },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                SpatialIconOrb(
+                                    icon = ImageVector.vectorResource(R.drawable.ic_plugins),
+                                    contentDescription = localizedText("Plugins", "插件"),
+                                    onClick = onPlugins,
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsUpdateTipBubble(
+    label: String,
+    isUpdating: Boolean,
+    dismissLabel: String,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = SpatialTheme.colors
+    val containerColor = colors.glassOverlay
+    val borderColor = colors.glassBorderStart
+    val accentColor = if (isUpdating) colors.accent else colors.danger
+
+    Column(
+        horizontalAlignment = Alignment.Start,
+        modifier = Modifier.testTag("settings-update-tip-bubble"),
+    ) {
+        Row(
+            modifier = Modifier
+                .shadow(elevation = 8.dp, shape = RoundedCornerShape(SpatialRadii.pill), clip = false)
+                .clip(RoundedCornerShape(SpatialRadii.pill))
+                .background(containerColor)
+                .border(0.75.dp, borderColor, RoundedCornerShape(SpatialRadii.pill))
+                .clickable(onClick = onClick)
+                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ArrowUpward,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss)
+                    .semantics { contentDescription = dismissLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = null,
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+        // Center the 10.dp pointer directly over the 44.dp settings orb (17.dp + 5.dp = 22.dp).
+        Canvas(
+            modifier = Modifier
+                .padding(start = 17.dp)
+                .size(width = 10.dp, height = 6.dp),
+        ) {
+            val pointer = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(size.width, 0f)
+                lineTo(size.width / 2f, size.height)
+                close()
+            }
+            drawPath(path = pointer, color = containerColor)
         }
     }
 }

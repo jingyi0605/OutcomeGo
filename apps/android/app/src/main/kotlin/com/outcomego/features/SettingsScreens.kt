@@ -75,7 +75,7 @@ import com.outcomego.android.ui.designsystem.SpatialSpacing
 import com.outcomego.android.ui.designsystem.SpatialTheme
 import com.outcomego.mobile.network.ProviderSnapshot
 import com.outcomego.mobile.network.ProviderState
-import com.outcomego.platform.AndroidUpdateState
+import com.outcomego.platform.UpdateIndicatorState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
@@ -88,12 +88,10 @@ fun SettingsScreen(
     networkSharing: ProviderSnapshot,
     onToggleNetworkSharing: (Boolean) -> Unit,
     onNetworkSharingDetails: () -> Unit,
-    androidUpdateState: AndroidUpdateState,
-    onCheckForAndroidUpdate: () -> Unit,
-    onDownloadAndroidUpdate: () -> Unit,
-    onInstallAndroidUpdate: () -> Unit,
-    androidUpdateChannel: String,
-    onSetAndroidUpdateChannel: (String) -> Unit,
+    androidVersion: String,
+    serverVersion: String?,
+    updateIndicator: UpdateIndicatorState,
+    onUpdates: () -> Unit,
     onChange: (AppSettings) -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
@@ -304,19 +302,26 @@ fun SettingsScreen(
                             text("Web search and page fetching", "网络搜索和网页抓取"),
                             onWebProviders,
                         )
-                        SettingsDivider()
-                        AndroidUpdateRow(
-                            state = androidUpdateState,
-                            text = text,
-                            onCheck = onCheckForAndroidUpdate,
-                            onDownload = onDownloadAndroidUpdate,
-                            onInstall = onInstallAndroidUpdate,
-                        )
-                        SettingsDivider()
-                        UpdateChannelRow(
-                            channel = androidUpdateChannel,
-                            onSetChannel = onSetAndroidUpdateChannel,
-                            text = text,
+                    }
+                }
+
+                item { SettingsSectionTitle(text("Updates", "更新")) }
+                item {
+                    SettingsGroup {
+                        UpdatesSettingsEntryRow(
+                            title = text("App and server updates", "应用与服务端更新"),
+                            description = updateIndicator.settingsSummary(
+                                currentAppVersion = androidVersion,
+                                currentServerVersion = serverVersion,
+                                useChinese = language == AppSettings.Language.Chinese,
+                            ),
+                            badgeLabel = if (updateIndicator.hasAnyUpdate) {
+                                updateIndicator.badgeLabel(language == AppSettings.Language.Chinese)
+                            } else {
+                                null
+                            },
+                            isUpdating = updateIndicator.isUpdating,
+                            onClick = onUpdates,
                         )
                     }
                 }
@@ -451,11 +456,12 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsHeader(
+internal fun SettingsHeader(
     title: String,
     subtitle: String,
     backLabel: String,
     onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -484,6 +490,7 @@ private fun SettingsHeader(
                 color = SpatialTheme.colors.textSecondary,
             )
         }
+        trailing?.invoke()
     }
 }
 
@@ -550,160 +557,56 @@ private fun AccountSettingsRow(
 }
 
 @Composable
-private fun AndroidUpdateRow(
-    state: AndroidUpdateState,
-    text: (String, String) -> String,
-    onCheck: () -> Unit,
-    onDownload: () -> Unit,
-    onInstall: () -> Unit,
+private fun UpdatesSettingsEntryRow(
+    title: String,
+    description: String,
+    badgeLabel: String?,
+    isUpdating: Boolean,
+    onClick: () -> Unit,
 ) {
-    val (title, description, action, enabled, onClick) = when (state) {
-        AndroidUpdateState.Idle -> UpdateRowContent(
-            text("Android app", "Android 应用"),
-            text("Check GitHub for a signed update.", "检查 GitHub 上是否有已签名更新。"),
-            text("Check for updates", "检查更新"),
-            true,
-            onCheck,
-        )
-        AndroidUpdateState.Checking -> UpdateRowContent(
-            text("Checking for updates", "正在检查更新"),
-            text("Verifying the signed GitHub release manifest.", "正在验证 GitHub 已签名发布清单。"),
-            text("Checking…", "检查中…"),
-            false,
-            {},
-        )
-        is AndroidUpdateState.Available -> UpdateRowContent(
-            text("Update available", "有可用更新"),
-            text("OutcomeGo ${state.manifest.version} is ready to download.", "OutcomeGo ${state.manifest.version} 已准备下载。"),
-            text("Download", "下载"),
-            true,
-            onDownload,
-        )
-        is AndroidUpdateState.Downloading -> UpdateRowContent(
-            text("Downloading update", "正在下载更新"),
-            text("The APK is verified before it can be installed.", "APK 会在安装前完成验证。"),
-            state.progress?.let { "$it%" } ?: text("Downloading…", "下载中…"),
-            false,
-            {},
-        )
-        is AndroidUpdateState.Ready -> UpdateRowContent(
-            text("Update ready", "更新已准备好"),
-            text("Install OutcomeGo ${state.manifest.version}.", "安装 OutcomeGo ${state.manifest.version}。"),
-            text("Install", "安装"),
-            true,
-            onInstall,
-        )
-        is AndroidUpdateState.NeedsInstallPermission -> UpdateRowContent(
-            text("Allow APK installs", "允许安装 APK"),
-            text("Allow installs from OutcomeGo, then tap Install again.", "允许 OutcomeGo 安装应用，然后再次点击安装。"),
-            text("Allow installs", "允许安装"),
-            true,
-            onInstall,
-        )
-        is AndroidUpdateState.Installing -> UpdateRowContent(
-            text("Installing update", "正在安装更新"),
-            text("Android will finish the installation in its system installer.", "Android 将在系统安装器中完成安装。"),
-            text("Installing…", "安装中…"),
-            false,
-            {},
-        )
-        is AndroidUpdateState.UpToDate -> UpdateRowContent(
-            text("You're up to date", "已是最新版本"),
-            text("Installed version ${state.currentVersion}.", "当前版本 ${state.currentVersion}。"),
-            text("Check again", "再次检查"),
-            true,
-            onCheck,
-        )
-        AndroidUpdateState.NoRelease -> UpdateRowContent(
-            text("No release available", "暂无可用版本"),
-            text("No Android release is available for this channel yet.", "此通道暂未发布 Android 版本。"),
-            text("Check again", "再次检查"),
-            true,
-            onCheck,
-        )
-        is AndroidUpdateState.Error -> UpdateRowContent(
-            text("Update check failed", "更新检查失败"),
-            state.message,
-            text("Retry", "重试"),
-            true,
-            onCheck,
-        )
-    }
-
-    SettingsRow(title, description, inline = false) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            if (state is AndroidUpdateState.Downloading) {
-                LinearProgressIndicator(
-                    progress = { (state.progress ?: 0) / 100f },
-                    modifier = Modifier.fillMaxWidth().clip(CircleShape),
-                )
-                Spacer(Modifier.height(8.dp))
+    val haptic = LocalAppHaptics.current
+    val colors = SpatialTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable {
+                haptic.play(HapticEffect.Light)
+                onClick()
             }
-            SpatialPrimaryButton(
-                label = action,
-                onClick = onClick,
-                enabled = enabled,
-                loading = state is AndroidUpdateState.Checking || state is AndroidUpdateState.Installing,
-            )
-        }
-    }
-}
-
-private data class UpdateRowContent(
-    val title: String,
-    val description: String,
-    val action: String,
-    val enabled: Boolean,
-    val onClick: () -> Unit,
-)
-
-@Composable
-private fun UpdateChannelRow(
-    channel: String,
-    onSetChannel: (String) -> Unit,
-    text: (String, String) -> String,
-) {
-    val isBeta = channel == "beta"
-    SettingsRow(
-        title = text("Update channel", "更新通道"),
-        description = if (isBeta)
-            text("Receive beta pre-releases and stable updates.", "接收 Beta 预发布版本和稳定更新。")
-        else
-            text("Only receive stable releases.", "仅接收稳定版更新。"),
-        inline = true,
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .background(
-                    MaterialTheme.colorScheme.surfaceVariant,
-                    RoundedCornerShape(8.dp),
-                )
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            listOf("stable" to text("Stable", "稳定版"), "beta" to text("Beta", "开发版")).forEach { (ch, label) ->
-                val selected = channel == ch
+        SettingsRowText(title, description, Modifier.weight(1f))
+        if (badgeLabel != null) {
+            val badgeTint = if (isUpdating) colors.accent else colors.danger
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(SpatialRadii.pill))
+                    .background(badgeTint.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.surface
-                            else Color.Transparent,
-                        )
-                        .clickable { if (!selected) onSetChannel(ch) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) SpatialTheme.colors.textPrimary
-                        else SpatialTheme.colors.textSecondary,
-                    )
-                }
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(badgeTint),
+                )
+                Text(
+                    text = badgeLabel,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeTint,
+                )
             }
         }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.textTertiary,
+        )
     }
 }
 

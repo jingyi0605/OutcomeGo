@@ -113,6 +113,7 @@ import com.outcomego.features.Routine
 import com.outcomego.features.RoutineEditorScreen
 import com.outcomego.features.RoutinesScreen
 import com.outcomego.features.SettingsScreen
+import com.outcomego.features.UpdatesScreen
 import com.outcomego.features.VoiceSettingsScreen
 import com.outcomego.features.WebProviderSettingsScreen
 import com.outcomego.features.BotImageGenerationEntry
@@ -121,6 +122,7 @@ import com.outcomego.features.localizedText
 import com.outcomego.platform.AndroidLiveVoiceState
 import com.outcomego.platform.AndroidNetworkProvider
 import com.outcomego.platform.AndroidUpdateState
+import com.outcomego.platform.computeUpdateIndicator
 import com.outcomego.platform.NativeAttachmentPreview
 import com.outcomego.platform.SharePayload
 import kotlinx.coroutines.delay
@@ -141,6 +143,7 @@ private const val ROUTINES = "routines"
 private const val ROUTINE_EDITOR = "routines/editor"
 private const val OUTCOMES = "outcomes"
 private const val SETTINGS = "settings"
+private const val UPDATES = "updates"
 private const val NETWORK_SHARING_DETAILS = "network-sharing-details"
 private const val PROVIDERS = "providers"
 private const val WEB_PROVIDERS = "web-providers"
@@ -189,6 +192,10 @@ fun OutcomeGoApp(
     onSetAndroidUpdateChannel: (String) -> Unit = {},
 ) {
     val state by appViewModel.state.collectAsStateWithLifecycle()
+    val serverUpdateState by appViewModel.serverUpdateState.collectAsStateWithLifecycle()
+    val updateIndicator = remember(androidUpdateState, serverUpdateState) {
+        computeUpdateIndicator(androidUpdateState, serverUpdateState)
+    }
     val networkSharing by AndroidNetworkProvider.snapshot.collectAsStateWithLifecycle()
     val voiceState by appViewModel.voiceState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -245,6 +252,15 @@ fun OutcomeGoApp(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(state.session?.server, serverUpdateState.updating) {
+        val activeServer = state.session?.server?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
+        if (!serverUpdateState.updating) return@LaunchedEffect
+        while (isActive && state.session?.server == activeServer) {
+            delay(2_000L)
+            appViewModel.refreshServerUpdate()
         }
     }
 
@@ -430,6 +446,8 @@ fun OutcomeGoApp(
                         onRoutines = { navController.navigate(CREATE) },
                         onOutcomes = if (outcomesSupported) ({ outcomeOpening = null; navController.navigate(OUTCOMES) { launchSingleTop = true } }) else null,
                         hasPendingOutcomes = hasPendingOutcomes,
+                        updateIndicator = updateIndicator,
+                        onOpenUpdates = { navController.navigate(UPDATES) { launchSingleTop = true } },
                         onSettings = { navController.navigate(SETTINGS) { launchSingleTop = true } },
                         onPlugins = openPlugins,
                         onSearch = appViewModel::search,
@@ -787,12 +805,10 @@ fun OutcomeGoApp(
                             else AndroidNetworkProvider.stop(context)
                         },
                         onNetworkSharingDetails = { navController.navigate(NETWORK_SHARING_DETAILS) },
-                        androidUpdateState = androidUpdateState,
-                        onCheckForAndroidUpdate = onCheckForAndroidUpdate,
-                        onDownloadAndroidUpdate = onDownloadAndroidUpdate,
-                        onInstallAndroidUpdate = onInstallAndroidUpdate,
-                        androidUpdateChannel = androidUpdateChannel,
-                        onSetAndroidUpdateChannel = onSetAndroidUpdateChannel,
+                        androidVersion = appViewModel.androidVersionName,
+                        serverVersion = serverUpdateState.release?.releaseVersion,
+                        updateIndicator = updateIndicator,
+                        onUpdates = { navController.navigate(UPDATES) { launchSingleTop = true } },
                         onChange = appViewModel::saveSettings,
                         onSignOut = {
                             appViewModel.signOut()
@@ -807,6 +823,24 @@ fun OutcomeGoApp(
                         onAccount = { navController.navigate(ACCOUNT) },
                         onPlugins = openPlugins,
                         onSidebar = { navController.navigate(SIDEBAR) },
+                    )
+                }
+                spatialComposable(UPDATES) {
+                    UpdatesScreen(
+                        language = state.features.settings.language,
+                        server = state.session?.server.orEmpty(),
+                        androidVersion = appViewModel.androidVersionName,
+                        androidUpdateState = androidUpdateState,
+                        androidUpdateChannel = androidUpdateChannel,
+                        serverUpdateState = serverUpdateState,
+                        onCheckForAndroidUpdate = onCheckForAndroidUpdate,
+                        onDownloadAndroidUpdate = onDownloadAndroidUpdate,
+                        onInstallAndroidUpdate = onInstallAndroidUpdate,
+                        onRefreshServerUpdate = appViewModel::refreshServerUpdate,
+                        onStartServerUpdate = appViewModel::startServerUpdate,
+                        onStopBusyBot = appViewModel::stopBusyBotForServerUpdate,
+                        onSetUpdateChannel = onSetAndroidUpdateChannel,
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 spatialComposable(NETWORK_SHARING_DETAILS) {
