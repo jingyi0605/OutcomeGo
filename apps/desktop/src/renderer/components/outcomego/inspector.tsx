@@ -438,6 +438,9 @@ function BotSettings({
             </p>
           )}
         </div>
+        <Suspense fallback={null}>
+          <BotMemoryButton bot={bot} active={active} />
+        </Suspense>
         <div className="grid min-w-0 gap-1.5 px-2 pt-1">
           <Label className="text-[12px] font-normal leading-[18px] text-muted-foreground">
             {t("Model")}
@@ -868,18 +871,15 @@ export const Inspector = memo(function Inspector({
               <ChannelLibrary active={active} channelId={channel.id} />
             </Suspense>
           ) : (
-            <>
-              <BotMemoryButton bot={bot} active={active} />
-              <RoutinesSummary
-                active={active}
-                ownerId={bot.id}
-                ownerKind="bot"
-                onOpen={(routineId) => {
-                  setSelectedRoutineId(routineId);
-                  onModeChange("routine");
-                }}
-              />
-            </>
+            <RoutinesSummary
+              active={active}
+              ownerId={bot.id}
+              ownerKind="bot"
+              onOpen={(routineId) => {
+                setSelectedRoutineId(routineId);
+                onModeChange("routine");
+              }}
+            />
           )}
         </Suspense>
       ) : (

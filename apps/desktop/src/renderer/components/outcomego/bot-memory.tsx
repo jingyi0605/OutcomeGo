@@ -429,7 +429,7 @@ export function BotMemoryButton({ bot, active }: { bot: BotView; active: boolean
   return (
     <>
       <Button
-        className="mt-3 h-9 w-full shrink-0 justify-start gap-2 rounded-[9px] px-2 text-[13px] font-normal text-foreground-secondary hover:text-foreground"
+        className="h-9 w-full shrink-0 justify-start gap-2 rounded-[9px] px-2 text-[13px] font-normal text-foreground-secondary hover:text-foreground"
         variant="ghost"
         disabled={bot.status !== "active"}
         onClick={() => changeOpen(true)}
