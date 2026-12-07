@@ -59,7 +59,7 @@ export const BotAvatar = memo(function BotAvatar({
         <img
           alt=""
           // min-h-0 keeps a portrait photo from stretching the auto grid row past the box.
-          className="size-full min-h-0 rounded-full object-cover"
+          className="size-full min-h-0 rounded-full object-cover object-top"
           decoding="async"
           loading="lazy"
           src={avatarSource}
