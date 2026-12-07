@@ -1,4 +1,5 @@
 import { createSocket } from "node:dgram";
+import { EventEmitter } from "node:events";
 import { isIP } from "node:net";
 import { ApiError } from "@outcomego/contracts";
 import { validateMcpUrl } from "@outcomego/plugin-sdk";
@@ -28,7 +29,7 @@ export async function pairingWebhookUrl(id: string, configured: string | null, p
     const socket = createSocket(isIP(remote) === 6 ? "udp6" : "udp4");
     try {
       const local = await new Promise<string>((resolve, reject) => {
-        socket.once("error", reject);
+        EventEmitter.prototype.once.call(socket, "error", reject);
         socket.connect(9, remote, () => resolve(socket.address().address));
       });
       url.hostname = isIP(local) === 6 ? `[${local}]` : local;

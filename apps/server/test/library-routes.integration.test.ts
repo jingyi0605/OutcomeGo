@@ -361,8 +361,8 @@ describe.skipIf(!databaseUrl)("materials HTTP routes", () => {
   test("persists hidden bot preferences per owner and filters default list and recent views", async () => {
     const hiddenBot = await fixture.bot("Night Bot");
     const visibleBot = await fixture.bot("Visible Bot");
-    const userUpload = await upload("mine.pdf");
-    const hiddenDeliverable = await settleFiles({ "night-shot.png": "png bytes" });
+    const userUpload = await upload(`${fixture.marker}-mine.pdf`);
+    const hiddenDeliverable = await settleFiles({ [`${fixture.marker}-night-shot.png`]: "png bytes" });
     await fixture.prisma.libraryEntry.updateMany({
       where: { outcomeId: hiddenDeliverable.outcome.id },
       data: { botId: hiddenBot.id },
@@ -370,7 +370,7 @@ describe.skipIf(!databaseUrl)("materials HTTP routes", () => {
     const hiddenEntry = await fixture.prisma.libraryEntry.findFirstOrThrow({
       where: { outcomeId: hiddenDeliverable.outcome.id, kind: "file" },
     });
-    const visibleAsset = await fixture.asset("visible.png");
+    const visibleAsset = await fixture.asset(`${fixture.marker}-visible.png`);
     const visibleEntry = await fixture.prisma.libraryEntry.create({
       data: {
         ownerId: fixture.ownerId,
@@ -378,7 +378,7 @@ describe.skipIf(!databaseUrl)("materials HTTP routes", () => {
         sourceKind: "channel_message",
         origin: "bot",
         dedupeKey: `${fixture.marker}:visible-bot`,
-        title: "visible.png",
+        title: visibleAsset.fileName,
         assetId: visibleAsset.assetId,
         assetRef: visibleAsset,
         fileName: visibleAsset.fileName,
@@ -386,12 +386,12 @@ describe.skipIf(!databaseUrl)("materials HTTP routes", () => {
         byteSize: visibleAsset.byteSize,
         systemTags: ["sys:image"],
         botId: visibleBot.id,
-        lastOpenedAt: new Date("2026-12-07T02:00:00.000Z"),
+        lastOpenedAt: new Date(),
       },
     });
     await fixture.prisma.libraryEntry.update({
       where: { id: hiddenEntry.id },
-      data: { lastOpenedAt: new Date("2026-12-07T03:00:00.000Z") },
+      data: { lastOpenedAt: new Date() },
     });
 
     expect(await expectJson<{ hiddenBotIds: string[] }>(await call("/library/preferences"), 200)).toEqual({
@@ -415,7 +415,7 @@ describe.skipIf(!databaseUrl)("materials HTTP routes", () => {
       await expectJson<{ hiddenBotIds: string[] }>(await call("/library/preferences", { sessionId: otherSessionId }), 200),
     ).toEqual({ hiddenBotIds: [] });
 
-    const allPage = await expectJson<LibraryListResponse>(await call(entriesPath), 200);
+    const allPage = await expectJson<LibraryListResponse>(await call(`${entriesPath}?q=${fixture.marker}`), 200);
     expect(allPage.hiddenBotIds).toEqual([hiddenBot.id]);
     expect(allPage.items.map(item => item.id).sort()).toEqual([userUpload.item.id, visibleEntry.id].sort());
     expect(allPage.scopeCounts.all).toBe(2);
