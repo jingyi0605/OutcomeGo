@@ -109,6 +109,9 @@ internal fun groupMembers(group: Conversation, rows: List<Conversation>): List<C
     return group.memberBotIds.mapNotNull(botsById::get)
 }
 
+internal val PINNED_BOT_CARD_WIDTH = 76.dp
+internal val PINNED_BOT_STRIP_SPACING = 16.dp
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PinnedBotCard(
@@ -124,7 +127,7 @@ internal fun PinnedBotCard(
     val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
-            .width(96.dp)
+            .width(PINNED_BOT_CARD_WIDTH)
             .spatialPressScale(interactionSource, hapticEffect = HapticEffect.Light)
             .testTag("pinned-${conversation.id}")
             .combinedClickable(
@@ -139,13 +142,13 @@ internal fun PinnedBotCard(
             conversation = conversation,
             accountName = accountName,
             members = members,
-            size = 76.dp,
+            size = 64.dp,
             unread = unread,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(5.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = conversation.title,
@@ -157,7 +160,7 @@ internal fun PinnedBotCard(
                 modifier = Modifier.weight(1f, fill = false),
             )
             if (unread && !conversation.notificationsMuted) {
-                SpatialPulseOrb(color = colors.accent, size = 7.dp)
+                SpatialPulseOrb(color = colors.accent, size = 6.dp)
             }
         }
     }
@@ -514,19 +517,16 @@ internal fun FloatingSearchBar(
         shape = CircleShape,
         shadowElevation = 10.dp,
         onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm),
+        modifier = modifier,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Default.Search, contentDescription = null, tint = colors.textSecondary)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 localizedText("Search", "搜索"),
                 color = colors.textSecondary,

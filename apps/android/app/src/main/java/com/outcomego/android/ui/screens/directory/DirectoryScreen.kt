@@ -12,15 +12,20 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -197,50 +202,112 @@ internal fun DirectoryScreen(
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("directory-title"),
-                contentPadding = PaddingValues(
-                    top = 82.dp,
-                    bottom = 108.dp,
-                    start = SpatialSpacing.md,
-                    end = SpatialSpacing.md,
-                ),
-            ) {
-                if (pinnedRows.isNotEmpty()) {
-                    item(key = "pinned-strip") {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                            contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp),
-                        ) {
-                            items(pinnedRows, key = { "pinned-${it.id}" }) { row ->
-                                PinnedBotCard(
-                                    conversation = row,
+            val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val innerWidth = (maxWidth - SpatialSpacing.md * 2).coerceAtLeast(0.dp)
+                val topBarStartClearance = 52.dp // 44dp create orb + 8dp breathing room
+                val topBarEndClearance = if (onOutcomes != null) 52.dp else 0.dp // 44dp outcomes orb + 8dp breathing room
+                val pinnedStripWidth = if (pinnedRows.isEmpty()) {
+                    0.dp
+                } else {
+                    PINNED_BOT_CARD_WIDTH * pinnedRows.size +
+                        PINNED_BOT_STRIP_SPACING * (pinnedRows.size - 1)
+                }
+                val symmetricClearance = maxOf(topBarStartClearance, topBarEndClearance)
+                val pinnedFitsTrueCenter = pinnedRows.isNotEmpty() &&
+                    pinnedStripWidth <= innerWidth - symmetricClearance * 2
+                val pinnedFitsBetweenOrbs = pinnedRows.isNotEmpty() &&
+                    pinnedStripWidth <= innerWidth - topBarStartClearance - topBarEndClearance
+                val pinnedInTopBand = pinnedFitsTrueCenter || pinnedFitsBetweenOrbs
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("directory-title"),
+                    contentPadding = PaddingValues(
+                        top = statusBarTop + when {
+                            pinnedInTopBand -> 8.dp
+                            pinnedRows.isNotEmpty() -> 56.dp
+                            else -> 60.dp
+                        },
+                        bottom = 108.dp,
+                        start = SpatialSpacing.md,
+                        end = SpatialSpacing.md,
+                    ),
+                ) {
+                    if (pinnedRows.isNotEmpty()) {
+                        item(key = "pinned-strip") {
+                            val stripModifier = if (pinnedInTopBand && !pinnedFitsTrueCenter) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = topBarStartClearance, end = topBarEndClearance)
+                            } else {
+                                Modifier.fillMaxWidth()
+                            }
+                            LazyRow(
+                                modifier = stripModifier,
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    PINNED_BOT_STRIP_SPACING,
+                                    Alignment.CenterHorizontally,
+                                ),
+                                contentPadding = PaddingValues(top = 0.dp, bottom = 10.dp),
+                            ) {
+                                items(pinnedRows, key = { "pinned-${it.id}" }) { row ->
+                                    PinnedBotCard(
+                                        conversation = row,
+                                        accountName = accountName,
+                                        members = groupMembers(row, rows),
+                                        unread = row.unread > 0 || sidebar.isUnread(row.id),
+                                        onClick = { onOpen(row) },
+                                        onLongClick = { onTogglePin(row.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    grouped.sections.forEach { group ->
+                        val section = group.section
+                        val members = group.conversations
+                        item(key = "section-${section.id}") {
+                            DirectorySectionHeader(
+                                name = section.name,
+                                collapsed = section.collapsed,
+                                count = members.size,
+                                onClick = { onToggleSection(section.id) },
+                            )
+                        }
+                        if (!section.collapsed) {
+                            items(members, key = Conversation::id) { row ->
+                                DirectoryConversationRow(
+                                    row = row,
                                     accountName = accountName,
                                     members = groupMembers(row, rows),
                                     unread = row.unread > 0 || sidebar.isUnread(row.id),
-                                    onClick = { onOpen(row) },
-                                    onLongClick = { onTogglePin(row.id) },
+                                    pinned = false,
+                                    sections = sidebar.sections,
+                                    menuExpanded = rowMenuId == row.id,
+                                    onOpen = { onOpen(row) },
+                                    onBotDetails = { onBotDetails(row) },
+                                    onTogglePin = { onTogglePin(row.id) },
+                                    onMoveToSection = { sectionId -> onMoveToSection(row.id, sectionId) },
+                                    onOpenMenu = { rowMenuId = row.id },
+                                    onDismissMenu = { rowMenuId = null },
                                 )
                             }
                         }
                     }
-                }
-                grouped.sections.forEach { group ->
-                    val section = group.section
-                    val members = group.conversations
-                    item(key = "section-${section.id}") {
-                        DirectorySectionHeader(
-                            name = section.name,
-                            collapsed = section.collapsed,
-                            count = members.size,
-                            onClick = { onToggleSection(section.id) },
-                        )
+                    if (showSectionHeadings) {
+                        item(key = "section-unassigned") {
+                            DirectorySectionHeader(
+                                name = localizedText("Unassigned", "未分组"),
+                                collapsed = sidebar.unassignedCollapsed,
+                                count = unassignedRows.size,
+                                onClick = { onToggleSection(null) },
+                            )
+                        }
                     }
-                    if (!section.collapsed) {
-                        items(members, key = Conversation::id) { row ->
+                    if (!showSectionHeadings || !sidebar.unassignedCollapsed) {
+                        items(unassignedRows, key = Conversation::id) { row ->
                             DirectoryConversationRow(
                                 row = row,
                                 accountName = accountName,
@@ -258,37 +325,8 @@ internal fun DirectoryScreen(
                             )
                         }
                     }
+                    item { Spacer(Modifier.height(8.dp)) }
                 }
-                if (showSectionHeadings) {
-                    item(key = "section-unassigned") {
-                        DirectorySectionHeader(
-                            name = localizedText("Unassigned", "未分组"),
-                            collapsed = sidebar.unassignedCollapsed,
-                            count = unassignedRows.size,
-                            onClick = { onToggleSection(null) },
-                        )
-                    }
-                }
-                if (!showSectionHeadings || !sidebar.unassignedCollapsed) {
-                    items(unassignedRows, key = Conversation::id) { row ->
-                        DirectoryConversationRow(
-                            row = row,
-                            accountName = accountName,
-                            members = groupMembers(row, rows),
-                            unread = row.unread > 0 || sidebar.isUnread(row.id),
-                            pinned = false,
-                            sections = sidebar.sections,
-                            menuExpanded = rowMenuId == row.id,
-                            onOpen = { onOpen(row) },
-                            onBotDetails = { onBotDetails(row) },
-                            onTogglePin = { onTogglePin(row.id) },
-                            onMoveToSection = { sectionId -> onMoveToSection(row.id, sectionId) },
-                            onOpenMenu = { rowMenuId = row.id },
-                            onDismissMenu = { rowMenuId = null },
-                        )
-                    }
-                }
-                item { Spacer(Modifier.height(8.dp)) }
             }
         }
             }
@@ -304,7 +342,7 @@ internal fun DirectoryScreen(
                         .statusBarsPadding()
                         .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SpatialSpacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (searchVisible) {
                         SpatialGlassSurface(
@@ -321,25 +359,11 @@ internal fun DirectoryScreen(
                             )
                         }
                     } else {
-                        SpatialGlassSurface(
-                            tier = GlassTier.Floating,
-                            shape = CircleShape,
-                            shadowElevation = 6.dp,
-                            onClick = onSettings,
-                            hapticEffect = HapticEffect.Selection,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .semantics { contentDescription = settingsLabel },
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    accountName.take(1).uppercase().ifBlank { "O" },
-                                    color = colors.textPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                            }
-                        }
+                        SpatialIconOrb(
+                            icon = Icons.Default.Add,
+                            contentDescription = localizedText("Create conversation", "创建对话"),
+                            onClick = onRoutines,
+                        )
                         Spacer(Modifier.weight(1f))
                         onOutcomes?.let { open ->
                             BadgedBox(badge = { if (hasPendingOutcomes) Badge() }) {
@@ -355,11 +379,6 @@ internal fun DirectoryScreen(
                                 )
                             }
                         }
-                        SpatialIconOrb(
-                            icon = Icons.Default.Add,
-                            contentDescription = localizedText("Create conversation", "创建对话"),
-                            onClick = onRoutines,
-                        )
                     }
                 }
 
@@ -378,19 +397,43 @@ internal fun DirectoryScreen(
                             onClose = closeSearch,
                         )
                     } else {
-                        FloatingSearchBar(
-                            onClick = { searchVisible = true },
-                            modifier = Modifier.padding(end = 52.dp),
-                        )
-                    }
-                }
-                if (!searchVisible) {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(end = SpatialSpacing.md, bottom = SpatialSpacing.md)) {
-                        SpatialIconOrb(
-                            icon = ImageVector.vectorResource(R.drawable.ic_plugins),
-                            contentDescription = localizedText("Plugins", "插件"),
-                            onClick = onPlugins,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SpatialGlassSurface(
+                                tier = GlassTier.Floating,
+                                shape = CircleShape,
+                                shadowElevation = 6.dp,
+                                onClick = onSettings,
+                                hapticEffect = HapticEffect.Selection,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .semantics { contentDescription = settingsLabel },
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        accountName.take(1).uppercase().ifBlank { "O" },
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                }
+                            }
+                            FloatingSearchBar(
+                                onClick = { searchVisible = true },
+                                modifier = Modifier.weight(1f),
+                            )
+                            SpatialIconOrb(
+                                icon = ImageVector.vectorResource(R.drawable.ic_plugins),
+                                contentDescription = localizedText("Plugins", "插件"),
+                                onClick = onPlugins,
+                            )
+                        }
                     }
                 }
             }
