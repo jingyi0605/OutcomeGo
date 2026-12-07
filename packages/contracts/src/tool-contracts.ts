@@ -191,6 +191,11 @@ adaptDescription("UpdateSkill", [
   ["one of your reusable skills.", "one of your reusable skills. Skills are a shared library: every assistant can use a saved skill, and deleting one removes it for all of them."],
   ["Cursor-managed skills can't be changed.", "Managed and plugin skills can't be changed."],
 ]);
+// The apps draw the picture as a small circle, so the bot frames it before installing.
+adaptDescription("UpdateAvatar", [[
+  "Write or download the image first.",
+  "Write or download the image first. The picture is shown as a small circle, and a portrait image keeps only its top square. Before set, view the image with Read; unless it is already square with the face or main subject centred, crop a square around that subject with ImageMagick, view the result, and install the cropped file. If you cannot view images, install it as it is.",
+]]);
 // The picture is installed from the bot's own agent directory; other paths are refused.
 adaptArgument("UpdateAvatar", "path", [[
   "on your box (under /workspace is fine) or the user's computer.",
