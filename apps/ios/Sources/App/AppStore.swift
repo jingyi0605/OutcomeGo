@@ -129,6 +129,9 @@ final class AppStore {
       persist()
     }
   }
+  private(set) var memoryVersions: [String: String] = [:]
+  private(set) var unseenMemoryBots: Set<String> = []
+  private(set) var memoryReconnect = 0
   private(set) var api: API?
   let mobileNetworkProvider = MobileNetworkProvider()
   private(set) var liveVoiceSession: LiveVoiceSession?
@@ -158,6 +161,9 @@ final class AppStore {
       questionReceiptOrder.removeAll()
       draftPresses.removeAll()
       draftPressFailures.removeAll()
+      memoryVersions.removeAll()
+      unseenMemoryBots.removeAll()
+      memoryReconnect += 1
     }
   }
   private var sending = false
@@ -973,6 +979,15 @@ final class AppStore {
           let reconnectSync = !wasOnline || needsReconciliation ? beginStateSync() : nil
           defer { if let reconnectSync { stateSyncs.remove(reconnectSync) } }
           online = true
+          for event in batch.events where event.topic == "memory.changed" || event.topic == "memory.curation.changed" {
+            guard let botID = event.entityId else { continue }
+            if let previous = memoryVersions[botID], !MessageMerge.less(previous, event.sequence) { continue }
+            memoryVersions[botID] = event.sequence
+            if event.topic == "memory.changed" { unseenMemoryBots.insert(botID) }
+          }
+          if reconnectSync != nil || batch.events.contains(where: { $0.topic == "snapshot.required" }) {
+            memoryReconnect += 1
+          }
           if reconnectSync != nil || !batch.events.isEmpty
             || activeChannel.map({ historyLoadFailures.contains($0) }) == true
           {
@@ -991,6 +1006,9 @@ final class AppStore {
                 live: reconnectSync == nil && !batch.events.isEmpty)
             }
             syncBackgroundHistories(epoch: epoch)
+            if let lastEvent = batch.events.last, MessageMerge.less(lastEvent.sequence, bootstrap.cursor) {
+              memoryReconnect += 1
+            }
             cursor = bootstrap.cursor
             persist()
           }
@@ -1917,6 +1935,10 @@ final class AppStore {
       return nil
     }
   }
+  func acknowledgeMemoryChanges(_ botID: String) {
+    unseenMemoryBots.remove(botID)
+  }
+
   /// Reads and native form writes share account-generation and session-expiry handling.
   func request(
     _ path: String, method: String = "GET", body: JSON? = nil, query: [String: String] = [:],
