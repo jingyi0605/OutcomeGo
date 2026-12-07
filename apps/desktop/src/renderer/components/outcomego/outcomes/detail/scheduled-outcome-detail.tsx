@@ -8,7 +8,7 @@ import { routineLocalDateTime } from "../../../../lib/routines";
 import { subscribeOutcomeListRefresh } from "../../../../lib/outcome-events";
 import { OutcomeRequestIds, outcomeErrorMessage } from "../planning/outcome-client";
 import type { OutcomeExecutionBot } from "../outcome-execution-card";
-import { outcomeStatusLabels } from "../outcome-list";
+import { outcomeStatusLabels } from "../outcome-status-labels";
 import { OutcomeButton, OutcomeRefresh } from "../outcome-ui";
 import { UnifiedPlanPanel } from "../planning/unified-plan-panel";
 import { MessageFileAttachments } from "../../file-attachment";

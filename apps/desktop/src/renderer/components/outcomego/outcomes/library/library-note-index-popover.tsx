@@ -5,7 +5,7 @@ import { api } from "../../../../client/outcomego-api";
 import { useI18n } from "../../../../lib/i18n";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../ui/popover";
 import { OutcomeButton } from "../outcome-ui";
-import { outcomeStatusLabels } from "../outcome-list";
+import { outcomeStatusLabels } from "../outcome-status-labels";
 
 type RelatedMaterials = Map<string, LibraryEntryView[]>;
 
