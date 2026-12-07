@@ -6,6 +6,15 @@ import { parseDingTalkAction } from "../services/dingtalk";
 
 export async function pluginManagementRoutes(context: RouteContext): Promise<Response | undefined> {
   const { request, path, app } = context;
+  const pair = /^\/api\/plugin-connections\/([\da-f-]{36})\/dsh-pair$/.exec(path);
+  if (request.method === "POST" && pair) {
+    if (request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json")
+      throw new ApiError(415, "json_required", "Send the LAN login as JSON.");
+    const input = await request.json().catch(() => null);
+    if (!input || ![input.hostUrl, input.username, input.password].every(v => typeof v === "string" && v.length > 0 && v.length <= 4096))
+      throw new ApiError(400, "invalid_dsh_login", "Enter the LAN address, username, and password.");
+    return json(await run(app.plugins.pairDsh(pair[1]!, input)));
+  }
   if (path === "/api/plugins/dingtalk-workspace/runtime") {
     if (request.method === "GET") return json(await app.dingtalk.call());
     if (request.method === "POST") return json(await app.dingtalk.call(parseDingTalkAction(await request.json())));

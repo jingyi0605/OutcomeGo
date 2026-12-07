@@ -5,6 +5,7 @@ import type { AppService } from "../../../src/app-service";
 import { pluginMutationRoutes } from "../../../src/routes/plugin-mutation";
 import { pluginQueryRoutes } from "../../../src/routes/plugin-query";
 import { PluginService } from "../../../src/services/plugin-service";
+import { PluginWebhookReceiver } from "../../../src/services/plugin/work-webhook";
 import { createOAuthMcpFixture } from "./oauth-mcp";
 
 /** Real plugin routes/DB/MCP, with a synthetic catalog and local OAuth provider. */
@@ -52,6 +53,7 @@ export async function createPluginFlowFixture(databaseUrl: string, options: { pu
   const definitions = [oauth, configured, skill];
   const requests: Array<{ method: string; path: string }> = [];
   let app: AppService;
+  const webhookReceiver = new PluginWebhookReceiver(db, async () => {}, () => {});
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -64,6 +66,8 @@ export async function createPluginFlowFixture(databaseUrl: string, options: { pu
       };
       if (request.method === "OPTIONS") return new Response(null, { headers });
       const path = url.pathname.replace(/^\/api\/v0\//, "/api/");
+      const webhook = path.match(/^\/api\/plugin-webhooks\/([^/]+)$/);
+      if (webhook && request.method === "POST") return webhookReceiver.receive(webhook[1]!, request);
       requests.push({ method: request.method, path });
       try {
         // Synthetic login tokens exercise the real routes with distinct session
