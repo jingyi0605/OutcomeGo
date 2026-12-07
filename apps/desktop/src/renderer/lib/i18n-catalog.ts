@@ -2603,6 +2603,7 @@ export const sourceTranslations: Record<string, string> = {
   Retired: "已退役",
   Deleted: "已删除",
   "Change history": "变更记录",
+  "Conversation voice": "对话语音",
   "Before curation": "整理前",
   "{count} days remaining": "剩余 {count} 天",
   "Permanently deleted": "已永久删除",
