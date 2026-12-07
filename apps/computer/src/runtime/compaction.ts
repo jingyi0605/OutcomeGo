@@ -73,9 +73,6 @@ function compactionThreshold(active: ActiveTurn, maxTokens: number): number | un
     : active.compactionEarlyThreshold;
 }
 
-const effectiveSessionSystemPrompt = (active: ActiveTurn): string =>
-  active.session?.systemPrompt || taskProgressBaseInstructions(active.instructions);
-
 export function compactionObservation(active: ActiveTurn): Omit<BotObservation, "infer"> {
   const usage = active.session?.getContextUsage();
   const maxTokens = usage?.contextWindow ?? active.session?.model?.contextWindow ?? 0;
@@ -92,7 +89,7 @@ export function compactionObservation(active: ActiveTurn): Omit<BotObservation, 
     piBoundary: active.compactionReadPiBoundary?.(),
     // Hash and summarize the same system prefix as normal inference. Host
     // progress is persisted in conversation messages and may advance mid-summary.
-    systemPrompt: effectiveSessionSystemPrompt(active),
+    systemPrompt: taskProgressBaseInstructions(active.instructions),
     userInfoMessage: active.userInfoMessage,
     usedTokens: active.compactionUsageInvalidated?.() ? null : estimateBotMeasuredContextTokens(piMessages),
     maxTokens,
@@ -141,6 +138,7 @@ export function compactionExtension(
     name: "outcomego-bot-compaction",
     hidden: true,
     factory: (pi) => {
+      pi.on("before_agent_start", async () => ({ systemPrompt: taskProgressBaseInstructions(active.instructions) }));
       // A turn a person opened must acknowledge them before its first work call; the refusal costs one retry.
       pi.on("tool_call", async (event) => {
         await active.directTextDelivery;
@@ -249,7 +247,7 @@ export function compactionExtension(
         active.compactionRequestMessages = structuredClone(readPiMessages());
         messages = compactRepeatedDiscovery(messages);
         const fingerprint = promptFingerprint(
-          effectiveSessionSystemPrompt(active),
+          taskProgressBaseInstructions(active.instructions),
           textFromContent(active.userInfoMessage?.content),
           modelVisibleSummaryTools(
             (active.session?.getAllTools() ?? []).filter((tool) =>

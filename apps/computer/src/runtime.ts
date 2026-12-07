@@ -914,7 +914,7 @@ export class ComputerRuntime {
       noExtensions: true,
       noPromptTemplates: true,
       noThemes: true,
-      appendSystemPrompt: [taskProgressBaseInstructions(instructions)],
+      systemPrompt: taskProgressBaseInstructions(instructions),
       extensionFactories: [
         this.compactionExtension(sessionManager, active, compactionHistory),
         reasoningExtension(model, active.reasoning),

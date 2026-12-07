@@ -12,6 +12,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ComputerRuntime } from "../src/runtime";
 import type { ComputerEvent } from "@outcomego/contracts";
+import { taskProgressBaseInstructions } from "@outcomego/contracts/task-progress";
 import { AgentMessaging } from "../../../packages/messaging/src";
 import { AgentDataStore } from "../../../packages/messaging/src/agent-data";
 import { timestampUserTurn } from "../../../packages/messaging/src/timestamps";
@@ -438,6 +439,7 @@ for (const [change, mutate, hasUpdate] of scenarios)
       });
     const contextSessionId = crypto.randomUUID();
     let sessionPath: string | null = null;
+    let openingInstructions = "";
     for (let turn = 0; turn < 4; turn++) {
       if (turn === 3 && change === "revert roster") f.recent.pop();
       if (turn === 2) {
@@ -469,6 +471,7 @@ for (const [change, mutate, hasUpdate] of scenarios)
         }
       }
       const prompt = await f.prompt();
+      openingInstructions ||= prompt.instructions;
       const runtime = new ComputerRuntime() as any;
       runtime.start = async () => {};
       runtime.diskPressure =
@@ -551,6 +554,8 @@ for (const [change, mutate, hasUpdate] of scenarios)
       expect(sessionPath).toBeString();
     }
     expect(requests).toHaveLength(change.startsWith("failed ") ? 3 : 4);
+    // The model gets OutcomeGo's instructions alone, without Pi's coding-assistant default.
+    expect(requests[0].messages[0].content).toBe(taskProgressBaseInstructions(openingInstructions));
     for (let i = 1; i < requests.length; i++) {
       // This assertion covers the *entire* earlier model request, including the
       // opening user_info, assistant output and all previously appended notes.
