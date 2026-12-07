@@ -427,6 +427,7 @@ internal fun MessageBubble(
                                     if (!attachment.isImage && attachment.localUri == null) onDownload(message.id, attachment)
                                 },
                                 onDownload = { attachment, _ -> onDownload(message.id, attachment) },
+                                onReply = if (canSwipeReply) ({ onReply(message.id) }) else null,
                                 modifier = Modifier.testTag("message-attachments-${message.id}"),
                             )
                         }
@@ -821,7 +822,7 @@ internal fun formatReplyPreviewText(
     val preview = message?.let { item ->
         val text = (item.displayBody ?: "").replace(Regex("\\s+"), " ").trim()
         text.ifEmpty {
-            if (item.attachments.isNotEmpty()) attachmentLabel else ""
+            item.attachments.joinToString(", ") { it.name.ifBlank { attachmentLabel } }
         }
     }.orEmpty()
     return preview.ifEmpty { fallbackLabel }

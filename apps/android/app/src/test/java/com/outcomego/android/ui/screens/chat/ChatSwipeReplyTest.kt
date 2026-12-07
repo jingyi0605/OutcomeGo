@@ -94,7 +94,7 @@ class ChatSwipeReplyTest {
             attachments = listOf(attachment),
         )
         assertEquals(
-            "Attachment",
+            "photo.png",
             formatReplyPreviewText(pureAttachment, attachmentLabel = "Attachment", fallbackLabel = "View original message"),
         )
 

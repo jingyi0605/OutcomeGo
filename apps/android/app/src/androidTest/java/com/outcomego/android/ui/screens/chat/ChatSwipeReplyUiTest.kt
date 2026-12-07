@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -150,6 +151,23 @@ class ChatSwipeReplyUiTest {
         composeRule.waitForIdle()
         assertEquals(null, repliedId)
         assertTrue(backTriggered)
+    }
+
+    @Test
+    fun holdingEitherAttachmentOffersReplyToItsMessage() {
+        val photo = Attachment(id = "photo", name = "photo.png", mimeType = "image/png",
+            sizeBytes = 10, state = AttachmentState.Available)
+        val pdf = photo.copy(id = "pdf", name = "notes.pdf", mimeType = "application/pdf")
+        val message = ChatMessage(id = "original", author = "Bot", body = "", isMine = false,
+            delivery = Delivery.SENT, attachments = listOf(photo, pdf))
+        val replies = mutableListOf<String>()
+        renderBubble(message, onReply = { replies.add(it) })
+
+        for (attachment in message.attachments) {
+            composeRule.onNodeWithTag("attachment-card-${attachment.id}").performTouchInput { longClick() }
+            composeRule.onNodeWithTag("attachment-reply").performClick()
+        }
+        assertEquals(listOf(message.id, message.id), replies)
     }
 
     @Test
