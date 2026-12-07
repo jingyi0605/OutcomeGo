@@ -753,6 +753,10 @@ export interface PluginWorkActivityItem {
   workspaceName?: string;
   title: string;
   summary: string | null;
+  /** Agent/runtime label reported by the plugin (for example "DSH", "Codex", "Claude Code"). */
+  agentType?: string;
+  /** Short card wording derived from the session's title, history, and summary. */
+  digest?: ActivityCardText;
   display: Exclude<PluginWorkDisplay, "hidden"> | "idle";
   attention: PluginWorkAttention | null;
   origin: PluginWorkOrigin;
@@ -770,6 +774,10 @@ export interface PluginWorkNeedsMeItem {
   state: PluginWorkNeedsMeState;
   attention: PluginWorkAttention | null;
   title: string;
+  /** Agent/runtime label reported by the plugin (for example "DSH", "Codex", "Claude Code"). */
+  agentType?: string;
+  /** Short card wording derived from the session's title, history, and summary. */
+  digest?: ActivityCardText;
   reason: string | null;
   since: string;
   plugin: string;

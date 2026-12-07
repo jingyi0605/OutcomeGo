@@ -105,6 +105,7 @@ export interface PluginWorkTracking {
     titlePath: string;
     updatedAtPath: string;
     actorPath?: string;
+    agentTypePath?: string;
     running: PluginWorkTrackingCondition;
     idle: PluginWorkTrackingCondition;
     waitingWhen?: PluginWorkTrackingCondition;
@@ -117,6 +118,15 @@ export interface PluginWorkTracking {
     itemsPath: string;
     refPath: string;
     openWhen: PluginWorkTrackingCondition;
+  };
+  history?: {
+    tool: string;
+    idArg: string;
+    limitArg?: string;
+    limit?: number;
+    itemsPath: string;
+    rolePath: string;
+    textPath: string;
   };
   createdBy?: {
     tool: string;
@@ -137,6 +147,7 @@ export interface PluginWorkTracking {
     workspaceIdPath: string;
     workspaceNamePath: string;
     actorPath?: string;
+    agentTypePath?: string;
     events: Record<string, PluginWorkTrackingWebhookEvent>;
   };
 }

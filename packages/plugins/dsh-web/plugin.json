@@ -97,6 +97,7 @@
           "titlePath": "title",
           "updatedAtPath": "updatedAt",
           "actorPath": "agentId",
+          "agentTypePath": "adapterName",
           "running": { "path": "status", "equals": "running" },
           "idle": { "path": "status", "equals": "idle" },
           "waitingWhen": { "path": "waiting", "equals": true },
@@ -112,6 +113,15 @@
           "itemsPath": "questions",
           "refPath": "callId",
           "openWhen": { "path": "state", "equals": "open" }
+        },
+        "history": {
+          "tool": "session_history",
+          "idArg": "sessionId",
+          "limitArg": "limit",
+          "limit": 8,
+          "itemsPath": "messages",
+          "rolePath": "role",
+          "textPath": "text"
         },
         "createdBy": { "tool": "session_create", "idPath": "sessionId" },
         "webhook": {
@@ -129,6 +139,7 @@
           "workspaceIdPath": "workspace.id",
           "workspaceNamePath": "workspace.name",
           "actorPath": "agentId",
+          "agentTypePath": "session.adapterName",
           "events": {
             "session.completed": { "state": "completed", "summaryPath": "data.lastMessage" },
             "session.failed": {
