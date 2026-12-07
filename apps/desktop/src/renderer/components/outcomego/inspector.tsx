@@ -47,9 +47,6 @@ const AvatarPicker = lazy(() =>
 const BotScreen = lazy(() =>
   import("./bot-screen").then((module) => ({ default: module.BotScreen }))
 );
-const BotMemoryButton = lazy(() =>
-  import("./bot-memory").then((module) => ({ default: module.BotMemoryButton }))
-);
 const IdentityHistoryDialog = lazy(() =>
   import("./identity-history-dialog").then((module) => ({ default: module.IdentityHistoryDialog }))
 );
@@ -485,9 +482,6 @@ function BotSettings({
             }}
           />
         </div>
-        <Suspense fallback={null}>
-          <BotMemoryButton bot={bot} active={active} />
-        </Suspense>
         <h3 className="mt-1 border-t border-border/60 px-2 pt-2 text-[13px] font-semibold first:mt-0 first:border-t-0 first:pt-0">{t("Model")}</h3>
         <div className="grid min-w-0 gap-1.5">
           <FieldLabel tip="Choose a dedicated model suited to this bot's role, or clear to follow global settings.">
