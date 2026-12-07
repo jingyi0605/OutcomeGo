@@ -12,7 +12,7 @@ import type { OutcomeClient } from "../planning/outcome-client";
 import { outcomeErrorMessage } from "../planning/outcome-client";
 import { useI18n } from "../../../../lib/i18n";
 import { OutcomeButton } from "../outcome-ui";
-import { outcomeStatusLabels } from "../outcome-list";
+import { outcomeStatusLabels } from "../outcome-status-labels";
 import type { OutcomeExecutionBot } from "../outcome-execution-card";
 import { toLocalInput } from "../timeline/schedule-edit";
 import { buildTodoBriefTemplate, buildTodoDelegateTemplate } from "../outcome-relations";

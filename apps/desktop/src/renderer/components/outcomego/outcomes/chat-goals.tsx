@@ -10,7 +10,7 @@ import { GOAL_OUTCOME_KINDS, GOAL_OUTCOME_STATUSES } from "../../../lib/outcome-
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog";
 import { Switch } from "../../ui/switch";
 import { OutcomeButton, OutcomeEmptyState } from "./outcome-ui";
-import { outcomeStatusLabels } from "./outcome-list";
+import { outcomeStatusLabels } from "./outcome-status-labels";
 import { NewOutcomeForm } from "./thread/new-outcome-form";
 import { OutcomeRouteView, type OutcomeDetailRoute } from "./inbox/outcome-route-view";
 import "./outcome-ui.css";

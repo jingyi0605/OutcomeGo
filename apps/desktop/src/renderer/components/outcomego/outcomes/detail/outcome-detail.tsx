@@ -35,7 +35,7 @@ import { MessageFileAttachments } from "../../file-attachment";
 import { OutcomeButton, OutcomeRefresh } from "../outcome-ui";
 import { UnifiedPlanPanel } from "../planning/unified-plan-panel";
 import { outcomeCardStage } from "@outcomego/contracts/outcome-chat-card";
-import { outcomeStatusLabels } from "../outcome-list";
+import { outcomeStatusLabels } from "../outcome-status-labels";
 import { outcomeNextSteps } from "../outcome-presentation";
 import { OutcomeActionItems, OutcomeApprovalScope, OutcomeBriefView } from "../outcome-brief";
 import { DecisionCard } from "../inbox/decision-card";

@@ -1,3 +1,4 @@
+import { outcomeStatusLabels } from "./outcome-status-labels";
 import { useEffect, useRef, useState } from "react";
 import type { OutcomeKind, OutcomeStatus } from "@outcomego/contracts/outcome-view";
 import type { OutcomeListPage } from "@outcomego/contracts/outcomes";
@@ -40,28 +41,6 @@ const KIND_ICONS: Record<OutcomeKind, typeof Target> = {
   note: StickyNote,
 };
 
-export const outcomeStatusLabels: Record<OutcomeStatus, string> = {
-  draft: "Draft",
-  planning: "Planning",
-  pending_approval: "Awaiting approval",
-  approved: "Starting execution",
-  running: "Running",
-  review_pending: "Awaiting review",
-  accepted: "Accepted",
-  decision_pending: "Awaiting decision",
-  human_action_pending: "Awaiting human action",
-  paused: "Paused",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  scheduled: "Scheduled",
-  preparing: "Preparing",
-  suggested: "Suggested",
-  open: "Open",
-  waiting: "Waiting",
-  exploring: "Exploring",
-  active: "Active",
-  archived: "Archived",
-};
 
 export function OutcomeList({
   client,
