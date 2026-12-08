@@ -69,7 +69,7 @@ function appendBudgetedFacts(
 
 export function renderMemorySystemPolicyPrompt(): string {
   return [
-    "Memory: durable facts you have learned about the user and their world.",
+    "Memory: durable facts you have learned about the user and their world (not your short bot description or your long-term identity and standing instructions, which belong in UpdateProfile).",
     "These persist across every conversation with this agent, even after the chat is cleared. Rely on them so you stay consistent and avoid re-asking what you already know.",
     `Your memory is kept for you off this computer: it is not read from or written to any file or folder there. Call RecallMemory to search for older facts that are not listed here. ${MEMORY_UPDATE_GUIDANCE}`,
   ].join("\n");
@@ -94,7 +94,7 @@ export function renderMemoryFactSnapshot({ profile, recent }: PromptMemoryRecall
 export function renderUserMemorySystemPolicyPrompt(): string {
   return [
     USER_MEMORY_PROMPT_HEADER,
-    "Precedence: when a shared user fact conflicts with your OWN memory, decide by the kind of fact. For how to do your job (tone, format, workflow, standing instructions for your role), prefer your own memory; it may deliberately override a shared default. For facts about the user themselves (name, location, timezone, job, contact details), prefer whichever was learned more recently, because another assistant may have heard about a change you missed. If you cannot tell which kind it is, or the dates are close, ask the user.",
+    "Precedence: when a shared user fact conflicts with your OWN memory, decide by the kind of fact. For task-specific user preferences recorded in memory (such as formatting or workflow preferences for your tasks), prefer your own memory over a shared default; keep long-term role definitions and standing instructions in your identity (UpdateProfile) rather than memory. For facts about the user themselves (name, location, timezone, job, contact details), prefer whichever was learned more recently, because another assistant may have heard about a change you missed. If you cannot tell which kind it is, or the dates are close, ask the user.",
     'Every assistant writes its own shard of user memory; yours is kept for you and is not a file on your computer. Call RecallMemory to search shared facts that are not listed here. To CHANGE shared user memory, use the UpdateMemory tool (shared_profile and shared_journal, action "write", "replace" or "forget").',
     "To fix or replace a shared fact another assistant recorded, write the corrected fact into YOUR shard via UpdateMemory. The newest wins on conflict. Record a fact here only when it is clearly about the user and useful to every assistant; keep role-specific facts in your own memory (profile or journal).",
     "When you act on a newer shared fact that contradicts your own memory, forget or rewrite the outdated fact in your own memory (UpdateMemory, profile or journal) so the conflict does not come back.",

@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createPrismaClient } from "@outcomego/db";
 import { Effect } from "effect";
 import {
   normalizeSearchQuery,
@@ -61,6 +62,8 @@ describe("search query parsing", () => {
 
     expect(migration).toContain('"outcomego_search_document_title_exact_hash_idx"');
     expect(migration).toContain('md5(lower("title"))');
+    expect(migration).toContain("is_generated <> 'ALWAYS'");
+    expect(migration).toContain('ALTER TABLE "outcomego_search_document" ADD COLUMN IF NOT EXISTS "searchVector" tsvector');
   });
 
   test("does not invoke to_tsquery for an empty browse request", async () => {
@@ -97,5 +100,81 @@ describe("search query parsing", () => {
     expect(sql).toContain('document."channelId" IN (');
     expect(sql).toContain('coalesce(document."channelId", direct_channel."channelId")');
     expect(sql).toContain('coalesce(bot."name", channel."name")');
+  });
+});
+
+const testDatabaseUrl = process.env.OUTCOMEGO_TEST_DATABASE_URL;
+
+describe.skipIf(!testDatabaseUrl)("SearchService database integration", () => {
+  let prisma: ReturnType<typeof createPrismaClient>;
+  const createdBotIds: string[] = [];
+  const createdChannelIds: string[] = [];
+
+  beforeAll(async () => {
+    prisma = createPrismaClient(testDatabaseUrl!);
+    await prisma.$connect();
+  });
+
+  afterAll(async () => {
+    if (!prisma) return;
+    if (createdChannelIds.length > 0) {
+      await prisma.channel.deleteMany({ where: { id: { in: createdChannelIds } } });
+    }
+    if (createdBotIds.length > 0) {
+      await prisma.bot.deleteMany({ where: { id: { in: createdBotIds } } });
+    }
+    await prisma.$disconnect();
+  });
+
+  test("indexes and finds messages across both primary and non-primary bot DMs", async () => {
+    const token = `sub2api_${crypto.randomUUID().slice(0, 8)}`;
+    const primaryBot = await prisma.bot.create({
+      data: { name: "Primary Search Bot", defaultDirectory: "/tmp", conversation: { create: {} } },
+    });
+    const opsBot = await prisma.bot.create({
+      data: { name: "Ops Search Bot", defaultDirectory: "/tmp", conversation: { create: {} } },
+    });
+    createdBotIds.push(primaryBot.id, opsBot.id);
+
+    const primaryChannel = await prisma.channel.create({
+      data: {
+        name: primaryBot.name,
+        kind: "bot_dm",
+        members: { create: { botId: primaryBot.id, ordinal: 1 } },
+      },
+    });
+    const opsChannel = await prisma.channel.create({
+      data: {
+        name: opsBot.name,
+        kind: "bot_dm",
+        members: { create: { botId: opsBot.id, ordinal: 1 } },
+      },
+    });
+    createdChannelIds.push(primaryChannel.id, opsChannel.id);
+
+    const primaryMessage = await prisma.channelMessage.create({
+      data: {
+        channelId: primaryChannel.id,
+        sender: "agent",
+        senderBotId: primaryBot.id,
+        content: `Primary bot registered ${token} skill`,
+      },
+    });
+    const opsMessage = await prisma.channelMessage.create({
+      data: {
+        channelId: opsChannel.id,
+        sender: "user",
+        content: `Run ${token}-monthly-usage-report for ops`,
+      },
+    });
+
+    const service = new SearchService(prisma);
+    const response = await Effect.runPromise(service.search(token.toUpperCase(), "all"));
+    const messageIds = response.results
+      .filter((entry) => entry.kind === "message")
+      .map((entry) => entry.messageId);
+
+    expect(messageIds).toContain(primaryMessage.id);
+    expect(messageIds).toContain(opsMessage.id);
   });
 });

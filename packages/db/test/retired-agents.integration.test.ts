@@ -4,8 +4,28 @@ import { Client } from "pg";
 
 const url = (process.env.OUTCOMEGO_TEST_DATABASE_URL ?? process.env.OPENTEAM_TEST_DATABASE_URL);
 
+// `prisma db push` cannot reconcile a generated column, so mirror scripts/deploy-schema.ts:
+// drop the expression first and let apply-raw-schema.ts restore it after the push.
+const dropSearchVectorExpression = async (databaseUrl: string): Promise<void> => {
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ is_generated: string }>(`
+      SELECT is_generated FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name = 'outcomego_search_document'
+        AND column_name = 'searchVector'
+    `);
+    if (rows[0]?.is_generated === "ALWAYS")
+      await client.query('ALTER TABLE "outcomego_search_document" ALTER COLUMN "searchVector" DROP EXPRESSION');
+  } finally {
+    await client.end();
+  }
+};
+
 const deploy = async (databaseUrl: string) => {
   const env = { ...process.env, DATABASE_URL: databaseUrl };
+  await dropSearchVectorExpression(databaseUrl);
   for (const [command, args] of [
     ["bun", ["prisma", "db", "push", "--config", "prisma.config.ts"]],
     ["bun", ["scripts/apply-raw-schema.ts"]],

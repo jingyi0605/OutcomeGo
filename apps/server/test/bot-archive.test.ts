@@ -4,6 +4,8 @@ import { BotService } from "../src/services/bot-service";
 
 const fixture = (failure?: "context-network" | "screen-network" | "active-context" | "cancel-network" | "background-network") => {
   let status = "active";
+  let libraryTrashedAt: Date | null = null;
+  let trashedLibraryUpdates = 0;
   let runStatus = "running";
   let contextExists = true;
   let runtimeActive = true;
@@ -21,8 +23,22 @@ const fixture = (failure?: "context-network" | "screen-network" | "active-contex
     },
     bot: {
       findUnique: async () => ({ id: "bot", status, subagentIdentity: null }),
-      updateMany: async () => ({ count: 0 }),
+      findMany: async ({ where }: any) =>
+        where?.status === "archived" && where?.libraryTrashedAt === null && status === "archived" && libraryTrashedAt === null
+          ? [{ id: "bot" }]
+          : [],
+      updateMany: async ({ data }: any) => {
+        if (data?.libraryTrashedAt) libraryTrashedAt = data.libraryTrashedAt;
+        return { count: 1 };
+      },
       update: async () => { status = "archived"; },
+    },
+    outcome: { findMany: async () => [] },
+    libraryEntry: {
+      updateMany: async () => {
+        trashedLibraryUpdates++;
+        return { count: 1 };
+      },
     },
     subagent: { findMany: async () => [] },
     contextSession: {
@@ -33,7 +49,10 @@ const fixture = (failure?: "context-network" | "screen-network" | "active-contex
     routine: { updateMany: async () => ({ count: 0 }) },
     memoryRevision: { deleteMany: async () => ({ count: 0 }) },
     groupTask: { updateManyAndReturn: async () => [] },
-    channel: { updateMany: async () => ({ count: 0 }) },
+    channel: {
+      findMany: async () => [],
+      updateMany: async () => ({ count: 0 }),
+    },
     event: { create: async () => ({}) },
     retiredAgent: {
       upsert: async ({ create }: any) => { retired.push(create.id); retirement = { cleanupPending: true, ...create }; },
@@ -61,6 +80,8 @@ const fixture = (failure?: "context-network" | "screen-network" | "active-contex
   }, { deleteAgentFiles: async () => {}, repairActiveAgentAfterDeletion: async () => {} } as never);
   return { service, calls, observations, cancelBody: () => cancelBody, contextWasActive: () => contextWasActive,
     cleanupPending: () => retirement.cleanupPending,
+    libraryTrashedAt: () => libraryTrashedAt,
+    trashedLibraryUpdates: () => trashedLibraryUpdates,
     state: () => ({ status, runStatus, contextExists, runtimeActive }) };
 };
 
@@ -72,6 +93,8 @@ test("archive durably cancels and settles the parent turn before deleting its co
   expect(f.contextWasActive()).toBe(false);
   expect(f.observations.every((o) => o.status === "archived" && o.runStatus === "cancelled" && o.retired.includes("bot"))).toBe(true);
   expect(f.cleanupPending()).toBe(false);
+  expect(f.libraryTrashedAt()).toBeInstanceOf(Date);
+  expect(f.trashedLibraryUpdates()).toBe(1);
   expect(f.state()).toEqual({ status: "archived", runStatus: "cancelled", contextExists: false, runtimeActive: false });
   expect(f.calls.indexOf("/v1/turns/parent-run/cancel")).toBeLessThan(f.calls.indexOf("/v1/context-sessions/context"));
 });

@@ -26,10 +26,12 @@ type WorkProjection = {
   outcomeId: string | null;
 };
 
+export type PluginWorkReadSyncer = Pick<PluginWorkSyncer, "refreshIfStale"> & Partial<Pick<PluginWorkSyncer, "agentIcons">>;
+
 export type PluginWorkFold = { requestRunId: string; outcomeId?: never } | { outcomeId: string; requestRunId?: never };
 
 export class PluginWorkReadModel {
-  constructor(private readonly prisma: PrismaClient, private readonly syncer?: Pick<PluginWorkSyncer, "refreshIfStale">) {}
+  constructor(private readonly prisma: PrismaClient, private readonly syncer?: PluginWorkReadSyncer) {}
 
   async read(options: {
     ownerId: string;
@@ -87,8 +89,10 @@ export class PluginWorkReadModel {
         ? Math.min(normalInterval, Number(policy["pluginWork.attentionSyncSeconds"])) : normalInterval;
       const input = { workSyncedAt, syncIntervalSeconds, policy, now };
       const syncedAt = workSyncedAt?.toISOString() ?? null;
+      const agentIcons = this.syncer?.agentIcons?.(connection.id);
       sync.push({ plugin, account, syncedAt, stale: isPluginWorkSyncStale(input),
-        webhook: Boolean(readWorkWebhookSecret(connection.credentials, tracking.webhook?.secretConfigKey)) });
+        webhook: Boolean(readWorkWebhookSecret(connection.credentials, tracking.webhook?.secretConfigKey)),
+        ...(agentIcons ? { agentIcons } : {}) });
       if (refresh && connection.status === "ready") {
         this.syncer?.refreshIfStale(connection.id, workSyncedAt, Number(policy["pluginWork.readRefreshSeconds"]));
       }

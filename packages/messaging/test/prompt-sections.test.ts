@@ -64,7 +64,7 @@ test("successive sparse updates diff from the last acknowledged version, then fo
   const edit = preparePromptSections(initial.snapshots, 4, {
     agent_instructions: "alpha\nbeta\nGAMMA\ndelta\nepsilon",
   });
-  expect(edit.update).toContain("## Bot-specific instructions (changed lines only)\n- gamma\n+ GAMMA");
+  expect(edit.update).toContain("## Identity (changed lines only)\n- gamma\n+ GAMMA");
   expect(edit.update).not.toContain("alpha");
   expect(preparePromptSections(edit.snapshots, 4, { agent_instructions: edit.receipts[0]!.next }).update).toBe(
     edit.update
@@ -96,8 +96,8 @@ test("full replacements win for large diffs, additions and bounded-work fallback
   ]) {
     const initial = preparePromptSections({}, 0, { agent_instructions: previous! });
     const edited = preparePromptSections(initial.snapshots, 0, { agent_instructions: next! });
-    expect(edited.update).toContain(`## Bot-specific instructions\n${next}`);
-    expect(edited.update).not.toContain("## Bot-specific instructions (changed lines only)");
+    expect(edited.update).toContain(`## Identity\n${next}`);
+    expect(edited.update).not.toContain("## Identity (changed lines only)");
   }
 });
 

@@ -509,7 +509,7 @@ class OutcomeOverviewTest {
     }
 
     @Test
-    fun theNoticesNameEachPluginOnceAndOnlyWhenSomethingIsWrong() {
+    fun theNoticesNameEachStalePluginOnce() {
         val notices = sessionNotices(
             listOf(
                 PluginSyncStatus("dsh-web", "a", stale = true, webhook = false),
@@ -518,8 +518,7 @@ class OutcomeOverviewTest {
             ),
         )
         assertEquals(listOf("DSH-WEB"), notices.interrupted)
-        assertEquals(listOf("DSH-WEB"), notices.pollOnly)
-        assertEquals(SessionNotices(emptyList(), emptyList()), sessionNotices(emptyList()))
+        assertEquals(SessionNotices(emptyList()), sessionNotices(emptyList()))
     }
 
     @Test

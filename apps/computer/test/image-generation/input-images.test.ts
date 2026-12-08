@@ -17,9 +17,15 @@ test("reads relative, file URL, and owner upload paths through the agent data al
   const actualData = join(root, "sand-data");
   const trustedBase = join(root, "agent-data");
   const uploads = join(actualData, "agents", ownerBotId, "attachments");
-  const anotherOwner = join(actualData, "agents", crypto.randomUUID(), "attachments");
+  const anotherBotId = crypto.randomUUID();
+  const anotherOwner = join(actualData, "agents", anotherBotId, "attachments");
   const local = join(workspaceRoot, "first.jpg");
   const ownerPath = join(trustedBase, "agents", ownerBotId, "attachments", "photo.png");
+  const ownAvatarAlias = join(trustedBase, "agents", ownerBotId, "avatar.png");
+  const ownAvatarCanonical = join(actualData, "agents", ownerBotId, "avatar.png");
+  const teammateAvatar = join(trustedBase, "agents", anotherBotId, "avatar.png");
+  const escapedAvatar = join(trustedBase, "agents", anotherBotId, "avatar.jpg");
+  const nonAvatarInAgentDir = join(trustedBase, "agents", anotherBotId, "other.png");
   const input = (paths: string[]) => loadInputImages({ paths, cwd: workspaceRoot, workspaceRoot, ownerBotId, signal });
   try {
     await Promise.all([workspaceRoot, uploads, anotherOwner].map((path) => mkdir(path, { recursive: true })));
@@ -27,15 +33,19 @@ test("reads relative, file URL, and owner upload paths through the agent data al
     process.env.OUTCOMEGO_AGENT_DATA_ROOT = trustedBase;
     const outside = join(root, "outside.png");
     const someoneElsesImage = join(anotherOwner, "photo.png");
-    await Promise.all([local, ownerPath, outside, someoneElsesImage].map((path) => writeFile(path, SAMPLE_IMAGE.bytes)));
+    await Promise.all([local, ownerPath, ownAvatarCanonical, teammateAvatar, nonAvatarInAgentDir, outside, someoneElsesImage].map((path) => writeFile(path, SAMPLE_IMAGE.bytes)));
     await symlink(outside, join(workspaceRoot, "escape.png"));
-    const images = await input(["first.jpg", pathToFileURL(ownerPath).href]);
+    await symlink(someoneElsesImage, escapedAvatar);
+    const images = await input(["first.jpg", pathToFileURL(ownerPath).href, ownAvatarAlias, ownAvatarCanonical, pathToFileURL(teammateAvatar).href]);
     expect(images.map(({ fileName, mimeType }) => ({ fileName, mimeType }))).toEqual([
       { fileName: "first.jpg", mimeType: "image/png" },
       { fileName: "photo.png", mimeType: "image/png" },
+      { fileName: "avatar.png", mimeType: "image/png" },
+      { fileName: "avatar.png", mimeType: "image/png" },
+      { fileName: "avatar.png", mimeType: "image/png" },
     ]);
     expect(images.every(({ bytes }) => bytes.equals(SAMPLE_IMAGE.bytes))).toBe(true);
-    for (const path of ["escape.png", "missing.png", outside, someoneElsesImage]) {
+    for (const path of ["escape.png", "missing.png", outside, someoneElsesImage, escapedAvatar, nonAvatarInAgentDir]) {
       await expect(input([path])).rejects.toThrow("Copy it to the workspace first");
     }
     expect(await readFile(ownerPath)).toEqual(SAMPLE_IMAGE.bytes);

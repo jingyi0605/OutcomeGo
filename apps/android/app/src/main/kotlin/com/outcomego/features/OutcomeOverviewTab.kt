@@ -662,17 +662,6 @@ private fun SessionNoticeLines(notices: SessionNotices) {
             modifier = Modifier.padding(horizontal = SpatialSpacing.xs),
         )
     }
-    notices.pollOnly.forEach { source ->
-        Text(
-            text = localizedText(
-                "$source has no webhook configured; only in-progress sessions and questions are visible.",
-                "$source 未配置 Webhook，只能看到进行中的会话和提问。",
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = SpatialSpacing.xs),
-        )
-    }
 }
 
 @Composable
@@ -1230,7 +1219,7 @@ private fun agentIconSpec(agentType: String): AgentIconSpec? = when (agentType.t
     "command-code", "command code", "commandcode" -> AgentIconSpec(R.drawable.agent_command_code)
     "cursor-cli", "cursor cli", "cursor" -> AgentIconSpec(R.drawable.agent_cursor_cli)
     "kiro-cli", "kiro cli", "kiro" -> AgentIconSpec(R.drawable.agent_kiro_cli)
-    "kimi" -> AgentIconSpec(R.drawable.agent_kimi)
+    "kimi", "kimi cli", "kimi-cli" -> AgentIconSpec(R.drawable.agent_kimi)
     else -> null
 }
 

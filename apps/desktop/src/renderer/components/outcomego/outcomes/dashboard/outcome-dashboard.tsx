@@ -38,7 +38,7 @@ import {
   type AttentionRow,
 } from "./dashboard-state";
 import { ActivitySection } from "./activity-section";
-import { PluginAgentBadge } from "./lazy-plugin-agent-badge";
+import { PluginAgentBadge, PluginAgentIconsProvider } from "./lazy-plugin-agent-badge";
 import { completedActivityItems, estimateInProgressRows, groupActivityByPlugin, isCompletedPluginWork, mergeInProgressItems, pluginWorkName, pluginWorkWorkspace, styleForActivity, visibleActivity } from "./activity-state";
 import { GoalFocusDetail, type GoalFocusClient } from "./goal-focus";
 import { QuickDecision } from "./quick-decision";
@@ -248,7 +248,7 @@ function PluginWorkRow({ item, onAcknowledge, acknowledging }: {
             <span className="outcome-dash-tag" data-zone={item.zone}>{t(reason)}</span>
             {` · ${source} · ${pluginWorkWorkspace(item)}`}
             {` · ${t(item.origin === "bot" ? "Started by a bot" : "Started outside OutcomeGo")}`}
-            {item.agentType && <>{" "}<PluginAgentBadge agentType={item.agentType} /></>}
+            {item.agentType && <>{" "}<PluginAgentBadge item={item} /></>}
           </span>
           {!interrupted && detail && <span className="outcome-row-meta break-words">
             {detail}{` (${t("From {source}", { source })})`}
@@ -266,13 +266,9 @@ function PluginWorkRow({ item, onAcknowledge, acknowledging }: {
 function PluginWorkNotices({ statuses }: { statuses: readonly PluginWorkSyncStatus[] }) {
   const { t } = useI18n();
   const interrupted = new Set(statuses.filter((status) => status.stale).map((status) => pluginWorkName(status.plugin)));
-  const pollOnly = new Set(statuses.filter((status) => !status.webhook).map((status) => pluginWorkName(status.plugin)));
   return <>
     {[...interrupted].map((source) => <p key={`stale:${source}`} className="outcome-activity-description" role="status">
       {t("{source} sync interrupted", { source })}
-    </p>)}
-    {[...pollOnly].map((source) => <p key={`poll:${source}`} className="outcome-activity-description" role="status">
-      {t("{source} has no webhook configured; only in-progress sessions and questions are visible.", { source })}
     </p>)}
   </>;
 }
@@ -577,8 +573,9 @@ export function OutcomeDashboard({
       onShowGoals();
     }
   };
+  const agentIconSources = [...(data?.activitySync ?? []), ...(data?.queueSync ?? [])];
   return (
-    <section aria-label={t("Dashboard")} aria-busy={busy} className="outcome-dash">
+    <PluginAgentIconsProvider value={agentIconSources}><section aria-label={t("Dashboard")} aria-busy={busy} className="outcome-dash">
       <div className="outcome-dash-topbar">
         <div className="outcome-dash-metrics" role="group" aria-label={t("Overview summary")}>
           <Metric
@@ -859,6 +856,6 @@ export function OutcomeDashboard({
           removingIds={removingIds}
         />
       )}
-    </section>
+    </section></PluginAgentIconsProvider>
   );
 }

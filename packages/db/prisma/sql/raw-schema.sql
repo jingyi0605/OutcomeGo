@@ -32,7 +32,32 @@ CREATE TABLE IF NOT EXISTS "outcomego_search_document" (
     CONSTRAINT "outcomego_search_document_pkey" PRIMARY KEY ("id")
 );
 
--- Prisma cannot express the generated tsvector column or the kind constraint.
+-- Prisma creates this table on fresh databases because its introspected shape is
+-- declared in schema.prisma, and deploy-schema.ts drops the generated expression
+-- before `prisma db push`. Restore the generated tsvector column whenever it is
+-- missing or plain so existing and new rows stay indexed.
+DO $outcomego$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'outcomego_search_document'
+      AND column_name = 'searchVector'
+      AND is_generated <> 'ALWAYS'
+  ) THEN
+    ALTER TABLE "outcomego_search_document" DROP COLUMN "searchVector";
+  END IF;
+END
+$outcomego$;
+
+ALTER TABLE "outcomego_search_document" ADD COLUMN IF NOT EXISTS "searchVector" tsvector
+  GENERATED ALWAYS AS (
+    setweight(to_tsvector('simple'::regconfig, COALESCE("title", ''::text)), 'A'::"char") ||
+    setweight(to_tsvector('simple'::regconfig, COALESCE("subtitle", ''::text)), 'B'::"char") ||
+    setweight(to_tsvector('simple'::regconfig, COALESCE("content", ''::text)), 'C'::"char")
+  ) STORED;
+
 ALTER TABLE "outcomego_search_document" DROP CONSTRAINT IF EXISTS "outcomego_search_document_kind_check";
 ALTER TABLE "outcomego_search_document" ADD CONSTRAINT "outcomego_search_document_kind_check" CHECK (
   "kind" = ANY (ARRAY['message'::text, 'bot'::text, 'channel'::text, 'file'::text, 'link'::text, 'routine'::text])

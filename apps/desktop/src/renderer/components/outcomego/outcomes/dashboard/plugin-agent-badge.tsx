@@ -1,3 +1,4 @@
+import type { PluginAgentIcon } from "@outcomego/contracts/task-overview";
 import { Bot } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { AGENT_ICON_ASSETS } from "./agent-icon-assets";
@@ -53,6 +54,8 @@ const AGENT_KEY_ALIASES: Readonly<Record<string, string>> = {
   "kiro cli": "kiro-cli",
   kiro: "kiro-cli",
   kimi: "kimi",
+  "kimi cli": "kimi",
+  "kimi-cli": "kimi",
 };
 
 /** Resolve the canonical icon key for a plugin session's agent type or adapter ID. */
@@ -62,8 +65,11 @@ export function resolveAgentIconKey(agentType: string | undefined): string | nul
   return AGENT_KEY_ALIASES[normalized] ?? null;
 }
 
-function AgentLogo({ iconKey }: { iconKey: string | null }) {
-  const asset = iconKey ? AGENT_ICON_ASSETS[iconKey] : undefined;
+function AgentLogo({ iconKey, icon }: { iconKey: string | null; icon?: PluginAgentIcon | undefined }) {
+  // The plugin's own logo wins; the bundled one covers whatever it did not report.
+  const asset: { url: string; monochrome?: boolean; circular?: boolean } | undefined =
+    icon ?? (iconKey ? AGENT_ICON_ASSETS[iconKey] : undefined);
+  const source = icon ? "plugin" : (iconKey ?? undefined);
   if (!asset) {
     return (
       <Bot
@@ -85,7 +91,7 @@ function AgentLogo({ iconKey }: { iconKey: string | null }) {
       <span
         aria-hidden="true"
         className="outcome-activity-agent-icon"
-        data-agent-icon={iconKey ?? undefined}
+        data-agent-icon={source}
         style={maskStyle}
       />
     );
@@ -95,7 +101,7 @@ function AgentLogo({ iconKey }: { iconKey: string | null }) {
       alt=""
       aria-hidden="true"
       className="outcome-activity-agent-icon"
-      data-agent-icon={iconKey ?? undefined}
+      data-agent-icon={source}
       data-circular={asset.circular ? "true" : undefined}
       draggable={false}
       height={13}
@@ -109,7 +115,7 @@ function AgentLogo({ iconKey }: { iconKey: string | null }) {
  * Capsule tag showing an Agent's icon and name, collapsing automatically to icon-only
  * when the surrounding row does not have enough horizontal space.
  */
-export function PluginAgentBadge({ agentType }: { agentType?: string }) {
+export function PluginAgentBadge({ agentType, icon }: { agentType?: string; icon?: PluginAgentIcon | undefined }) {
   const label = agentType?.trim();
   const pillRef = useRef<HTMLSpanElement | null>(null);
   const labelRef = useRef<HTMLSpanElement | null>(null);
@@ -165,7 +171,7 @@ export function PluginAgentBadge({ agentType }: { agentType?: string }) {
       aria-label={label}
       title={label}
     >
-      <AgentLogo iconKey={iconKey} />
+      <AgentLogo iconKey={iconKey} icon={icon} />
       {!iconOnly && (
         <span ref={labelRef} className="outcome-activity-agent-label">
           {label}

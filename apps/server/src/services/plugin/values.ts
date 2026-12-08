@@ -8,13 +8,35 @@ import { toJson } from "../service-utils";
 import { pluginIconUrl, substituteConfiguration, fieldsForConnector, validateValues, type ConfigValue, type PluginDefinition, type PluginToolDefinition, type PluginWorkTracking } from "@outcomego/plugin-sdk";
 import { workWebhookPath } from "./work-webhook-url";
 
-export function runtimeConfiguration(connection: {
-  configuration: Prisma.JsonValue;
-  credentials?: Prisma.JsonValue;
-}): JsonObject {
+export function optionalFieldDefaults(
+  plugin?: PluginDefinition,
+  connectorKey?: string
+): Record<string, ConfigValue> {
+  if (!plugin || !connectorKey) return {};
+  return Object.fromEntries(
+    fieldsForConnector(plugin, connectorKey)
+      .filter((field) => !field.required)
+      .map((field) => [field.key, field.default ?? ""])
+  );
+}
+
+export function runtimeConfiguration(
+  connection: {
+    configuration: Prisma.JsonValue;
+    credentials?: Prisma.JsonValue;
+    connectorKey?: string;
+    installation?: { manifest: Prisma.JsonValue };
+  },
+  plugin?: PluginDefinition
+): JsonObject {
   const config = jsonObject(connection.configuration);
   const credentials = jsonObject(connection.credentials);
-  const values = { ...jsonObject(config.values), ...jsonObject(credentials.values) } as Record<
+  const definition = plugin ?? definitionFromManifest(connection.installation?.manifest);
+  const values = {
+    ...optionalFieldDefaults(definition, connection.connectorKey),
+    ...jsonObject(config.values),
+    ...jsonObject(credentials.values),
+  } as Record<
     string,
     ConfigValue
   >;
@@ -40,14 +62,24 @@ export function runtimeConfiguration(connection: {
   return resolved;
 }
 
-export function runtimeEndpoint(connection: {
-  endpoint: string | null;
-  configuration: Prisma.JsonValue;
-  credentials?: Prisma.JsonValue;
-}): string | null {
+export function runtimeEndpoint(
+  connection: {
+    endpoint: string | null;
+    configuration: Prisma.JsonValue;
+    credentials?: Prisma.JsonValue;
+    connectorKey?: string;
+    installation?: { manifest: Prisma.JsonValue };
+  },
+  plugin?: PluginDefinition
+): string | null {
   const config = jsonObject(connection.configuration);
   const credentials = jsonObject(connection.credentials);
-  const values = { ...jsonObject(config.values), ...jsonObject(credentials.values) } as Record<
+  const definition = plugin ?? definitionFromManifest(connection.installation?.manifest);
+  const values = {
+    ...optionalFieldDefaults(definition, connection.connectorKey),
+    ...jsonObject(config.values),
+    ...jsonObject(credentials.values),
+  } as Record<
     string,
     ConfigValue
   >;
@@ -446,15 +478,25 @@ export function connectionConfigured(connection: {
   configuration: unknown;
   credentials: unknown;
   connectorKey?: string;
+  installation?: { manifest: Prisma.JsonValue };
 }, plugin?: PluginDefinition): boolean {
-  const configuration = runtimeConfiguration({ configuration: connection.configuration as Prisma.JsonValue, credentials: connection.credentials as Prisma.JsonValue });
+  const definition = plugin ?? definitionFromManifest(connection.installation?.manifest);
+  const configuration = runtimeConfiguration(
+    {
+      configuration: connection.configuration as Prisma.JsonValue,
+      credentials: connection.credentials as Prisma.JsonValue,
+      connectorKey: connection.connectorKey,
+      installation: connection.installation,
+    },
+    definition
+  );
   if (hasPlaceholder(configuration)) return false;
-  if (plugin && connection.connectorKey) {
+  if (definition && connection.connectorKey) {
     const credentials = jsonObject(connection.credentials);
     const values = { ...jsonObject(configuration.values), ...jsonObject(credentials.values), ...configuration, ...(credentials.bearerToken ? { token: credentials.bearerToken } : {}) };
-    const fields = fieldsForConnector(plugin, connection.connectorKey);
+    const fields = fieldsForConnector(definition, connection.connectorKey);
     try { validateValues(fields, Object.fromEntries(Object.entries(values).filter(([key]) => fields.some(field => field.key === key)))); } catch { return false; }
-    if (connection.authType === "oauth" && plugin.connections.find(c => c.key === connection.connectorKey)?.oauth?.registration !== "manual") return true;
+    if (connection.authType === "oauth" && definition.connections.find(c => c.key === connection.connectorKey)?.oauth?.registration !== "manual") return true;
   }
   if (connection.authType === "none") return true;
   const credentials = jsonObject(connection.credentials);

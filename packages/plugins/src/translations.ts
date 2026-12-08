@@ -1,5 +1,6 @@
 import onePassword from "../1password/locales/zh-CN.json";
 import bitwarden from "../bitwarden/locales/zh-CN.json";
+import codexHost from "../codex-host/locales/zh-CN.json";
 import amap from "../amap/locales/zh-CN.json";
 import email from "../email/locales/zh-CN.json";
 import dingtalkBot from "../dingtalk-bot/locales/zh-CN.json";
@@ -21,6 +22,7 @@ import openstreetmap from "../openstreetmap/locales/zh-CN.json";
 import plaid from "../plaid/locales/zh-CN.json";
 import ramp from "../ramp/locales/zh-CN.json";
 import signal from "../signal/locales/zh-CN.json";
+import siyuan from "../siyuan/locales/zh-CN.json";
 import slackStealth from "../slack-stealth/locales/zh-CN.json";
 import slack from "../slack/locales/zh-CN.json";
 import t3Code from "../t3-code/locales/zh-CN.json";
@@ -31,6 +33,7 @@ export const pluginTranslations: Record<string, Record<string, string>> = {
   amap,
   "1password": onePassword,
   bitwarden,
+  "codex-host": codexHost,
   "dingtalk-bot": dingtalkBot,
   "dingtalk-notify": dingtalkNotify,
   "dingtalk-workspace": dingtalkWorkspace,
@@ -51,6 +54,7 @@ export const pluginTranslations: Record<string, Record<string, string>> = {
   plaid,
   ramp,
   signal,
+  siyuan,
   "slack-stealth": slackStealth,
   slack,
   "t3-code": t3Code,

@@ -630,7 +630,13 @@ export class AppService {
           },
         },
       });
-      if (reconnect.length) queueMicrotask(() => void this.plugins.reconnect(reconnect));
+      if (reconnect.length) {
+        queueMicrotask(() =>
+          void this.plugins.reconnect(reconnect).then(() => {
+            for (const id of reconnect) this.pluginWorkSyncer.requestRefresh(id);
+          })
+        );
+      }
     });
 
   close = () =>

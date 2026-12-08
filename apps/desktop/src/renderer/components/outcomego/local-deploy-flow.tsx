@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { codes, type DeploymentResult, type DeployProgress } from "../../lib/local-deploy-contract";
-import { deployIssue, deployProgress, emptyProgress, engineAdvice, engineOptions, evaluateHostResources, type EngineKind, suggestedEngine } from "../../lib/local-deploy-flow";
-import { EnginePicker, useEngineProbes } from "./local-deploy-engines";
+import { deployIssue, deployProgress, emptyProgress, engineAdvice, engineOptions, evaluateHostResources, suggestedEngine, suggestedWindowsDrive, type EngineKind } from "../../lib/local-deploy-flow";
+import { EnginePicker, useEngineProbes, WindowsDrivePicker } from "./local-deploy-engines";
 import { EngineGuideVisual } from "./local-deploy-guide";
 import { DeployProgressPanel } from "./local-deploy-progress";
 import { DeployShowcaseVisual } from "./local-deploy-showcase-visual";
@@ -18,8 +18,11 @@ export default function LocalDeployFlow({ onBack, onConnect }: {
   const [confirmation, setConfirmation] = useState("");
   const [apiPort, setApiPort] = useState("");
   const [resuming, setResuming] = useState(false);
+  const [lockedDirectory, setLockedDirectory] = useState<string | null>(null);
   // The engine the person clicked; until then, the one suggested from what was found.
   const [chosen, setChosen] = useState<EngineKind | null>(null);
+  // The Windows partition letter the person clicked; until then, the suggested partition.
+  const [chosenDrive, setChosenDrive] = useState<string | null>(null);
   const [authorizing, setAuthorizing] = useState(false);
   const platform = window.outcomego?.platform;
   const choosesEngine = platform === "win32" || platform === "darwin";
@@ -45,6 +48,8 @@ export default function LocalDeployFlow({ onBack, onConnect }: {
     if (server?.status) void server.status().then((status) => {
       if (!mounted) return;
       setResuming(Boolean(status.awaiting));
+      const hasExisting = Boolean(status.awaiting || status.version || status.stack.state !== "not-installed");
+      setLockedDirectory(hasExisting ? (status.directory ?? null) : null);
       if (status.ownerUsername) setUsername(current => current || status.ownerUsername!);
       if (status.awaiting && platform === "win32") setChosen("managed");
       if (status.awaiting === "elevation" && platform === "win32") showCode("WSL_NOT_ENABLED", "elevate");
@@ -99,7 +104,14 @@ export default function LocalDeployFlow({ onBack, onConnect }: {
     });
     unsubscribe.current = stop;
     try {
-      const { deployId } = await bridge.start({ username, password, engine: requestEngine, ...(apiPort ? { apiPort: Number(apiPort) } : {}), acceptLowMemory });
+      const { deployId } = await bridge.start({
+        username,
+        password,
+        engine: requestEngine,
+        ...(apiPort ? { apiPort: Number(apiPort) } : {}),
+        ...(selectedDrive ? { installDirectory: selectedDrive.directory } : {}),
+        acceptLowMemory,
+      });
       if (!active.current) {
         await bridge.cancel(deployId);
         return;
@@ -128,14 +140,24 @@ export default function LocalDeployFlow({ onBack, onConnect }: {
   };
   const busy = Boolean(progress?.busy);
   const field = progress?.issue?.field;
-  const canStart = Boolean(username.trim() && password && password === confirmation);
+  const drives = platform === "win32" ? (probes?.resources?.drives ?? []) : [];
+  const suggestedDrive = suggestedWindowsDrive(drives, lockedDirectory);
+  const selectedDrive = lockedDirectory
+    ? suggestedDrive
+    : (chosenDrive ? drives.find(drive => drive.letter === chosenDrive && drive.supported) ?? null : null) ?? suggestedDrive;
+  const canStart = Boolean(
+    username.trim() &&
+    password &&
+    password === confirmation &&
+    (!selectedDrive || selectedDrive.supported)
+  );
   const options = engineOptions(probes, platform, resuming);
   const suggested = suggestedEngine(options);
   const selected = chosen && options.find(option => option.kind === chosen)?.selectable ? chosen : suggested;
   // Without a choice or a suggestion (nothing found, or the look failed), the command line decides.
   const requestEngine: "auto" | EngineKind = choosesEngine ? selected ?? "auto" : "auto";
   const canEnable = platform === "win32" && progress?.action?.kind === "elevate" && requestEngine !== "external";
-  const resources = evaluateHostResources(probes, selected);
+  const resources = evaluateHostResources(probes, selected, selectedDrive);
   // The right side explains the two choices and checks host resources while one is being made;
   // while it deploys, the posters take over (local-deploy-showcase.tsx).
   const guide = choosesEngine && !busy
@@ -171,6 +193,18 @@ export default function LocalDeployFlow({ onBack, onConnect }: {
         {resuming ? <p className="setup-note">{t("Continue deployment by entering your password again.")}</p> : null}
         {choosesEngine ? <EnginePicker options={options} selected={selected} disabled={authorizing} onRecheck={recheck}
           onSelect={kind => { setChosen(kind); setProgress(null); }} /> : null}
+        {platform === "win32" && drives.length > 0 ? (
+          <WindowsDrivePicker
+            disabled={authorizing}
+            drives={drives}
+            locked={Boolean(lockedDirectory)}
+            onSelect={(drive) => {
+              setChosenDrive(drive.letter);
+              setProgress(null);
+            }}
+            selected={selectedDrive}
+          />
+        ) : null}
         <label className="setup-label" htmlFor="deploy-username">{t("Username")}</label>
         <input id="deploy-username" className="setup-input" autoComplete="username" aria-invalid={field === "username"} value={username} onChange={event => setUsername(event.target.value)} />
         <label className="setup-label" htmlFor="deploy-password">{t("Password")}</label>

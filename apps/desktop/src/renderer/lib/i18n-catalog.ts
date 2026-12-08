@@ -65,6 +65,9 @@ export const sourceTranslations: Record<string, string> = {
   "{amount}": "{amount}",
   "{amount} (engine {guest})": "{amount}（引擎 {guest}）",
   "{amount} free": "可用 {amount}",
+  "{drive}: · {amount} free": "{drive} 盘 · 可用 {amount}",
+  "{drive}: · {format}": "{drive} 盘 · {format}",
+  "{drive}:": "{drive} 盘",
   "{cores} cores · {arch}": "{cores} 核 · {arch}",
   "{cores} cores": "{cores} 核",
   "{guest}": "{guest}",
@@ -74,9 +77,19 @@ export const sourceTranslations: Record<string, string> = {
   "Engine memory low": "引擎内存偏低",
   "Sufficient": "充足",
   "Not enough space": "空间不足",
+  "Unsupported filesystem": "文件系统不支持",
+  "Unsupported partition": "分区不受支持",
+  "Requires NTFS": "需要 NTFS",
+  "Storage partition": "安装分区",
+  "Previous partitions": "向左滚动分区",
+  "Next partitions": "向右滚动分区",
+  "Data directory: {directory}": "数据目录：{directory}",
+  "Locked to the existing installation location.": "已锁定到当前安装所在分区。",
   "Limited CPU": "核心较少",
   "Available": "可用",
   "At least 8 GB of free disk space is required. Free up space, then click Check again.": "部署至少需要 8 GB 可用磁盘空间，请先清理空间后点击「重新检查」。",
+  "At least 8 GB of free disk space is required. Switch to another partition or free up space.": "部署至少需要 8 GB 可用磁盘空间，请切换到其他分区或先清理磁盘空间。",
+  "Local deployment requires an NTFS partition. Choose another partition to continue.": "本机部署需要 NTFS 分区，请选择其他分区继续。",
   "The container engine has less than 4 GB of memory assigned. Increase its memory limit or confirm during deploy.": "容器引擎当前分配的内存低于 4 GB，建议调高内存上限，或在部署时手动确认继续。",
   "This computer has less than the recommended 8 GB of memory. You can still deploy, though bots may run slower.": "本机内存低于推荐的 8 GB，仍可继续部署，但机器人运行时可能会变慢。",
   "Port {port} is currently in use. Free it or choose another API port when deploying.": "端口 {port} 当前已被占用，可先释放该端口，或在部署时更换其他 API 端口。",
@@ -3873,8 +3886,6 @@ export const sourceTranslations: Record<string, string> = {
   "Confirm as handled": "确认已处理",
   "Could not confirm the session. Try again.": "无法确认该会话，请重试。",
   "{source} sync interrupted": "{source} 同步中断",
-  "{source} has no webhook configured; only in-progress sessions and questions are visible.":
-    "{source} 未配置 Webhook，只能看到进行中的会话和提问。",
 
   // Goal management settings page (specs/004.10)
   "Goal management":

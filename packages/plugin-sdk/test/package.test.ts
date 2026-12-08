@@ -71,6 +71,7 @@ describe("work tracking manifests", () => {
     list: {
       tool: "list_jobs", itemsPath: "jobs", idPath: "id", workspacePath: "project.id",
       titlePath: "title", updatedAtPath: "updatedAt", actorPath: "worker", agentTypePath: "agentType",
+      agentIconsPath: "agentIcons",
       running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
       waitingWhen: { path: "pending", equals: true },
       skipWhen: [{ path: "parent.kind", equals: "child" }, { path: "messageCount", equals: 0 }],

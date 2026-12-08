@@ -131,14 +131,14 @@ describe("plugin work in the owner's queue", () => {
     expect(reviewRow!.textContent).not.toContain("Specific actor and cause");
   });
 
-  test("stale and polling-only notices are nonblocking and shown once per plugin", async () => {
+  test("stale notices are nonblocking and shown once per plugin", async () => {
     await mount({ needsMe: async () => ({ items: [], pluginWork: [], pluginWorkSync: [
       { plugin: "dsh-web", account: "a", stale: true, webhook: false, syncedAt: null },
       { plugin: "dsh-web", account: "b", stale: true, webhook: false, syncedAt: null },
     ] }) });
     const notices = [...queue().querySelectorAll('[role="status"]')].map((node) => node.textContent);
     expect(notices.filter((message) => message === "DSH-WEB sync interrupted")).toHaveLength(1);
-    expect(notices).toContain("DSH-WEB has no webhook configured; only in-progress sessions and questions are visible.");
+    expect(notices.some((message) => message?.includes("webhook"))).toBe(false);
     expect(queue().querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -196,6 +196,7 @@ describe("plugin work in the owner's queue", () => {
         ],
       }),
     });
+    await import("../src/renderer/components/outcomego/outcomes/dashboard/plugin-agent-badge");
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
     const row = workRows()[0]!;
     expect(row.textContent).toContain("确认是否保留旧字段");

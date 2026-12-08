@@ -53,7 +53,7 @@ const IDENTITY_FIELDS = ["identity", "identity_append"] as const;
 const PROFILE_TOOL_FIELDS = [...PROFILE_FIELDS, ...IDENTITY_FIELDS];
 const hasIdentityWrite = (input: UpdateStateInput) => IDENTITY_FIELDS.some((field) => input[field] !== undefined);
 const IDENTITY_DIRECT_CHAT_REFUSAL =
-  "the identity can only be changed in a direct conversation with the owner. Tell the owner what you wanted to change and let them ask for it there.";
+  "the identity can only be changed in a direct conversation with the owner or in response to a 1:1 SendToAgent message from a teammate conveying the owner's request. Tell the owner what you wanted to change and let them ask for it there.";
 const SHARED_MEMORY_SHARED_CONVERSATION_REFUSAL =
   "shared_profile and shared_journal are the owner's memory across their assistants and are not written from a shared conversation.";
 const SETTINGS_FIELDS = ["notify_on_updates", "drafting_disabled"] as const;
@@ -521,8 +521,14 @@ export class DurableStateService {
   ) {
     const eligible = runId && await tx.run.findFirst({
       where: {
-        id: runId, botId, origin: "user", bot: { status: "active", subagentIdentity: null },
+        id: runId,
+        botId,
+        bot: { status: "active", subagentIdentity: null },
         channel: { kind: "bot_dm", directKey: `bot:${botId}`, archivedAt: null },
+        OR: [
+          { origin: "user" },
+          { origin: "agent", inboxEvents: { some: { type: "agent.message" } } },
+        ],
       },
       select: { id: true },
     });

@@ -20,12 +20,21 @@ describe("captured tool contract wiring", () => {
   test("advertises the identity adaptation through the model-facing UpdateProfile", () => {
     const runtime = new RuntimeTools({} as never, "http://unused.invalid", "test", "/tmp", "/tmp");
     const active = { runtimeProfile: "agent", pluginNamespaces: [] } as unknown as ActiveTurn;
-    const tool = (runtime as any).dynamicCatalog(active).flatMap((namespace: any) => namespace.tools)
-      .find((candidate: any) => candidate.name === "UpdateProfile");
+    const tools = (runtime as any).dynamicCatalog(active).flatMap((namespace: any) => namespace.tools);
+    const tool = tools.find((candidate: any) => candidate.name === "UpdateProfile");
+    const createAgent = tools.find((candidate: any) => candidate.name === "CreateAgent");
+    const updateAgent = tools.find((candidate: any) => candidate.name === "UpdateAgent");
     expect(tool.description).toBe(referenceTool("UpdateProfile").description);
     expect(tool.description).toContain("long-term role");
+    expect(tool.description).toContain("1:1 SendToAgent");
+    expect(tool.inputSchema.properties.description.description).toContain("Never put long-term persona rules or standing instructions here");
     expect(tool.inputSchema.properties.identity).toMatchObject({ minLength: 1, maxLength: 20_000 });
     expect(tool.inputSchema.properties.identity_append).toMatchObject({ minLength: 1, maxLength: 20_000 });
+    expect(createAgent.description).toContain("1:1 SendToAgent");
+    expect(createAgent.inputSchema.properties.description.description).toContain("Do NOT put long-term persona rules or standing instructions here");
+    expect(updateAgent.description).toContain("UpdateAgent CANNOT edit another agent's identity");
+    expect(updateAgent.inputSchema.properties.description.description).toContain("Do NOT put long-term persona rules or standing instructions here");
+    expect(referenceTool("UpdateMemory").description).toContain("UpdateProfile's description or identity fields");
     expect(tool.decodeArguments({ name: "Updated", identity: "" })).toEqual({ name: "Updated", identity: "" });
     expect(reference.UpdateProfile.inputSchema.properties).not.toHaveProperty("identity");
   });

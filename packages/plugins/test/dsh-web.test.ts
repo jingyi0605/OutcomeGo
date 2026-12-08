@@ -71,10 +71,11 @@ test("DSH-WEB saves its endpoint and API key through the shared setup-values flo
   });
 });
 
-test("DSH-WEB 0.2.0 preserves its work tracking mapping through package export and import", () => {
+test("DSH-WEB 0.2.2 preserves its work tracking mapping through package export and import", () => {
   const plugin = pluginCatalog.find((entry) => entry.key === "dsh-web")!;
   const restored = importPackageArchive(exportPackageArchive(plugin)).definition;
-  expect(restored.version).toBe("0.2.0");
+  expect(restored.version).toBe("0.2.2");
+  expect(restored.publisher).toBe("OutcomeGo");
   expect(restored.connections[0]!.workTracking).toEqual({
     scope: {
       tool: "workspace_list", itemsPath: "workspaces", idPath: "workspaceId", namePath: "name",

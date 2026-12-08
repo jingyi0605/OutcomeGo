@@ -631,12 +631,11 @@ fun foldedSummaryText(summary: FoldedSessions, chinese: Boolean): String {
     return if (parts.isEmpty()) head else head + (if (chinese) "：" else ": ") + parts.joinToString(" · ")
 }
 
-/** Plugins whose list is out of date, and plugins that only poll; each name once. */
-data class SessionNotices(val interrupted: List<String>, val pollOnly: List<String>)
+/** Plugins whose list is out of date, each name once. */
+data class SessionNotices(val interrupted: List<String>)
 
 fun sessionNotices(statuses: List<PluginSyncStatus>): SessionNotices = SessionNotices(
     interrupted = statuses.filter { it.stale }.map { pluginSourceName(it.plugin) }.distinct(),
-    pollOnly = statuses.filter { !it.webhook }.map { pluginSourceName(it.plugin) }.distinct(),
 )
 
 private const val SESSION_KEY_PREFIX = "plugin_work:"

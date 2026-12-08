@@ -48,23 +48,51 @@ test.skipIf(!url)("identity writes require the bot's foreground direct chat and 
       await db.run.update({ where: { id: run.id }, data: { origin } });
       expect(await call({ identity: "Refused" })).toMatchObject({ refused: expect.stringContaining("direct conversation with the owner") });
     }
+    // A 1:1 teammate SendToAgent DM (origin="agent" with inboxEvent type="agent.message" on bot_dm) is allowed.
+    const peerRun = await db.run.create({
+      data: { botId, conversationId: bot.conversation!.id, channelId: dm.id, userMessageId: crypto.randomUUID(), origin: "agent" },
+    });
+    await db.inboxEvent.create({
+      data: { botId, conversationId: bot.conversation!.id, runId: peerRun.id, idempotencyKey: `peer:${peerRun.id}`, type: "agent.message", payload: {} },
+    });
+    expect(await call({ identity_append: "Peer-relayed note" }, peerRun.id)).toMatchObject({
+      identity_updated: true, identity_revision_id: expect.any(String),
+    });
+    // Non-peer agent wakes (e.g. subagent.continue) and group-channel agent.message runs remain refused.
+    const nonPeerAgentRun = await db.run.create({
+      data: { botId, conversationId: bot.conversation!.id, channelId: dm.id, userMessageId: crypto.randomUUID(), origin: "agent" },
+    });
+    await db.inboxEvent.create({
+      data: { botId, conversationId: bot.conversation!.id, runId: nonPeerAgentRun.id, idempotencyKey: `sub:${nonPeerAgentRun.id}`, type: "subagent.continue", payload: {} },
+    });
+    expect(await call({ identity: "Refused" }, nonPeerAgentRun.id)).toMatchObject({ refused: expect.stringContaining("direct conversation with the owner") });
+    const groupPeerRun = await db.run.create({
+      data: { botId, conversationId: bot.conversation!.id, channelId: group.id, userMessageId: crypto.randomUUID(), origin: "agent" },
+    });
+    await db.inboxEvent.create({
+      data: { botId, conversationId: bot.conversation!.id, runId: groupPeerRun.id, idempotencyKey: `gpeer:${groupPeerRun.id}`, type: "agent.message", payload: {} },
+    });
+    expect(await call({ identity: "Refused" }, groupPeerRun.id)).toMatchObject({ refused: expect.any(String) });
+
     await db.run.update({ where: { id: run.id }, data: { origin: "user", channelId: group.id } });
     expect(await call({ identity: "Refused" })).toMatchObject({ refused: expect.any(String) });
     expect(await call({ identity: "Refused" }, null)).toMatchObject({ refused: expect.any(String) });
     expect(await db.bot.findUniqueOrThrow({ where: { id: botId } })).toMatchObject({
       name: "Updated name", title: "Updated title", description: "Updated description", notificationsEnabled: false,
-      instructions: "New identity\n\nNew paragraph",
+      instructions: "New identity\n\nNew paragraph\n\nPeer-relayed note",
     });
     const revisions = await db.botIdentityRevision.findMany({ where: { botId, source: "bot" }, orderBy: { createdAt: "asc" } });
     expect(revisions.map(({ content, runId }) => ({ content, runId }))).toEqual([
-      { content: "New identity", runId: run.id }, { content: "New identity\n\nNew paragraph", runId: run.id },
+      { content: "New identity", runId: run.id },
+      { content: "New identity\n\nNew paragraph", runId: run.id },
+      { content: "New identity\n\nNew paragraph\n\nPeer-relayed note", runId: peerRun.id },
     ]);
     const profilePath = join(files.botDirectory(botId), "profile.json");
     const profile = await Bun.file(profilePath).json();
     expect(Object.keys(profile).sort()).toEqual(["avatarColor", "avatarShape", "description", "name", "namedBy", "title"]);
     await writeFile(profilePath, JSON.stringify({ ...profile, identity: "Edited file" }));
     await files.reconcileBot(botId);
-    expect((await db.bot.findUniqueOrThrow({ where: { id: botId } })).instructions).toBe("New identity\n\nNew paragraph");
+    expect((await db.bot.findUniqueOrThrow({ where: { id: botId } })).instructions).toBe("New identity\n\nNew paragraph\n\nPeer-relayed note");
 
     await db.bot.create({ data: { id: parentBotId, name: "Parent", defaultDirectory: root } });
     await db.subagent.create({ data: {
@@ -73,7 +101,7 @@ test.skipIf(!url)("identity writes require the bot's foreground direct chat and 
     } });
     await db.run.update({ where: { id: run.id }, data: { channelId: dm.id } });
     expect(await call({ identity: "Refused in a subagent" })).toMatchObject({ refused: expect.any(String) });
-    expect(await db.botIdentityRevision.count({ where: { botId, source: "bot" } })).toBe(2);
+    expect(await db.botIdentityRevision.count({ where: { botId, source: "bot" } })).toBe(3);
   } finally {
     await db.idempotencyRecord.deleteMany({ where: { scope: `state:${botId}` } });
     await db.bot.deleteMany({ where: { id: botId } });

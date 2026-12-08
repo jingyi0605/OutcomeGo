@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { availableParallelism, homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, win32 } from "node:path";
 import {
   COMPOSE_FILENAME,
   LOCAL_COMPOSE_FILENAME,
@@ -20,6 +20,7 @@ import {
   DEFAULT_REPOSITORY,
   ENV_FILENAME,
   INSTALLATION_FILENAME,
+  INSTALLATION_LOCATION_FILENAME,
   UPDATE_EVENTS_FILENAME,
   UPDATE_LOCK_DIRECTORY,
   UPDATE_LOG_FILENAME,
@@ -27,6 +28,7 @@ import {
 } from "./constants";
 import { CliError } from "./errors";
 import { cliTranslate } from "./localization";
+import { windowsLocalPath } from "./engine/managed-host";
 import type { EngineKind } from "./engine/types";
 
 interface InstallationEngine {
@@ -79,6 +81,87 @@ export const defaultInstallDirectory = (
   }
   return resolve(home, ".outcomego");
 };
+
+const windowsDefaultDirectory = (
+  environment: NodeJS.ProcessEnv = process.env,
+  home = homedir()
+): string => {
+  if (environment.OUTCOMEGO_HOME?.trim()) return win32.resolve(environment.OUTCOMEGO_HOME.trim());
+  return win32.resolve(
+    environment.LOCALAPPDATA?.trim() || win32.join(home, "AppData", "Local"),
+    "OutcomeGo"
+  );
+};
+
+export const windowsDriveLetter = (directory: string): string | null => {
+  const match = /^([A-Za-z]):[\\/]/.exec(win32.normalize(directory.replace(/^\\\\\?\\/, "")));
+  return match ? match[1]!.toUpperCase() : null;
+};
+
+export const canonicalWindowsPartitionDirectory = (letter: string): string =>
+  `${letter.toUpperCase()}:\\OutcomeGo`;
+
+export const isAllowedWindowsDesktopDirectory = (
+  directory: string,
+  environment: NodeJS.ProcessEnv = process.env,
+  home = homedir()
+): boolean => {
+  if (!directory || /[\r\n\0]/.test(directory) || directory.includes("..")) return false;
+  const defaultDir = windowsDefaultDirectory(environment, home);
+  const normalizedTarget = windowsLocalPath(directory);
+  if (normalizedTarget === windowsLocalPath(defaultDir)) return true;
+  if (environment.OUTCOMEGO_HOME?.trim()) return false;
+  const match = /^([a-z]):\\outcomego$/.exec(normalizedTarget);
+  if (!match) return false;
+  const defaultDrive = windowsDriveLetter(defaultDir);
+  return !defaultDrive || match[1]!.toUpperCase() !== defaultDrive;
+};
+
+export const readWindowsInstallLocation = (
+  environment: NodeJS.ProcessEnv = process.env,
+  platform = process.platform,
+  home = homedir()
+): string | null => {
+  if (platform !== "win32" || environment.OUTCOMEGO_HOME?.trim()) return null;
+  const pointerPath = join(defaultInstallDirectory(environment, platform, home), INSTALLATION_LOCATION_FILENAME);
+  if (!existsSync(pointerPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(pointerPath, "utf8")) as {
+      schemaVersion?: unknown;
+      directory?: unknown;
+    };
+    if (parsed?.schemaVersion !== 1 || typeof parsed.directory !== "string") return null;
+    if (!isAllowedWindowsDesktopDirectory(parsed.directory, environment, home)) return null;
+    const normalized = win32.normalize(parsed.directory.replace(/^\\\\\?\\/, "")).replace(/[\\/]$/, "");
+    const match = /^([A-Za-z]):\\OutcomeGo$/i.exec(normalized);
+    return match ? canonicalWindowsPartitionDirectory(match[1]!) : normalized;
+  } catch {
+    return null;
+  }
+};
+
+export const clearWindowsInstallLocationIfMatches = (
+  directory: string,
+  environment: NodeJS.ProcessEnv = process.env,
+  platform = process.platform,
+  home = homedir()
+): void => {
+  if (platform !== "win32" || environment.OUTCOMEGO_HOME?.trim()) return;
+  const stored = readWindowsInstallLocation(environment, platform, home);
+  if (!stored || windowsLocalPath(stored) !== windowsLocalPath(directory)) return;
+  const pointerPath = join(defaultInstallDirectory(environment, platform, home), INSTALLATION_LOCATION_FILENAME);
+  try {
+    rmSync(pointerPath, { force: true });
+  } catch {}
+};
+
+export const resolveInstallDirectory = (
+  environment: NodeJS.ProcessEnv = process.env,
+  platform = process.platform,
+  home = homedir()
+): string =>
+  readWindowsInstallLocation(environment, platform, home) ??
+  defaultInstallDirectory(environment, platform, home);
 
 export const installationPaths = (directory: string): InstallationPaths => ({
   directory: resolve(directory),

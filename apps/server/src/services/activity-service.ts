@@ -34,8 +34,7 @@ import {
 import { readRequestTitles } from "./request-titles";
 import { groupTaskOverview, groupTaskOverviewFields } from "./group-task-overview";
 import type { ActivityDigestService, ActivityDigestSource } from "./activity-digest-service";
-import { activityPluginWork, PluginWorkReadModel, pluginWorkQueue, type PluginWorkFold } from "./plugin/work-read-model";
-import type { PluginWorkSyncer } from "./plugin/work-sync";
+import { activityPluginWork, PluginWorkReadModel, pluginWorkQueue, type PluginWorkFold, type PluginWorkReadSyncer } from "./plugin/work-read-model";
 
 /** What the runtime keeps in `Run.requestProgress`: written by the bot, bounded by its tool. */
 interface StoredProgress {
@@ -119,7 +118,7 @@ export class ActivityService {
     private readonly stopRequestWorkers?: (botId: string, requestRunId: string, callId: string) => Promise<number>,
     private readonly cancelRun?: (runId: string) => Promise<void>,
     private readonly digests?: Pick<ActivityDigestService, "lookup">,
-    pluginWorkSyncer?: Pick<PluginWorkSyncer, "refreshIfStale">,
+    pluginWorkSyncer?: PluginWorkReadSyncer,
   ) {
     this.pluginWork = new PluginWorkReadModel(prisma, pluginWorkSyncer);
   }

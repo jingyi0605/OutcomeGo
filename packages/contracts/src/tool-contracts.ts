@@ -207,12 +207,37 @@ adaptArgument("AddMcpServer", "command", [["on OutcomeGo's computer", "on your c
 // any other shape would silently fall back to the default robot.
 contracts.UpdateProfile!.inputSchema.properties.avatar_shape.enum = [...ROBOT_AVATAR_SHAPES];
 adaptArgument("UpdateProfile", "avatar_shape", [["Your default mark,", "Your default robot,"]]);
-contracts.UpdateProfile!.description += " Your identity is the long-term role and standing instructions you follow. Change it only in a direct conversation when the owner asks or explicitly agrees. The owner can see and undo each change. Use identity to replace it after reviewing the current instructions, or identity_append to add a paragraph.";
+adaptArgument("UpdateProfile", "description", [[
+  "Your intro.",
+  "Your short public summary (1–2 sentences) describing what you specialize in so the Outcome planner and teammates can route work. Never put long-term persona rules or standing instructions here; use identity or identity_append instead.",
+]]);
+contracts.UpdateProfile!.description += " Keep description to a short 1–2 sentence capability summary for routing and discovery — never store persona rules or standing instructions in description. Your identity is the long-term role, persona, and standing instructions you follow. Change identity only in your direct conversation with the owner (when the owner asks or explicitly agrees) or when a teammate relays the owner's explicit request to you in a 1:1 SendToAgent direct message. The owner can see and undo each change. Use identity to replace it after reviewing the current instructions, or identity_append to add a paragraph.";
 const identityField = { type: "string", minLength: 1, maxLength: BOT_IDENTITY_MAX_LENGTH };
 Object.assign(contracts.UpdateProfile!.inputSchema.properties, {
-  identity: { ...identityField, description: "Replace your identity. Omit identity_append when using this field." },
-  identity_append: { ...identityField, description: "Append a paragraph to your identity. Omit identity when using this field." },
+  identity: { ...identityField, description: "Replace your long-term identity (role, persona, and standing instructions). Omit identity_append when using this field." },
+  identity_append: { ...identityField, description: "Append a paragraph to your long-term identity (role, persona, and standing instructions). Omit identity when using this field." },
 });
+// Separate short teammate descriptions from long-term identity/standing instructions.
+adaptDescription("CreateAgent", [
+  ["an optional persona/description", "an optional short capability description"],
+  [
+    "Use this to spin up a focused teammate for a job.",
+    "Use this to spin up a focused teammate for a job. CreateAgent sets only the teammate's name and short capability description (what it specializes in), NOT its long-term identity or standing instructions; after creating it, send it a 1:1 SendToAgent message conveying the owner's request if it needs specific identity instructions.",
+  ],
+]);
+adaptArgument("CreateAgent", "description", [[
+  "The new agent's persona / instructions: what it is for and how it should behave. This becomes its profile and shapes its replies. Optional but strongly recommended.",
+  "A short capability summary (1–2 sentences) describing what this teammate specializes in so the Outcome planner and teammates can route work. Do NOT put long-term persona rules or standing instructions here; send those to the teammate in a 1:1 SendToAgent message instead. Optional but recommended.",
+]]);
+adaptDescription("UpdateAgent", [[
+  "Use it to refine a teammate you (or the user) created.",
+  "Use it only to refine a teammate's name or short 1–2 sentence capability description for routing and discovery. UpdateAgent CANNOT edit another agent's identity (long-term role and standing instructions) or memory — never put standing instructions or persona rules into description. To ask another agent to update its identity or memory on the owner's behalf, send it a 1:1 SendToAgent direct message with the owner's request.",
+]]);
+adaptArgument("UpdateAgent", "description", [[
+  "A new persona/description for the agent. Omit to leave it unchanged.",
+  "A short capability summary (1–2 sentences) describing what the agent specializes in for routing and discovery. Do NOT put long-term persona rules or standing instructions here. Omit to leave it unchanged.",
+]]);
+contracts.UpdateMemory!.description += " Memory is for facts about the user and their world, not your short bot description or your long-term role and standing instructions (put those in UpdateProfile's description or identity fields respectively).";
 
 // Local commands and reads run directly; there is no local-tool approval.
 adaptDescription("Shell", [["require the user's local-tool approval.", "execute directly."]]);
@@ -631,7 +656,7 @@ const FIRST_PARTY_HINTS: Readonly<Record<string, string>> = {
   Task: "Spawn subagents natively.",
   TodoWrite: "Use this tool to manage complex multi-step tasks.",
   UpdateAvatar: "Set or clear your profile picture.",
-  UpdateProfile: "Change your profile or settings, including your identity in a direct conversation with the owner.",
+  UpdateProfile: "Change your profile, settings, or long-term identity (description is only a short 1–2 sentence capability summary; identity holds your role and standing instructions).",
   ListMemory: "List your active memory facts page by page.",
   RetireMemory: "Retire one of your active memory facts with a reason and preserve it in history.",
   UpdateSkill: "Save, rewrite, or delete your reusable skills.",

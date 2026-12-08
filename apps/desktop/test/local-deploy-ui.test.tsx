@@ -54,7 +54,7 @@ afterAll(() => {
   }
 });
 
-const fixture = async (options: { awaiting?: boolean; delayStart?: boolean; platform?: "win32" | "darwin"; elevationCode?: Code; probes?: EngineProbes } = {}) => {
+const fixture = async (options: { awaiting?: boolean; delayStart?: boolean; platform?: "win32" | "darwin"; elevationCode?: Code; probes?: EngineProbes; statusDirectory?: string } = {}) => {
   const ack = Promise.withResolvers<{ deployId: string }>();
   if (!options.delayStart) ack.resolve({ deployId: envelope.deployId });
   const start = mock((_request: LocalDeployRequest) => ack.promise);
@@ -64,7 +64,8 @@ const fixture = async (options: { awaiting?: boolean; delayStart?: boolean; plat
   const engines = mock(async () => options.probes!);
   let listener: ((event: DeployProgress) => void) | undefined;
   const status: LocalServerStatus = { stack: { state: "not-installed", services: [] }, apiPort: null, engine: null,
-    version: null, ownerUsername: options.awaiting ? "local-owner" : null, awaiting: options.awaiting ? "reboot" : null };
+    version: null, ownerUsername: options.awaiting ? "local-owner" : null, awaiting: options.awaiting ? "reboot" : null,
+    ...(options.statusDirectory ? { directory: options.statusDirectory } : {}) };
   Object.defineProperty(window, "outcomego", { configurable: true, value: {
     platform: options.platform,
     localServer: { status: async () => status },
@@ -410,4 +411,111 @@ test("the picture keeps each sentence behind an icon, and asking about it picks 
   const escape = Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: "Escape" });
   await act(async () => { pip.dispatchEvent(escape); });
   expect(escape.defaultPrevented).toBe(true);
+});
+
+test("Windows lets the user pick another partition, updates the disk check live, and passes installDirectory", async () => {
+  const GiB = 1024 ** 3;
+  const entry = await fixture({
+    platform: "win32",
+    probes: {
+      external: probe("needs-setup"),
+      managed: probe("needs-setup"),
+      resources: {
+        memoryBytes: 32 * GiB,
+        diskAvailableBytes: 64 * GiB,
+        cpuCores: 12,
+        arch: "x64",
+        apiPort: 8787,
+        apiPortAvailable: true,
+        installDirectory: "C:\\Users\\tester\\AppData\\Local\\OutcomeGo",
+        drives: [
+          { letter: "C", label: "System", directory: "C:\\Users\\tester\\AppData\\Local\\OutcomeGo", driveFormat: "NTFS", totalBytes: 256 * GiB, availableBytes: 64 * GiB, isDefault: true, supported: true },
+          { letter: "D", label: "Data", directory: "D:\\OutcomeGo", driveFormat: "NTFS", totalBytes: 512 * GiB, availableBytes: 240 * GiB, isDefault: false, supported: true },
+          { letter: "E", label: "Legacy", directory: "E:\\OutcomeGo", driveFormat: "FAT32", totalBytes: 64 * GiB, availableBytes: 32 * GiB, isDefault: false, supported: false, unsupportedReason: "FILESYSTEM_UNSUPPORTED" },
+        ],
+      },
+    },
+  });
+
+  const driveRadio = (letter: string) => document.querySelector<HTMLInputElement>(`input[name="deploy-drive"][value="${letter}"]`)!;
+  expect(driveRadio("C").checked).toBe(true);
+  expect(driveRadio("E").disabled).toBe(true);
+  expect(document.querySelector(".deploy-drive-path")?.textContent).toContain("C:\\Users\\tester\\AppData\\Local\\OutcomeGo");
+  expect(document.querySelector('[data-id="disk"] button strong')?.textContent).toBe("64 GB");
+
+  await act(async () => {
+    driveRadio("D").dispatchEvent(new Event("click", { bubbles: true }));
+    driveRadio("D").dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  expect(driveRadio("D").checked).toBe(true);
+  expect(document.querySelector(".deploy-drive-path")?.textContent).toContain("D:\\OutcomeGo");
+  expect(document.querySelector('[data-id="disk"] button strong')?.textContent).toBe("240 GB");
+
+  await credentials();
+  await submit();
+  expect(entry.start).toHaveBeenCalledTimes(1);
+  expect(entry.start.mock.calls[0]?.[0]).toMatchObject({
+    username: "local-owner",
+    installDirectory: "D:\\OutcomeGo",
+  });
+});
+
+test("Windows auto-suggests an eligible partition when the default partition is low on disk space", async () => {
+  const GiB = 1024 ** 3;
+  await fixture({
+    platform: "win32",
+    probes: {
+      external: probe("needs-setup"),
+      managed: probe("needs-setup"),
+      resources: {
+        memoryBytes: 16 * GiB,
+        diskAvailableBytes: 3 * GiB,
+        cpuCores: 8,
+        arch: "x64",
+        apiPort: 8787,
+        apiPortAvailable: true,
+        installDirectory: "C:\\Users\\tester\\AppData\\Local\\OutcomeGo",
+        drives: [
+          { letter: "C", label: "System", directory: "C:\\Users\\tester\\AppData\\Local\\OutcomeGo", driveFormat: "NTFS", totalBytes: 128 * GiB, availableBytes: 3 * GiB, isDefault: true, supported: true },
+          { letter: "D", label: "Games", directory: "D:\\OutcomeGo", driveFormat: "NTFS", totalBytes: 512 * GiB, availableBytes: 180 * GiB, isDefault: false, supported: true },
+        ],
+      },
+    },
+  });
+  const driveRadio = (letter: string) => document.querySelector<HTMLInputElement>(`input[name="deploy-drive"][value="${letter}"]`)!;
+  expect(driveRadio("D").checked).toBe(true);
+  expect(document.querySelector(".deploy-resources")?.getAttribute("data-tone")).toBe("pass");
+  expect(document.querySelector('[data-id="disk"] button strong')?.textContent).toBe("180 GB");
+});
+
+test("Windows locks the partition picker when resuming a pending deployment", async () => {
+  const GiB = 1024 ** 3;
+  await fixture({
+    platform: "win32",
+    awaiting: true,
+    statusDirectory: "D:\\OutcomeGo",
+    probes: {
+      external: probe("needs-setup"),
+      managed: probe("needs-setup"),
+      resources: {
+        memoryBytes: 16 * GiB,
+        diskAvailableBytes: 180 * GiB,
+        cpuCores: 8,
+        arch: "x64",
+        apiPort: 8787,
+        apiPortAvailable: true,
+        installDirectory: "D:\\OutcomeGo",
+        drives: [
+          { letter: "C", label: "System", directory: "C:\\Users\\tester\\AppData\\Local\\OutcomeGo", driveFormat: "NTFS", totalBytes: 128 * GiB, availableBytes: 40 * GiB, isDefault: true, supported: true },
+          { letter: "D", label: "Data", directory: "D:\\OutcomeGo", driveFormat: "NTFS", totalBytes: 512 * GiB, availableBytes: 180 * GiB, isDefault: false, supported: true },
+        ],
+      },
+    },
+  });
+  const driveRadio = (letter: string) => document.querySelector<HTMLInputElement>(`input[name="deploy-drive"][value="${letter}"]`)!;
+  expect(driveRadio("D").checked).toBe(true);
+  expect(driveRadio("C").disabled).toBe(true);
+  expect(driveRadio("D").disabled).toBe(true);
+  expect(document.body.textContent).toContain("Locked to the existing installation location.");
 });

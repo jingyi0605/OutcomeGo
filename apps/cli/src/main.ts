@@ -17,7 +17,9 @@ import {
   defaultInstallDirectory,
   installationExists,
   installationPaths,
+  isAllowedWindowsDesktopDirectory,
   readManifest,
+  resolveInstallDirectory,
 } from "./config";
 import { CLI_VERSION } from "./constants";
 import { requireComposeProject } from "./docker";
@@ -32,7 +34,6 @@ import { engineStatus } from "./engine/status";
 import { managedEngine, recordedEngine, requireRecordedEngine } from "./engine/select";
 import { ManagedWslEngine } from "./engine/managed-wsl";
 import { ManagedEngine } from "./engine/managed";
-import { windowsLocalPath } from "./engine/managed-host";
 import { EngineError } from "./engine/types";
 import { assertNoEngineRecovery } from "./engine/upgrade-transaction";
 import { acquireUpdateLock } from "./update-safety";
@@ -95,7 +96,7 @@ const main = async (): Promise<void> => {
     } else console.log(CLI_VERSION);
     return;
   }
-  const directory = options.directory ? resolve(options.directory) : defaultInstallDirectory();
+  const directory = options.directory ? resolve(options.directory) : resolveInstallDirectory();
   const paths = installationPaths(directory);
   if (["install", "bootstrap", "update", "engine-upgrade"].includes(options.command)) {
     applyStoredProxyToEnvironment(paths);
@@ -114,7 +115,7 @@ const main = async (): Promise<void> => {
   const desktopVersion = process.env[DESKTOP_CLI_VERSION_ENV];
   const defaultDirectory = defaultInstallDirectory();
   const desktopDirectory = process.platform === "win32"
-    ? windowsLocalPath(paths.directory) === windowsLocalPath(defaultDirectory)
+    ? isAllowedWindowsDesktopDirectory(paths.directory)
     : paths.directory === defaultDirectory;
   if (desktopVersion !== undefined && ["start", "stop", "restart", "containers", "logs", "autostart-status", "autostart-set", "resources-status", "proxy-status", "proxy-set", "proxy-test", "uninstall", "resources-set"].includes(options.command)) {
     verifyDesktopCliVersion(desktopVersion, CLI_VERSION);

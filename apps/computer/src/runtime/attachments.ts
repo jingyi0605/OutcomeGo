@@ -38,13 +38,44 @@ export const IMAGE_MIME_TYPES = TASK_IMAGE_MIME_TYPES;
 export const VIDEO_EXTENSIONS = TASK_VIDEO_EXTENSIONS;
 
 const within = (root: string, path: string) => path === root || path.startsWith(root + sep);
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AVATAR_FILE_NAME = /^avatar\.(?:png|jpg|jpeg|webp|gif|svg)$/i;
 
 export const attachmentRoots = (ownerBotId?: string, workspaceRoot = "/workspace"): string[] => {
   const roots = [workspaceRoot];
-  if (ownerBotId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerBotId)) {
+  if (ownerBotId && UUID_SEGMENT.test(ownerBotId)) {
     roots.push(join(process.env.OUTCOMEGO_AGENT_DATA_ROOT ?? "/home/box/agent-data", "agents", ownerBotId, "attachments"));
   }
   return roots;
+};
+
+/** Resolve a public agent or group avatar file (<agent-data>/agents/<uuid>/avatar.<ext>) without allowing symlink escapes or private files. */
+export const resolveAgentAvatarPath = async (
+  cwd: string,
+  value: string,
+  trustedBase = process.env.OUTCOMEGO_AGENT_DATA_ROOT ?? "/home/box/agent-data"
+): Promise<string | null> => {
+  const candidate = resolve(isAbsolute(value) ? value : join(cwd, value));
+  const base = resolve(trustedBase);
+  const resolvedBase = await realpath(base).catch(() => null);
+  const matchedBase = within(base, candidate) ? base : resolvedBase && within(resolvedBase, candidate) ? resolvedBase : null;
+  if (!matchedBase) return null;
+  const parts = relative(matchedBase, candidate).split(sep);
+  if (parts.length !== 3 || parts[0] !== "agents" || !UUID_SEGMENT.test(parts[1] ?? "") || !AVATAR_FILE_NAME.test(parts[2] ?? "")) {
+    return null;
+  }
+  if (!resolvedBase) throw new Error(`Agent avatar path could not be verified: ${value}`);
+  const resolvedPath = await realpath(candidate);
+  const canonicalParts = relative(resolvedBase, resolvedPath).split(sep);
+  if (
+    canonicalParts.length !== 3 ||
+    canonicalParts[0] !== "agents" ||
+    canonicalParts[1] !== parts[1] ||
+    !AVATAR_FILE_NAME.test(canonicalParts[2] ?? "")
+  ) {
+    throw new Error(`Agent avatar resolves outside its allowed directory: ${value}`);
+  }
+  return resolvedPath;
 };
 
 export const attachmentPath = async (cwd: string, value: string, roots = attachmentRoots(), trustedBase?: string): Promise<string> => {
@@ -72,7 +103,9 @@ export async function loadAttachmentImages(
         throw IMAGE_MIME_TYPES[extname(value).toLowerCase()] && (error as NodeJS.ErrnoException).code === "ENOENT"
           ? new Error(unreadableTaskImageMessage(value)) : error;
       };
-      const path = await attachmentPath(cwd, value, attachmentRoots(ownerBotId), process.env.OUTCOMEGO_AGENT_DATA_ROOT ?? "/home/box/agent-data").catch(missingImage);
+      const trustedBase = process.env.OUTCOMEGO_AGENT_DATA_ROOT ?? "/home/box/agent-data";
+      const path = (await resolveAgentAvatarPath(cwd, value, trustedBase).catch(missingImage))
+        ?? await attachmentPath(cwd, value, attachmentRoots(ownerBotId), trustedBase).catch(missingImage);
       const details = await stat(path).catch(missingImage);
       if (!details.isFile()) throw new Error(`Subagent attachment is not a file: ${value}`);
       const extension = extname(path).toLowerCase();

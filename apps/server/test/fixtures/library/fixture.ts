@@ -51,7 +51,7 @@ export async function libraryFixture(databaseUrl: string) {
   }
 
   return {
-    prisma, workspaceRoot, marker, ownerId, foreignOwnerId, actor, mutation, assets, messaging, outcomes, channels, channel,
+    prisma, workspaceRoot, marker, ownerId, foreignOwnerId, actor, mutation, assets, agentData, computerFetch, messaging, outcomes, channels, channel,
     asset: (fileName: string) => assets.ingestBytes({
       fileName, mimeType: "text/plain", bytes: Buffer.from(`${marker}/${fileName}`),
     }),
@@ -119,7 +119,7 @@ export async function libraryFixture(databaseUrl: string) {
           ] } }),
           prisma.outcome.deleteMany({ where: outcomeWhere }),
           prisma.channel.deleteMany({ where: { id: { in: channelIds } } }),
-          prisma.retiredAgent.deleteMany({ where: { id: { in: channelIds } } }),
+          prisma.retiredAgent.deleteMany({ where: { id: { in: [...channelIds, ...botIds] } } }),
           prisma.bot.deleteMany({ where: { id: { in: botIds } } }),
         ]);
       } finally {

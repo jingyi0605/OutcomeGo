@@ -1656,7 +1656,7 @@ export class PluginService {
     installation: { manifest: Prisma.JsonValue };
   }) {
     const plugin = definitionFromManifest(connection.installation.manifest);
-    const config = runtimeConfiguration(connection);
+    const config = runtimeConfiguration(connection, plugin);
     const credentials = jsonObject(connection.credentials);
     if (plugin) {
       const values = {
@@ -1683,7 +1683,7 @@ export class PluginService {
         );
       }
     }
-    if (hasPlaceholder(config) || hasPlaceholder(runtimeEndpoint(connection)))
+    if (hasPlaceholder(config) || hasPlaceholder(runtimeEndpoint(connection, plugin)))
       throw new ApiError(
         409,
         "plugin_configuration_required",
