@@ -324,6 +324,7 @@ model Bot {
   avatarPath String?
   defaultDirectory String
   status BotStatus    @default(provisioning)
+  libraryTrashedAt DateTime?
   onboardingStatus OnboardingStatus @default(pending)
   onboardingVersion Int         @default(1)
   onboardingCompletedAt DateTime?
