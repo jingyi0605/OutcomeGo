@@ -10,6 +10,7 @@ import { attachmentLimitForName } from "@outcomego/contracts/media-input";
 import { createPrismaClient, type Prisma } from "@outcomego/db";
 import { AssetStore, backfillLibraryEntries, materializeOutputAssets, settleOutcomeWorkItem } from "@outcomego/messaging";
 import { AppService } from "../src/app-service";
+import { BotService } from "../src/services/bot-service";
 import { ChannelLibraryService } from "../src/services/channel-library";
 import { ExternalInboundMessageService } from "../src/services/external-messaging/inbound";
 import { HumanReceiptService } from "../src/services/human-receipt-service";
@@ -721,6 +722,131 @@ describe.skipIf(!databaseUrl)("live materials indexing and service behavior", ()
     await expectApiError(materials.deletePermanently(ownerId, normal.id), 409, "library_delete_not_allowed");
     expect(await prisma.outcomeOutput.findUniqueOrThrow({ where: { id: normalOutputId } })).toMatchObject({ assetRef: published.assetRef });
     expect(await materials.restoreEntry(ownerId, normal.id, fixture.mutation())).toMatchObject({ trashedAt: null, assetRef: published.assetRef });
+  });
+
+  test("moves an archived bot's notes, deliverables, and DM attachments to trash while keeping active-outcome links and restored items", async () => {
+    const { prisma, ownerId, workspaceRoot, marker, messaging, channels, assets, agentData, computerFetch } = fixture;
+    const doomed = await fixture.bot(`${marker} Doomed Bot`);
+    const keeper = await fixture.bot(`${marker} Keeper Bot`);
+    const bots = new BotService(prisma, {} as never, workspaceRoot, computerFetch, agentData, messaging);
+
+    const botNote = (await Effect.runPromise(fixture.outcomes.create(
+      { kind: "note", title: `${marker} Bot note`, description: "Remember this summary", ...fixture.mutation() },
+      `bot:${doomed.id}`,
+      { ownerId },
+    ))).outcome;
+    expect(await prisma.memoryFact.count({ where: { sourceOutcomeId: botNote.id } })).toBe(1);
+
+    const dmUnlinkedAsset = await fixture.asset(`${marker}-dm-unlinked.txt`);
+    await Effect.runPromise(channels.sendDirectMessage(doomed.conversationId, {
+      clientId: fixture.mutation().clientRequestId, content: "Unlinked DM attachment", attachments: [dmUnlinkedAsset],
+    }));
+    const dmLinkedAsset = await fixture.asset(`${marker}-dm-linked.txt`);
+    await Effect.runPromise(channels.sendDirectMessage(doomed.conversationId, {
+      clientId: fixture.mutation().clientRequestId, content: "Linked DM attachment", attachments: [dmLinkedAsset],
+    }));
+
+    const botFilePath = join(workspaceRoot, `${marker}-bot-dm.txt`);
+    await writeFile(botFilePath, `${marker} bot sent file`);
+    await messaging.sendVisible(await fixture.context(doomed), { type: "attachment", url: pathToFileURL(botFilePath).href });
+
+    const keeperFilePath = join(workspaceRoot, `${marker}-keeper-dm.txt`);
+    await writeFile(keeperFilePath, `${marker} keeper file`);
+    await messaging.sendVisible(await fixture.context(keeper), { type: "attachment", url: pathToFileURL(keeperFilePath).href });
+
+    const goal = await fixture.createOutcome({
+      kind: "standard", title: `${marker} Active goal`, botId: doomed.id, attachments: [dmLinkedAsset],
+    });
+    const revision = await fixture.approveFixtureContract(goal.id, doomed.id);
+    const item = await prisma.outcomeWorkItem.create({ data: {
+      outcomeId: goal.id, contractRevisionId: revision.id, botId: doomed.id, executorType: "agent", status: "running",
+      title: "Produce deliverable", ordinal: 1,
+    } });
+    const { runId } = await fixture.context(doomed, item.id);
+    const outputDir = join(workspaceRoot, "outcomes", goal.id, item.id);
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(join(outputDir, `${marker}-deliverable.txt`), "deliverable content");
+    await prisma.$transaction(tx => settleOutcomeWorkItem(tx, runId, { messaging, workspaceRoot }));
+
+    await materials.updatePreferences(ownerId, { hiddenBotIds: [doomed.id, keeper.id] });
+
+    const noteEntry = await prisma.libraryEntry.findUniqueOrThrow({ where: { dedupeKey: `note:${botNote.id}` } });
+    const botChatEntry = await prisma.libraryEntry.findFirstOrThrow({ where: { botId: doomed.id, sourceKind: "channel_message" } });
+    const deliverableEntry = await prisma.libraryEntry.findFirstOrThrow({ where: { botId: doomed.id, sourceKind: "outcome_output" } });
+    const dmUnlinkedEntry = await prisma.libraryEntry.findFirstOrThrow({ where: { assetId: dmUnlinkedAsset.assetId } });
+    const dmLinkedEntry = await prisma.libraryEntry.findFirstOrThrow({ where: { assetId: dmLinkedAsset.assetId } });
+    const keeperEntry = await prisma.libraryEntry.findFirstOrThrow({ where: { botId: keeper.id, sourceKind: "channel_message" } });
+
+    expect(await Effect.runPromise(bots.archive(doomed.id))).toEqual({ ok: true });
+
+    expect((await prisma.bot.findUniqueOrThrow({ where: { id: doomed.id } })).libraryTrashedAt).toBeInstanceOf(Date);
+    expect((await prisma.outcome.findUniqueOrThrow({ where: { id: botNote.id } })).status).toBe("archived");
+    expect(await prisma.memoryFact.count({ where: { sourceOutcomeId: botNote.id } })).toBe(0);
+    expect(await materials.preferences(ownerId)).toEqual({ hiddenBotIds: [keeper.id] });
+
+    const trashPage = await materials.list(ownerId, { scope: "trash", q: marker });
+    expect(trashPage.items.map(entry => entry.id)).toEqual(expect.arrayContaining([
+      noteEntry.id, botChatEntry.id, deliverableEntry.id, dmUnlinkedEntry.id,
+    ]));
+    expect(trashPage.items.find(entry => entry.id === noteEntry.id)).toMatchObject({ canRestore: true });
+    expect(trashPage.items.find(entry => entry.id === botChatEntry.id)).toMatchObject({ canRestore: true });
+
+    const livePage = await materials.list(ownerId, { scope: "all", q: marker });
+    expect(livePage.items.map(entry => entry.id)).toContain(dmLinkedEntry.id);
+    expect(livePage.items.map(entry => entry.id)).not.toContain(noteEntry.id);
+    expect(livePage.items.map(entry => entry.id)).not.toContain(botChatEntry.id);
+    expect(livePage.items.map(entry => entry.id)).not.toContain(deliverableEntry.id);
+    expect(livePage.items.map(entry => entry.id)).not.toContain(dmUnlinkedEntry.id);
+    expect((await prisma.libraryEntry.findUniqueOrThrow({ where: { id: keeperEntry.id } })).trashedAt).toBeNull();
+
+    const restoredNote = await materials.restoreEntry(ownerId, noteEntry.id, fixture.mutation());
+    const restoredFile = await materials.restoreEntry(ownerId, botChatEntry.id, fixture.mutation());
+    expect(restoredNote).toMatchObject({ trashedAt: null, outcomeStatus: "active" });
+    expect(restoredFile).toMatchObject({ trashedAt: null });
+    expect(await prisma.memoryFact.count({ where: { sourceOutcomeId: botNote.id } })).toBe(1);
+
+    // Repeated archive or backfill must not re-trash items the user restored.
+    expect(await Effect.runPromise(bots.archive(doomed.id))).toEqual({ ok: true });
+    await backfillLibraryEntries({ prisma, assets, workspaceRoot });
+    expect((await prisma.libraryEntry.findUniqueOrThrow({ where: { id: noteEntry.id } })).trashedAt).toBeNull();
+    expect((await prisma.libraryEntry.findUniqueOrThrow({ where: { id: botChatEntry.id } })).trashedAt).toBeNull();
+    expect((await prisma.outcome.findUniqueOrThrow({ where: { id: botNote.id } })).status).toBe("active");
+  });
+
+  test("backfills previously archived bots into trash once without overwriting later restores", async () => {
+    const { prisma, ownerId, workspaceRoot, marker, messaging, assets } = fixture;
+    const legacyBot = await fixture.bot(`${marker} Legacy Archived Bot`);
+
+    const legacyNote = (await Effect.runPromise(fixture.outcomes.create(
+      { kind: "note", title: `${marker} Legacy bot note`, description: "Old note before fix", ...fixture.mutation() },
+      `bot:${legacyBot.id}`,
+      { ownerId },
+    ))).outcome;
+    const filePath = join(workspaceRoot, `${marker}-legacy-file.txt`);
+    await writeFile(filePath, `${marker} legacy attachment`);
+    await messaging.sendVisible(await fixture.context(legacyBot), { type: "attachment", url: pathToFileURL(filePath).href });
+    await materials.updatePreferences(ownerId, { hiddenBotIds: [legacyBot.id] });
+
+    // Simulate a bot that was already archived before this fix (libraryTrashedAt is still null).
+    await prisma.bot.update({ where: { id: legacyBot.id }, data: { status: "archived" } });
+    await prisma.channel.update({ where: { id: legacyBot.channelId }, data: { archivedAt: new Date() } });
+
+    const noteEntry = await prisma.libraryEntry.findUniqueOrThrow({ where: { dedupeKey: `note:${legacyNote.id}` } });
+    const fileEntry = await prisma.libraryEntry.findFirstOrThrow({ where: { botId: legacyBot.id, sourceKind: "channel_message" } });
+    expect(noteEntry.trashedAt).toBeNull();
+    expect(fileEntry.trashedAt).toBeNull();
+
+    await backfillLibraryEntries({ prisma, assets, workspaceRoot });
+
+    expect((await prisma.bot.findUniqueOrThrow({ where: { id: legacyBot.id } })).libraryTrashedAt).toBeInstanceOf(Date);
+    expect((await prisma.outcome.findUniqueOrThrow({ where: { id: legacyNote.id } })).status).toBe("archived");
+    expect((await prisma.libraryEntry.findUniqueOrThrow({ where: { id: noteEntry.id } })).trashedAt).not.toBeNull();
+    expect((await prisma.libraryEntry.findUniqueOrThrow({ where: { id: fileEntry.id } })).trashedAt).not.toBeNull();
+    expect(await materials.preferences(ownerId)).toEqual({ hiddenBotIds: [] });
+
+    await materials.restoreEntry(ownerId, fileEntry.id, fixture.mutation());
+    await backfillLibraryEntries({ prisma, assets, workspaceRoot });
+    expect((await prisma.libraryEntry.findUniqueOrThrow({ where: { id: fileEntry.id } })).trashedAt).toBeNull();
   });
 
   test("returns the first 40 classified, tagged and searched rows from 10,000 materials within 300 ms", async () => {

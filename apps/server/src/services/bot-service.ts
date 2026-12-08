@@ -21,6 +21,7 @@ import {
   buildSafeTranscript,
   clearCurationRevisions,
   ensureMemoryCurationConfig,
+  trashLibraryEntriesForArchivedBots,
 } from "@outcomego/messaging";
 import { fromPrisma, type PgBoss } from "pg-boss";
 import {
@@ -516,6 +517,7 @@ export class BotService {
           where: { directKey: `bot:${botId}` },
           data: { archivedAt: deletedAt },
         });
+        await trashLibraryEntriesForArchivedBots(tx, ownerIds, deletedAt);
         for (const id of ownerIds) {
           const cleanupRunIds = activeRuns.filter((run) => run.botId === id).map(({ id }) => id);
           await tx.retiredAgent.upsert({
