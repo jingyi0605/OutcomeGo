@@ -106,6 +106,8 @@ export interface PluginWorkTracking {
     updatedAtPath: string;
     actorPath?: string;
     agentTypePath?: string;
+    /** Path in the list result to `{ [agentType]: { url: image data URL, monochrome? } }`. */
+    agentIconsPath?: string;
     running: PluginWorkTrackingCondition;
     idle: PluginWorkTrackingCondition;
     waitingWhen?: PluginWorkTrackingCondition;

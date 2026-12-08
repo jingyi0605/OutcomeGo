@@ -789,10 +789,19 @@ export interface PluginWorkNeedsMeItem {
   revision: number;
 }
 
+/** A plugin-provided logo for one agent type. `url` is a base64 image data URL. */
+export interface PluginAgentIcon {
+  url: string;
+  /** The logo is a single shape, to be drawn in the surrounding text colour. */
+  monochrome?: boolean;
+}
+
 export interface PluginWorkSyncStatus {
   plugin: string;
   account: string;
   syncedAt: string | null;
   stale: boolean;
   webhook: boolean;
+  /** Logos the plugin reported, keyed by the `agentType` of this account's sessions. */
+  agentIcons?: Record<string, PluginAgentIcon>;
 }

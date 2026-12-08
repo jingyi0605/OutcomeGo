@@ -222,6 +222,7 @@ const validateWorkTracking = (value: unknown, setupFields: readonly PluginField[
     }, {
       actorPath: path,
       agentTypePath: path,
+      agentIconsPath: path,
       waitingWhen: condition,
       skipWhen: (conditions, field) => {
         if (!Array.isArray(conditions)) throw new Error(`Invalid ${field}: expected an array`);
