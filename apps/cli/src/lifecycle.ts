@@ -15,6 +15,7 @@ import {
 } from "./cli-update";
 import type { InstallationManifest, InstallationPaths } from "./config";
 import {
+  clearWindowsInstallLocationIfMatches,
   createEnvironment,
   ensureAuthenticationSecret,
   ensureDirectory,
@@ -890,11 +891,18 @@ export const uninstallCommand = async (
   }
   const removeCli = () => dependencies.preserveCli ? null : (dependencies.removeCli ?? removeCurrentCli)();
   if (options.purge) {
-    if (dependencies.preserveCli && (dependencies.platform ?? process.platform) === "win32") {
-      for (const entry of readdirSync(paths.directory)) {
-        if (entry.toLowerCase() !== "bin") rmSync(join(paths.directory, entry), { recursive: true, force: true });
+    const activePlatform = dependencies.platform ?? process.platform;
+    if (dependencies.preserveCli && activePlatform === "win32") {
+      const entries = readdirSync(paths.directory);
+      if (entries.some((entry) => entry.toLowerCase() === "bin")) {
+        for (const entry of entries) {
+          if (entry.toLowerCase() !== "bin") rmSync(join(paths.directory, entry), { recursive: true, force: true });
+        }
+      } else {
+        rmSync(paths.directory, { recursive: true, force: true });
       }
     } else rmSync(paths.directory, { recursive: true, force: true });
+    clearWindowsInstallLocationIfMatches(paths.directory, process.env, activePlatform);
     const cliPath = removeCli();
     console.log(
       renderSummary(

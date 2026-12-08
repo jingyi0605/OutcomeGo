@@ -8,6 +8,7 @@ export const LOCAL_COMPOSE_FILENAME = "compose.local.yaml";
 export const PROXY_CONFIG_FILENAME = "proxy.json";
 export const ENV_FILENAME = ".env";
 export const INSTALLATION_FILENAME = "installation.json";
+export const INSTALLATION_LOCATION_FILENAME = "installation-location.json";
 export const UPDATE_STATE_FILENAME = "update-state.json";
 export const UPDATE_EVENTS_FILENAME = "update-events.jsonl";
 export const UPDATE_LOG_FILENAME = "update.log";

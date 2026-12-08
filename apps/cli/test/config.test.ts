@@ -3,18 +3,23 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  clearWindowsInstallLocationIfMatches,
   createEnvironment,
   defaultInstallDirectory,
   detectWorkerConcurrency,
   installationPaths,
+  isAllowedWindowsDesktopDirectory,
   normalizeRepository,
   normalizeVersion,
   parseEnvironment,
   readManifest,
+  readWindowsInstallLocation,
   replaceEnvironmentValue,
+  resolveInstallDirectory,
   writeFileAtomic,
   writeManifest,
 } from "../src/config";
+import { INSTALLATION_LOCATION_FILENAME } from "../src/constants";
 import { requireComposeProject } from "../src/docker";
 
 const temporaryDirectories: string[] = [];
@@ -159,5 +164,42 @@ describe("installation configuration", () => {
       writeFileAtomic(paths.manifest, JSON.stringify({ ...manifest, engine }), 0o600);
       expect(() => readManifest(paths)).toThrow("unsupported manifest shape");
     }
+  });
+
+  test("allows Windows default and alternate partition directories while rejecting arbitrary paths", () => {
+    const env = { LOCALAPPDATA: "C:\\Users\\tester\\AppData\\Local" };
+    const home = "C:\\Users\\tester";
+    expect(isAllowedWindowsDesktopDirectory("C:\\Users\\tester\\AppData\\Local\\OutcomeGo", env, home)).toBe(true);
+    expect(isAllowedWindowsDesktopDirectory("c:\\users\\tester\\appdata\\local\\outcomego\\", env, home)).toBe(true);
+    expect(isAllowedWindowsDesktopDirectory("D:\\OutcomeGo", env, home)).toBe(true);
+    expect(isAllowedWindowsDesktopDirectory("e:\\outcomego", env, home)).toBe(true);
+    expect(isAllowedWindowsDesktopDirectory("C:\\OutcomeGo", env, home)).toBe(false);
+    expect(isAllowedWindowsDesktopDirectory("D:\\Other", env, home)).toBe(false);
+    expect(isAllowedWindowsDesktopDirectory("D:\\OutcomeGo\\nested", env, home)).toBe(false);
+    expect(isAllowedWindowsDesktopDirectory("D:\\OutcomeGo\\..\\Windows", env, home)).toBe(false);
+    expect(isAllowedWindowsDesktopDirectory("\\\\server\\share\\OutcomeGo", env, home)).toBe(false);
+    expect(isAllowedWindowsDesktopDirectory("D:\\OutcomeGo", { ...env, OUTCOMEGO_HOME: "C:\\Custom" }, home)).toBe(false);
+  });
+
+  test("resolves and clears Windows partition location pointer files safely", () => {
+    const localAppData = mkdtempSync(join(tmpdir(), "outcomego-win-local-"));
+    temporaryDirectories.push(localAppData);
+    const env = { LOCALAPPDATA: localAppData };
+    const pointerDir = defaultInstallDirectory(env, "win32", localAppData);
+    const pointerPath = join(pointerDir, INSTALLATION_LOCATION_FILENAME);
+
+    writeFileAtomic(pointerPath, JSON.stringify({ schemaVersion: 1, directory: "d:\\outcomego" }), 0o600);
+    expect(readWindowsInstallLocation(env, "win32", localAppData)).toBe("D:\\OutcomeGo");
+    expect(resolveInstallDirectory(env, "win32", localAppData)).toBe("D:\\OutcomeGo");
+    expect(resolveInstallDirectory({ ...env, OUTCOMEGO_HOME: "/explicit" }, "win32", localAppData)).toBe("/explicit");
+
+    clearWindowsInstallLocationIfMatches("E:\\OutcomeGo", env, "win32", localAppData);
+    expect(readWindowsInstallLocation(env, "win32", localAppData)).toBe("D:\\OutcomeGo");
+
+    clearWindowsInstallLocationIfMatches("D:\\OutcomeGo", env, "win32", localAppData);
+    expect(readWindowsInstallLocation(env, "win32", localAppData)).toBeNull();
+
+    writeFileAtomic(pointerPath, JSON.stringify({ schemaVersion: 1, directory: "D:\\NotAllowed" }), 0o600);
+    expect(readWindowsInstallLocation(env, "win32", localAppData)).toBeNull();
   });
 });
