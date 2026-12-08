@@ -182,6 +182,42 @@ describe("plugin work in activity", () => {
     expect(kimiCard.querySelector('[data-agent-icon="kimi"]')).not.toBeNull();
   });
 
+  test("prefers the logo its own account reported and falls back to the bundled icon", async () => {
+    const png = "data:image/png;base64,aWNvbg==";
+    const svg = "data:image/svg+xml;base64,PHN2Zy8+";
+    const summary = { total: 1, working: 1, waitingOwner: 0, failed: 0, completed: 0 };
+    await mount({
+      activity: async () => ({
+        items: [activity({ id: "request:with-logo", title: "Request with sessions", foldedWork: summary })],
+        pluginWork: [
+          pluginSession("Custom", { agentType: "my-harness" }),
+          pluginSession("Overridden", { agentType: "claude-code" }),
+          pluginSession("Single colour", { agentType: "pi" }),
+          pluginSession("Not reported", { agentType: "codex" }),
+          pluginSession("Other account", { agentType: "my-harness", account: "other-account" }),
+        ],
+        pluginWorkSync: [{ plugin: "dsh-web", account: "local", syncedAt: null, stale: false, webhook: true,
+          agentIcons: { "my-harness": { url: png }, "claude-code": { url: png }, pi: { url: svg, monochrome: true } } }],
+      }),
+      foldedPluginWork: async () => ({ items: [pluginSession("Folded", { agentType: "my-harness", origin: "bot" })] }),
+    });
+    await import("../src/renderer/components/outcomego/outcomes/dashboard/plugin-agent-badge");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    const icon = (title: string) => section("In progress")!
+      .querySelector(`[data-plugin-activity="plugin_work:${title}"] [data-agent-icon]`)!;
+
+    expect(icon("Custom").getAttribute("src")).toBe(png);
+    expect(icon("Overridden").getAttribute("src")).toBe(png);
+    expect(icon("Single colour").tagName).toBe("SPAN");
+    expect(icon("Single colour").getAttribute("data-agent-icon")).toBe("plugin");
+    expect(icon("Not reported").getAttribute("data-agent-icon")).toBe("codex");
+    expect(icon("Other account").getAttribute("data-agent-icon")).toBe("fallback");
+
+    await click(section("In progress")!.querySelector('[data-folded-plugin-work="request:with-logo"] button')!);
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    expect(icon("Folded").getAttribute("src")).toBe(png);
+  });
+
   test("PluginAgentBadge collapses to icon-only when container width is insufficient", async () => {
     const { PluginAgentBadge } = await import("../src/renderer/components/outcomego/outcomes/dashboard/plugin-agent-badge");
     let resizeCallback: (() => void) | undefined;

@@ -161,7 +161,7 @@ function PluginActivityText({ item, showWorkspace, showAgentTag, text = pluginWo
   const { t, locale } = useI18n();
   const source = pluginWorkName(item.plugin);
   const titleNode = showAgentTag && item.agentType?.trim()
-    ? <span className="outcome-activity-title-row"><PluginAgentBadge agentType={item.agentType} /><span className="outcome-activity-title" title={text.full}>{text.title}</span></span>
+    ? <span className="outcome-activity-title-row"><PluginAgentBadge item={item} /><span className="outcome-activity-title" title={text.full}>{text.title}</span></span>
     : <span className="outcome-activity-title" title={text.full}>{text.title}</span>;
   return <>
     {titleNode}
@@ -183,7 +183,7 @@ function PluginActivityCard({ item, showWorkspace }: { item: PluginWorkActivityI
     <div className="outcome-activity-card" title={text.full}>
       <span className="outcome-activity-head">
         <PluginStateBadge item={item} />
-        <PluginAgentBadge agentType={item.agentType} />
+        <PluginAgentBadge item={item} />
         <Age at={item.lastActivityAt} />
       </span>
       <PluginActivityText item={item} text={text} showWorkspace={Boolean(showWorkspace)} />
