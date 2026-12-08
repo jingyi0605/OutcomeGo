@@ -186,6 +186,14 @@ export default function ServerLocationSettings() {
             <div className="mt-0.5 truncate pl-4 text-[12px] text-foreground-secondary">
               {subtitle}
             </div>
+            {installed && snapshot?.directory ? (
+              <div
+                className="mt-0.5 truncate pl-4 font-mono text-[11px] text-foreground-tertiary"
+                title={snapshot.directory}
+              >
+                {t("Data directory: {directory}", { directory: snapshot.directory })}
+              </div>
+            ) : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">

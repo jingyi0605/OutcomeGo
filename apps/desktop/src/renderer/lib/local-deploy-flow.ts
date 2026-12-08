@@ -1,4 +1,4 @@
-import { type Action, type Code, type DeployProgress, type EngineProbe, type EngineProbes, type Stage, stages } from "./local-deploy-contract";
+import { type Action, type Code, type DeployProgress, type EngineProbe, type EngineProbes, type Stage, stages, type WindowsStorageDrive } from "./local-deploy-contract";
 
 const issues: Record<Code, string> = {
   INVALID_INPUT: "The deployment input is invalid.",
@@ -312,18 +312,57 @@ export interface HostResourceReport {
   note?: { tone: "warn" | "fail"; text: string; values?: Record<string, string | number> };
 }
 
-const formatGb = (bytes: number): string => {
+export const formatStorageGb = (bytes: number): string => {
   const gb = bytes / 1024 ** 3;
   return gb >= 100 ? `${Math.round(gb)} GB` : `${gb.toFixed(1).replace(/\.0$/, "")} GB`;
 };
 
+const formatGb = formatStorageGb;
+
 const clampRatio = (value: number, scale: number): number => Math.max(0.08, Math.min(1, value / scale));
+
+export const driveHasEnoughSpace = (drive: WindowsStorageDrive): boolean =>
+  drive.availableBytes === null || drive.availableBytes >= REQUIRED_DISK_BYTES;
+
+/**
+ * Picks the initial Windows partition for deployment: locks to an existing or pending installation
+ * when present, keeps the default drive when it is supported and has at least 8 GB free, and
+ * otherwise prefers the largest supported partition with enough free space.
+ */
+export const suggestedWindowsDrive = (
+  drives: readonly WindowsStorageDrive[] | undefined,
+  lockedDirectory?: string | null
+): WindowsStorageDrive | null => {
+  if (!drives?.length) return null;
+  if (lockedDirectory) {
+    const normalizedLocked = lockedDirectory.replace(/[\\/]+$/, "").toLowerCase();
+    const byDirectory = drives.find(
+      (drive) => drive.directory.replace(/[\\/]+$/, "").toLowerCase() === normalizedLocked
+    );
+    if (byDirectory) return byDirectory;
+    const lockedLetter = /^([a-z]):/i.exec(normalizedLocked)?.[1]?.toUpperCase();
+    if (lockedLetter) {
+      const byLetter = drives.find((drive) => drive.letter.toUpperCase() === lockedLetter);
+      if (byLetter) return byLetter;
+    }
+  }
+  const defaultDrive = drives.find((drive) => drive.isDefault) ?? drives[0]!;
+  if (defaultDrive.supported && driveHasEnoughSpace(defaultDrive)) return defaultDrive;
+  const bestEligible = [...drives]
+    .filter((drive) => drive.supported && drive.availableBytes !== null && drive.availableBytes >= REQUIRED_DISK_BYTES)
+    .sort((left, right) => (right.availableBytes ?? 0) - (left.availableBytes ?? 0))[0];
+  return bestEligible ?? drives.find((drive) => drive.supported) ?? defaultDrive;
+};
 
 /**
  * Evaluates local machine resources against OutcomeGo server requirements (matching CLI preflight:
  * 8 GB memory recommended / 4 GB engine minimum, 8 GB free disk required, 2+ CPU cores, port 8787).
  */
-export const evaluateHostResources = (probes: EngineProbes | null, selected: EngineKind | null): HostResourceReport => {
+export const evaluateHostResources = (
+  probes: EngineProbes | null,
+  selected: EngineKind | null,
+  selectedDrive?: WindowsStorageDrive | null
+): HostResourceReport => {
   const checking = probes === null;
   const resources = probes?.resources;
   const apiPort = resources?.apiPort ?? DEFAULT_API_PORT;
@@ -353,15 +392,33 @@ export const evaluateHostResources = (probes: EngineProbes | null, selected: Eng
   }
 
   // 2. Disk space
+  const effectiveDiskBytes = selectedDrive ? selectedDrive.availableBytes : resources?.diskAvailableBytes;
   let disk: ResourceCheckItem;
   if (checking) {
     disk = { id: "disk", label: "Free disk", requirement: "≥ 8 GB free", actual: "Checking…", status: "Checking…", tone: "checking", threshold: 0.25 };
-  } else if (resources?.diskAvailableBytes != null) {
-    const amount = formatGb(resources.diskAvailableBytes);
-    const ratio = clampRatio(resources.diskAvailableBytes, 32 * 1024 ** 3);
-    disk = resources.diskAvailableBytes >= REQUIRED_DISK_BYTES
-      ? { id: "disk", label: "Free disk", requirement: "≥ 8 GB free", actual: "{amount} free", actualValues: { amount }, short: "{amount}", status: "Sufficient", tone: "pass", ratio, threshold: 0.25 }
-      : { id: "disk", label: "Free disk", requirement: "≥ 8 GB free", actual: "{amount} free", actualValues: { amount }, short: "{amount}", status: "Not enough space", tone: "fail", ratio, threshold: 0.25 };
+  } else if (selectedDrive && !selectedDrive.supported) {
+    disk = {
+      id: "disk",
+      label: "Free disk",
+      requirement: "≥ 8 GB free",
+      actual: "{drive}: · {format}",
+      actualValues: { drive: selectedDrive.letter, format: selectedDrive.driveFormat ?? "Unsupported" },
+      short: "{drive}:",
+      status: "Unsupported filesystem",
+      tone: "fail",
+      ratio: 0.08,
+      threshold: 0.25,
+    };
+  } else if (effectiveDiskBytes != null) {
+    const amount = formatGb(effectiveDiskBytes);
+    const ratio = clampRatio(effectiveDiskBytes, 32 * 1024 ** 3);
+    const actual = selectedDrive ? "{drive}: · {amount} free" : "{amount} free";
+    const actualValues: Record<string, string | number> = selectedDrive
+      ? { drive: selectedDrive.letter, amount }
+      : { amount };
+    disk = effectiveDiskBytes >= REQUIRED_DISK_BYTES
+      ? { id: "disk", label: "Free disk", requirement: "≥ 8 GB free", actual, actualValues, short: "{amount}", status: "Sufficient", tone: "pass", ratio, threshold: 0.25 }
+      : { id: "disk", label: "Free disk", requirement: "≥ 8 GB free", actual, actualValues, short: "{amount}", status: "Not enough space", tone: "fail", ratio, threshold: 0.25 };
   } else {
     disk = { id: "disk", label: "Free disk", requirement: "≥ 8 GB free", actual: "Checked on deploy", status: "Unchecked", tone: "unknown", threshold: 0.25 };
   }
@@ -397,11 +454,33 @@ export const evaluateHostResources = (probes: EngineProbes | null, selected: Eng
     return { tone: "checking", summary: "Checking resources…", items };
   }
   if (disk.tone === "fail") {
+    if (selectedDrive && !selectedDrive.supported) {
+      return {
+        tone: "fail",
+        summary: "Unsupported partition",
+        items,
+        note: { tone: "fail", text: "Local deployment requires an NTFS partition. Choose another partition to continue." },
+      };
+    }
+    const hasAlternativeDrive = Boolean(
+      resources?.drives?.some(
+        (drive) =>
+          drive.supported &&
+          drive.letter !== selectedDrive?.letter &&
+          drive.availableBytes !== null &&
+          drive.availableBytes >= REQUIRED_DISK_BYTES
+      )
+    );
     return {
       tone: "fail",
       summary: "Not enough disk space",
       items,
-      note: { tone: "fail", text: "At least 8 GB of free disk space is required. Free up space, then click Check again." },
+      note: {
+        tone: "fail",
+        text: hasAlternativeDrive
+          ? "At least 8 GB of free disk space is required. Switch to another partition or free up space."
+          : "At least 8 GB of free disk space is required. Free up space, then click Check again.",
+      },
     };
   }
   if (items.some(item => item.tone === "warn")) {

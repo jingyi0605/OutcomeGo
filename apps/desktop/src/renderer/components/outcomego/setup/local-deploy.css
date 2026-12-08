@@ -289,6 +289,273 @@
 .deploy-engine:hover > .deploy-tip {
   transition-delay: 450ms;
 }
+
+/* Windows storage partition picker: single-row horizontal scroller matching the engine tiles above it. */
+.setup-panel:has(.deploy-drives) {
+  padding-top: 32px;
+  padding-bottom: 24px;
+}
+.setup-panel:has(.deploy-drives) .setup-header {
+  gap: 12px;
+}
+.setup-panel:has(.deploy-drives) .setup-content {
+  padding-top: 18px;
+}
+.setup-panel:has(.deploy-drives) .setup-eyebrow {
+  margin-bottom: 6px;
+}
+.setup-panel:has(.deploy-drives) .setup-body {
+  margin-top: 6px;
+}
+.setup-panel:has(.deploy-drives) .setup-controls {
+  margin-top: 16px;
+  gap: 10px;
+}
+.setup-panel:has(.deploy-drives) .setup-input {
+  height: 40px;
+  font-size: 14px;
+}
+.setup-panel:has(.deploy-drives) .setup-footer {
+  padding-top: 16px;
+}
+.setup-panel:has(.deploy-drives) .deploy-engines {
+  gap: 7px;
+  margin-bottom: 2px;
+}
+.setup-panel:has(.deploy-drives) .deploy-engine {
+  padding: 10px 12px;
+  gap: 6px;
+}
+.setup-panel:has(.deploy-drives) .deploy-engine-tile {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+
+.deploy-drives {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+  margin: 2px 0;
+  border: 0;
+  padding: 0;
+}
+.deploy-drives-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.deploy-drive-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.deploy-drive-nav-btn {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid var(--setup-line);
+  border-radius: 999px;
+  background: var(--setup-panel);
+  color: var(--setup-muted);
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease,
+    background 140ms ease,
+    opacity 140ms ease;
+}
+.deploy-drive-nav-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--setup-ink) 28%, transparent);
+  color: var(--setup-ink);
+}
+.deploy-drive-nav-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.deploy-drives-viewport {
+  position: relative;
+  min-width: 0;
+}
+.deploy-drives-viewport::before,
+.deploy-drives-viewport::after {
+  position: absolute;
+  top: 0;
+  bottom: 6px;
+  z-index: 2;
+  width: 22px;
+  pointer-events: none;
+  content: "";
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.deploy-drives-viewport::before {
+  left: 0;
+  background: linear-gradient(to right, var(--setup-panel) 18%, transparent);
+}
+.deploy-drives-viewport::after {
+  right: 0;
+  background: linear-gradient(to left, var(--setup-panel) 18%, transparent);
+}
+.deploy-drives-viewport[data-fade-left]::before,
+.deploy-drives-viewport[data-fade-right]::after {
+  opacity: 1;
+}
+.deploy-drive-list {
+  display: flex;
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 2px 2px 6px;
+  margin: -2px -2px -4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 24px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--setup-ink) 18%, transparent) transparent;
+}
+.deploy-drive-list::-webkit-scrollbar {
+  height: 4px;
+}
+.deploy-drive-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.deploy-drive-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--setup-ink) 16%, transparent);
+}
+.deploy-drive-list:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--setup-ink) 30%, transparent);
+}
+.deploy-drive {
+  position: relative;
+  display: flex;
+  flex: 1 0 154px;
+  min-width: 154px;
+  flex-direction: column;
+  gap: 3px;
+  border: 1px solid var(--setup-line);
+  border-radius: 12px;
+  background: var(--setup-panel);
+  padding: 9px 11px;
+  scroll-snap-align: start;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background 140ms ease;
+}
+.deploy-drive:hover:not([data-disabled], [data-selected]) {
+  border-color: color-mix(in srgb, var(--setup-ink) 26%, transparent);
+}
+.deploy-drive[data-selected] {
+  border-color: var(--setup-ink);
+  box-shadow: 0 0 0 1px var(--setup-ink);
+}
+.deploy-drive:has(input:focus-visible) {
+  border-color: var(--setup-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--setup-accent) 22%, transparent);
+}
+.deploy-drive[data-disabled] {
+  background: var(--setup-field);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+.deploy-drive > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.deploy-drive-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  padding-right: 22px;
+  color: var(--setup-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+.deploy-drive-head > svg {
+  flex-shrink: 0;
+  color: var(--setup-muted);
+}
+.deploy-drive[data-selected] .deploy-drive-head > svg {
+  color: var(--setup-ink);
+}
+.deploy-drive-head > strong {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.deploy-drive-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--setup-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deploy-drive-meta {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--setup-muted);
+  font-size: 11.5px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deploy-drive-meta[data-tone="attention"] {
+  color: var(--deploy-warn);
+}
+.deploy-drive-meta[data-tone="blocked"] {
+  color: var(--setup-danger);
+}
+.deploy-drive-radio {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border: 1.5px solid color-mix(in srgb, var(--setup-ink) 22%, transparent);
+  border-radius: 999px;
+  color: transparent;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.deploy-drive[data-selected] .deploy-drive-radio {
+  border-color: var(--setup-ink);
+  background: var(--setup-ink);
+  color: var(--setup-panel);
+}
+.deploy-drive[data-disabled] .deploy-drive-radio {
+  border-style: dashed;
+  opacity: 0.35;
+}
+.deploy-drive-path {
+  margin: 0;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--setup-field);
+  padding: 4px 8px;
+  color: var(--setup-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .deploy-recheck {
   display: inline-flex;
   align-items: center;
