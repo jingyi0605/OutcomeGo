@@ -12,6 +12,7 @@ import {
   type PrismaClient,
 } from "@outcomego/db";
 import type { AssetStore } from "./asset-store";
+import { syncOutcomeNoteMemory } from "./outcome-note-memory";
 import { materializeOutputAsset, resolveOutcomeOutputFile } from "./outcome-output-assets";
 
 type Tx = Prisma.TransactionClient;
@@ -137,6 +138,95 @@ export async function clearLibraryChannel(tx: Tx, channelId: string) {
     UPDATE "outcomego_library_entry" AS entry SET "channelId" = NULL, "channelMessageId" = NULL
     WHERE ${source}
   `);
+}
+
+export async function trashLibraryEntriesForArchivedBots(
+  tx: Tx,
+  botIds: readonly string[],
+  trashedAt = new Date(),
+): Promise<void> {
+  const uniqueIds = [...new Set(botIds)];
+  if (uniqueIds.length === 0) return;
+
+  const pendingBots = await tx.bot.findMany({
+    where: { id: { in: uniqueIds }, status: "archived", libraryTrashedAt: null },
+    select: { id: true },
+  });
+  const ids = pendingBots.map(bot => bot.id);
+  if (ids.length === 0) return;
+
+  const botActors = ids.map(id => `bot:${id}`);
+  const activeNotes = await tx.outcome.findMany({
+    where: {
+      kind: "note",
+      status: "active",
+      OR: [
+        { createdBy: { in: botActors } },
+        { createdBy: { startsWith: "bot:" }, botId: { in: ids } },
+        { libraryEntries: { some: { kind: "note", botId: { in: ids } } } },
+      ],
+    },
+    select: { id: true },
+    orderBy: { id: "asc" },
+  });
+
+  for (const { id: noteId } of activeNotes) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`outcome:${noteId}`}))`;
+    const current = await tx.outcome.findUnique({ where: { id: noteId } });
+    if (!current || current.kind !== "note" || current.status !== "active") continue;
+    const updated = await tx.outcome.update({
+      where: { id: noteId, revision: current.revision },
+      data: { status: "archived", revision: { increment: 1 }, updatedAt: trashedAt },
+    });
+    await indexLibraryOutcome(tx, updated, { previous: current });
+    await syncOutcomeNoteMemory(tx, updated);
+    await tx.event.create({
+      data: { topic: "goal.updated", entityId: noteId, payload: { outcomeId: noteId } },
+    });
+  }
+
+  await tx.libraryEntry.updateMany({
+    where: { botId: { in: ids }, trashedAt: null },
+    data: { trashedAt },
+  });
+
+  const dmChannels = await tx.channel.findMany({
+    where: { directKey: { in: botActors } },
+    select: { id: true },
+  });
+  const dmChannelIds = dmChannels.map(channel => channel.id);
+  if (dmChannelIds.length > 0) {
+    await tx.libraryEntry.updateMany({
+      where: {
+        sourceKind: "channel_message",
+        channelId: { in: dmChannelIds },
+        trashedAt: null,
+        outcomeLinks: {
+          none: {
+            outcome: { status: { notIn: ["archived", "cancelled"] } },
+          },
+        },
+      },
+      data: { trashedAt },
+    });
+  }
+
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE "outcomego_library_preferences"
+    SET "hiddenBotIds" = ARRAY(
+      SELECT value
+      FROM unnest("hiddenBotIds") WITH ORDINALITY AS item(value, ordinality)
+      WHERE NOT (value = ANY(ARRAY[${Prisma.join(ids)}]::text[]))
+      ORDER BY ordinality
+    ),
+    "updatedAt" = ${trashedAt}
+    WHERE "hiddenBotIds" && ARRAY[${Prisma.join(ids)}]::text[]
+  `);
+
+  await tx.bot.updateMany({
+    where: { id: { in: ids }, libraryTrashedAt: null },
+    data: { libraryTrashedAt: trashedAt },
+  });
 }
 
 const linked = (tx: Tx, entryId: string, outcomeId: string, relation: "attachment" | "deliverable" | "receipt") =>
@@ -485,5 +575,19 @@ export async function backfillLibraryEntries({
     }),
     receipt => safely({ sourceKind: "human_receipt", dedupeKey: `receipt:${receipt.id}`, outcomeId: receipt.outcomeId },
       onInvalid => prisma.$transaction(tx => indexLibraryReceipt(tx, receipt, receipt.outcome.ownerId, assets, onInvalid))),
+  );
+
+  await backfillBatches<CreatedCursor>(
+    cursor => prisma.bot.findMany({
+      where: { status: "archived", libraryTrashedAt: null, ...afterCreation(cursor) },
+      select: { id: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: BACKFILL_BATCH_SIZE,
+    }),
+    bot => safely({ sourceKind: "archived_bot", dedupeKey: `archived-bot:${bot.id}` }, () =>
+      prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "outcomego_bot" WHERE "id" = ${bot.id}::uuid FOR UPDATE`;
+        await trashLibraryEntriesForArchivedBots(tx, [bot.id], new Date());
+      })),
   );
 }

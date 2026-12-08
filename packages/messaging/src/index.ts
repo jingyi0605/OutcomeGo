@@ -37,6 +37,7 @@ export { collectOutcomeOutputFiles, materializeOutputAsset, materializeOutputAss
 export {
   backfillLibraryEntries, clearLibraryChannel, indexLibraryMessage, indexLibraryOutcome, indexLibraryOutput,
   indexLibraryReceipt, libraryVisibleChannel, readLibraryAssetRef, readLibraryFileMeta,
+  trashLibraryEntriesForArchivedBots,
 } from "./library-indexer";
 import { indexLibraryMessage } from "./library-indexer";
 export { dispatchDueOutcomeAdvice, dispatchDueScheduledOutcomes, enqueueOutcomePlan, scheduledOutcomeRunIsCurrent, settleScheduledOutcomeDelivery, settleScheduledOutcomeRun } from "./outcome-scheduler";
