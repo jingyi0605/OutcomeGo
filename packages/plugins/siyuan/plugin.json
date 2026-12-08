@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "key": "siyuan",
+  "version": "0.1.0",
+  "name": "SiYuan Note",
+  "description": "Read, search, create, and edit SiYuan Note notebooks, documents, blocks, attribute view databases, daily notes, and assets.",
+  "publisher": "OutcomeGo",
+  "category": "Documents & Files",
+  "featured": false,
+  "components": ["mcp", "skills"],
+  "homepageUrl": "https://b3log.org/siyuan",
+  "icon": "assets/icon.png",
+  "installationSteps": [
+    "Install the plugin from the catalog and open account settings.",
+    "In SiYuan Note, copy your API Token from Settings -> About and enable Network Serving if the Bot Computer is on another host or container.",
+    "Enter the SiYuan base URL reachable from the Bot Computer, paste the API Token, and save.",
+    "Use the get_system_info test tool to verify connectivity and token validity, then grant access to the Bots that need it."
+  ],
+  "usageTips": [
+    {
+      "title": "Search knowledge base",
+      "prompt": "Search my SiYuan Note workspace for [topic] and summarize the matching documents with their document IDs and paths."
+    },
+    {
+      "title": "Append to today's daily note",
+      "prompt": "Check today's daily note in SiYuan Note and append a structured summary of [notes or tasks] without overwriting existing entries."
+    },
+    {
+      "title": "Edit a document section by block",
+      "prompt": "Locate the document [title or path] in SiYuan Note, inspect its child blocks, and update only the relevant block with [new content]."
+    },
+    {
+      "title": "Query an attribute view database",
+      "prompt": "Find the SiYuan attribute view database named [database name], inspect its columns, and list the current rows."
+    }
+  ],
+  "setup": {
+    "kind": "none",
+    "connectionKey": "siyuan",
+    "title": "Connect SiYuan Note",
+    "description": "Connect directly to the SiYuan Note Kernel HTTP API. Ensure the SiYuan address is reachable from the Bot Computer.",
+    "documentationUrl": "https://github.com/siyuan-note/siyuan",
+    "steps": [
+      "Open SiYuan Note Settings -> About and copy your API Token.",
+      "If the Bot Computer runs in a remote container or another machine, enable Network Serving in SiYuan Note and use a reachable LAN, Tailscale, or HTTPS URL.",
+      "Fill in SIYUAN_BASE_URL and SIYUAN_API_TOKEN. Optionally provide SIYUAN_DEFAULT_NOTEBOOK as a fallback notebook ID.",
+      "Credentials are stored per account and passed only to the local packaged connector via Authorization: Token."
+    ],
+    "fields": [
+      {
+        "key": "SIYUAN_BASE_URL",
+        "label": "SiYuan base URL",
+        "type": "string",
+        "required": true,
+        "secret": false,
+        "placeholder": "http://127.0.0.1:6806",
+        "helpText": "Base URL of your SiYuan Kernel API reachable from the Bot Computer. Supports HTTPS or local/LAN/Tailscale HTTP without embedded credentials."
+      },
+      {
+        "key": "SIYUAN_API_TOKEN",
+        "label": "SiYuan API token",
+        "type": "string",
+        "required": true,
+        "secret": true,
+        "placeholder": "Paste your SiYuan API token",
+        "helpText": "Found in SiYuan Note under Settings -> About -> API Token. Never logged or exposed in error messages."
+      },
+      {
+        "key": "SIYUAN_DEFAULT_NOTEBOOK",
+        "label": "Default notebook ID (optional)",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "default": "",
+        "placeholder": "20261208120000-xxxxxxx",
+        "helpText": "Optional fallback notebook ID used when creating documents or querying/writing daily notes without specifying notebook."
+      }
+    ],
+    "requiredScopes": []
+  },
+  "connections": [
+    {
+      "key": "siyuan",
+      "name": "SiYuan Note",
+      "transport": "stdio",
+      "auth": "none",
+      "endpoint": "",
+      "tools": [],
+      "configuration": {
+        "command": "bun",
+        "args": ["${PLUGIN_ROOT}/connector/server.mjs"],
+        "env": {
+          "SIYUAN_BASE_URL": "${SIYUAN_BASE_URL}",
+          "SIYUAN_API_TOKEN": "${SIYUAN_API_TOKEN}",
+          "SIYUAN_DEFAULT_NOTEBOOK": "${SIYUAN_DEFAULT_NOTEBOOK}"
+        }
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "siyuan",
+      "description": "Read, search, edit blocks, manage daily notes, query attribute views, and upload assets in SiYuan Note. Use when working with the user's SiYuan knowledge base.",
+      "path": "skills/siyuan"
+    }
+  ]
+}

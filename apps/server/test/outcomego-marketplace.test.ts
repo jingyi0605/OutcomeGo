@@ -10,7 +10,7 @@ describe("outcomeGo marketplace", () => {
     const source = new OutcomeGoMarketplaceSource(undefined, bundledOutcomeGoMarketplace);
     const plugins = await source.plugins();
 
-    expect(plugins).toHaveLength(29);
+    expect(plugins).toHaveLength(30);
     expect(plugins.map((plugin) => plugin.key)).toEqual(
       expect.arrayContaining(["dingtalk-bot", "dingtalk-notify", "feishu-bot", "feishu-notify"])
     );
@@ -26,6 +26,7 @@ describe("outcomeGo marketplace", () => {
     expect(plugins.map((plugin) => plugin.key)).toContain("github");
     expect(plugins.map((plugin) => plugin.key)).toContain("slack");
     expect(plugins.map((plugin) => plugin.key)).toContain("notion");
+    expect(plugins.map((plugin) => plugin.key)).toContain("siyuan");
     expect(plugins.map((plugin) => plugin.key)).toContain("linear");
     expect(plugins.map((plugin) => plugin.key)).toContain("plaid");
     expect(plugins.map((plugin) => plugin.key)).toContain("email");
