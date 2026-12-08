@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "key": "siyuan",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "SiYuan Note",
   "description": "Read, search, create, and edit SiYuan Note notebooks, documents, blocks, attribute view databases, daily notes, and assets.",
   "publisher": "OutcomeGo",
