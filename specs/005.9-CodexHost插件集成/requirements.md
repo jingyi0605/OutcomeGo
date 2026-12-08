@@ -36,7 +36,7 @@ CodexHost（`BytePioneer-AI/codex-host`）是一款支持多 Harness 委派（Co
 ### Out of Scope
 
 - 不修改 `BytePioneer-AI/codex-host` 上游仓库代码（不等待或实现其 `add-remote-client-access` 提案中的 Tailnet/Funnel/Webhook）。
-- 不修改本仓库 `apps/server`、`apps/computer`、`packages/plugin-sdk`、`packages/contracts`、`apps/web` 或移动端宿主代码。
+- 除需求 7 的动态 Logo 外，不修改本仓库 `apps/server`、`apps/computer`、`packages/plugin-sdk`、`packages/contracts`、`apps/web` 或移动端宿主代码。
 - 不实现类似 `pairDsh` 的专属一键局域网配对向导或专属 UI 页面。
 - 不在 OutcomeGo 内直接渲染 CodexHost 权限审批弹窗（权限审批仍在 CodexHost 客户端处理；待答问题可在 CodexHost 回答，也可由 Bot 在用户授权后通过 `thread_answer` 回答）。
 - 不引入需要额外外部二进制依赖或常驻独立后台守护进程的桥接服务。
@@ -132,6 +132,22 @@ CodexHost（`BytePioneer-AI/codex-host`）是一款支持多 Harness 委派（Co
 2. WHEN 查阅 `packages/plugins/codex-host/README.md` THEN 文档 SHALL 准确说明配置方式、18 个 Bot 工具、事件唤醒机制、活动视图与「需要我」关系、网络前提及不改上游前提下的边界。
 3. WHEN 运行插件单元测试与目录构建命令 THEN `bun run prepare:plugins`、`packages/plugins` 单元测试及针对 `codex-host` 的集成/协议测试 SHALL 全部通过。
 
+### 需求 7：动态下发 Harness Logo
+
+**用户故事：** 作为 OutcomeGo 用户，我希望会话标签显示 CodexHost 上报的真实 Harness Logo，新增或自定义 Harness 无需等待 OutcomeGo 内置图标。
+
+用户已确认本需求可以修改本仓库宿主代码（仍不修改 `codex-host` 上游）。设计见 `design.md` §9，任务见 `tasks.md` 阶段 6。
+
+#### 验收标准
+
+1. WHEN 插件使用登录链接连接且 CodexHost 为某 Harness 提供图标 THEN 桌面端会话标签 SHALL 优先显示该图标，覆盖进行中、最近完成、折叠会话与「需要我」。
+2. WHEN 图标缺失（含 `codex`、External Client 模式、图标目录请求失败、服务端重启后首次同步前）THEN System SHALL 回退到内置图标或通用图标，且会话同步不受影响。
+3. WHEN 图标为单色矢量 THEN System SHALL 按当前文字颜色绘制，保证深浅主题下可见。
+4. WHEN 插件返回非 base64 图片 Data URL 或超过大小上限的图标 THEN 服务端 SHALL 丢弃该图标。
+5. WHEN 通用 `workTracking` 插件未声明 `list.agentIconsPath` THEN 行为 SHALL 与此前一致。
+
+移动端本次不在范围内：Android 缺少 SVG 解码依赖，继续使用内置图标。
+
 ## 非功能需求
 
 ### 非功能需求 1：性能
@@ -147,10 +163,10 @@ CodexHost（`BytePioneer-AI/codex-host`）是一款支持多 Harness 委派（Co
 ### 非功能需求 3：可维护性
 
 1. WHEN 需要扩展或调整 CodexHost 工具映射 THEN connector 代码 SHALL 按职责拆分为清晰模块（`client.ts`、`tools.ts`、`events-adapter.ts`、`work-adapter.ts`、`server.ts`），与 `packages/plugins/siyuan/connector/` 风格一致。
-2. WHEN 代码构建与校验 THEN 全部新增文件 SHALL 仅位于 `packages/plugins/codex-host/`、`packages/plugins/src/translations.ts` 及测试目录，严禁引入 `apps/server` / `apps/computer` 专有分支。
+2. WHEN 代码构建与校验 THEN 全部新增文件 SHALL 仅位于 `packages/plugins/codex-host/`、`packages/plugins/src/translations.ts` 及测试目录，严禁引入 `apps/server` / `apps/computer` 专有分支（需求 7 只增加与插件无关的通用字段）。
 
 ## 成功定义
 
 - `packages/plugins/codex-host/` 通过 `bun run prepare:plugins` 与 `validatePluginCatalog` 校验，生成有效的 `connector/server.mjs`。
 - 18 个 Bot 工具 + 5 个 `hostOnly` 工具在模拟 CodexHost HTTP 服务的自动化测试中全部通过（覆盖正常路径、参数校验、长轮询基线/唤醒/`CURSOR_EXPIRED`、活动视图多前缀/排除/子代理过滤/待答问题清除/历史展平、Token 脱敏与错误透传）。
-- 零修改 `codex-host` 上游代码，零修改 `apps/server` / `apps/computer` / `packages/plugin-sdk`。
+- 零修改 `codex-host` 上游代码；本仓库宿主代码仅有需求 7 的通用动态 Logo 改动。

@@ -356,3 +356,35 @@
 ### 8.2 待确认项
 
 - 无阻塞性待确认项；核心方案（方案 B、不改上游、默认 `cwdPrefix: "/"` + 可选 `TRACKED_PATH_PREFIXES` / `EXCLUDED_WORKSPACES`）已由用户确认。
+
+## 9. 动态 Harness Logo（对应 `requirements.md` 需求 7）
+
+### 9.1 数据流
+
+```text
+CodexHost  codexhost/harness/plugins/list（/api/ch/v1/rpc）
+  → 连接器 _host_work_sessions 返回 agentIcons（每页每种 agentType 一份）
+  → 服务端 PluginWorkSyncer 校验并按连接缓存
+  → /api/activity、/api/needs-me 的 pluginWorkSync[].agentIcons
+  → 桌面端 PluginAgentBadge（动态图标优先，缺失回退内置）
+```
+
+### 9.2 契约
+
+- 清单：`workTracking.list.agentIconsPath`（可选），指向列表结果中的对象 `{ [agentType]: { url, monochrome? } }`。
+- 协议：`PluginWorkSyncStatus.agentIcons?: Record<string, PluginAgentIcon>`。图标按账号下发一次，不在每条会话上重复。
+- 连接器：图标目录缓存 10 分钟，失败后 60 秒重试；`iconStyle.vector.color` 为 `currentColor` 且路径无固定填充色时标记 `monochrome`。
+- 服务端上限：单个 Data URL 180000 字符（对应 CodexHost 的 128 KiB），单账号合计 512000 字符。
+
+### 9.3 缓存位置
+
+服务端只在进程内存缓存，不新增数据库列：图标是可再生的展示数据，重启后最迟在下一次同步（60 秒周期）恢复，期间回退内置图标。若今后部署多个服务端副本，需要改为持久化。
+
+### 9.4 验证
+
+| 验收标准 | 验证方式 |
+| --- | --- |
+| 7.1、7.3 | `apps/desktop/test/outcome-dashboard-activity.test.tsx` |
+| 7.2 | `connector/test/work-adapter.test.ts`、`apps/server/test/plugin/work-sync.integration.test.ts` |
+| 7.4 | `apps/server/test/plugin/work-mapping.test.ts` |
+| 7.5 | `packages/plugin-sdk/test/package.test.ts` 与既有 `workTracking` 测试 |

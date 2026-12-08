@@ -1,12 +1,12 @@
 # CodexHost 插件集成 (005.9)
 
-状态：Draft（等待审阅确认后进入实施）
+状态：已验收（v0.2.0 — 已对齐 `BytePioneer-AI/codex-host@3fde9f5` 登录链接直连与全协议）
 
 日期：2026 年 12 月 8 日
 
 ## 一句话
 
-在不修改 `BytePioneer-AI/codex-host` 上游源码、也不修改本仓库 `apps/server` / `apps/computer` / `packages/plugin-sdk` 宿主代码的前提下，在 `packages/plugins/codex-host/` 下交付一个基于 Packaged MCP（`transport: "stdio"`）的薄适配层插件：既完整暴露 CodexHost 的 18 个外部客户端工具供 Bot 跨 Harness / 跨机器委派编码任务，又通过 `outcomego/hostOnly` 隐藏工具将 CodexHost 的持久事件日志与会话列表桥接到 OutcomeGo 的**秒级事件唤醒（`events.longPoll`）**、**活动视图**、**「需要我」待答问题队列**与 **Bot 归属折叠**。
+在不修改 `BytePioneer-AI/codex-host` 上游源码、也不修改本仓库 `apps/server` / `apps/computer` / `packages/plugin-sdk` 宿主代码的前提下，在 `packages/plugins/codex-host/` 下交付一个基于 Packaged MCP（`transport: "stdio"`）的双模薄适配层插件：首选直接粘贴 CodexHost「设置 → 远程访问 → 复制登录链接」（支持官方/自建加密中转、同一 Wi-Fi 与 Tailscale），同时向后兼容本地 External Client（`chc_...`）；完整暴露 26 个 Bot 工具（含多 Harness 委派、群聊、自定义角色与工作区文件）以及 5 个 `outcomego/hostOnly` 隐藏工具，无缝接入 OutcomeGo 的**秒级事件唤醒（`events.longPoll`）**、**活动视图**、**「需要我」待答问题队列**与 **Bot 归属折叠**。
 
 ## 为什么采用方案 B（薄 stdio connector）
 
@@ -39,6 +39,6 @@ specs/005.9-CodexHost插件集成/
 
 ## 已确认的关键决策
 
-1. **集成形态**：采用方案 B（Packaged stdio MCP 薄适配层），不修改 `codex-host` 上游代码，也不修改 `apps/server` / `apps/computer` / `packages/plugin-sdk`。
+1. **集成形态**：采用方案 B（Packaged stdio MCP 薄适配层），不修改 `codex-host` 上游代码，也不修改 `apps/server` / `apps/computer` / `packages/plugin-sdk`。例外：动态 Harness Logo（`requirements.md` 需求 7）经用户确认，增加了与插件无关的通用宿主字段。
 2. **默认追踪范围**：活动视图默认以 `cwdPrefix: "/"` 追踪 CodexHost 全部工作区；同时在账号设置提供可选的 `TRACKED_PATH_PREFIXES`（仅追踪指定路径前缀）与 `EXCLUDED_WORKSPACES`（排除指定工作区）字段。
 3. **网络边界说明**：CodexHost 当前默认仅监听 `127.0.0.1:4398`；Bot Computer 与 CodexHost 同机时直连，跨机/容器场景需由用户通过 Tailscale Serve、SSH 反向隧道或局域网反代暴露给 Bot Computer。
