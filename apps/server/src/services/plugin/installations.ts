@@ -9,7 +9,7 @@ import {
 } from "@outcomego/plugin-sdk";
 import type { Prisma, PrismaClient } from "@outcomego/db";
 import { appendEvent, serviceEffect, toJson } from "../service-utils";
-import { definitionFromManifest, hasPlaceholder, jsonObject, manifestJson } from "./values";
+import { definitionFromManifest, hasPlaceholder, jsonObject, manifestJson, optionalFieldDefaults } from "./values";
 import { resolveUpstreamPlugin } from "../../plugins/upstream-package";
 import { clearPluginEnvironment, storePluginEnvironment } from "../process-secrets";
 
@@ -142,9 +142,13 @@ export class PluginInstallations {
             ...connector.configuration,
             values: publicValues,
           };
+          const resolvedSetupValues = {
+            ...optionalFieldDefaults(plugin, connector.key),
+            ...setupValues,
+          };
           const missingSetup =
-            hasPlaceholder(substituteConfiguration(endpoint, setupValues)) ||
-            hasPlaceholder(substituteConfiguration(configuration, setupValues)) ||
+            hasPlaceholder(substituteConfiguration(endpoint, resolvedSetupValues)) ||
+            hasPlaceholder(substituteConfiguration(configuration, resolvedSetupValues)) ||
             fields.some(
               (field) =>
                 field.required &&

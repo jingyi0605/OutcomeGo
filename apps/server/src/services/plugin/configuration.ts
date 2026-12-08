@@ -288,6 +288,8 @@ export class PluginConfiguration {
           endpoint,
           configuration: toJson(config) as Prisma.JsonObject,
           credentials: toJson(credentials) as Prisma.JsonObject,
+          connectorKey: connection.connectorKey,
+          installation: connection.installation,
         };
         const beforeConfig = jsonObject(connection.configuration);
         const beforeCredentials = jsonObject(connection.credentials);
@@ -297,8 +299,8 @@ export class PluginConfiguration {
           isDeepStrictEqual(withoutWorkValues(beforeCredentials, workKeys), withoutWorkValues(credentials, workKeys)) &&
           runtimeEndpoint(connection) === runtimeEndpoint(proposed) &&
           isDeepStrictEqual(
-            withoutWorkValues(runtimeConfiguration(connection), workKeys),
-            withoutWorkValues(runtimeConfiguration(proposed), workKeys)
+            withoutWorkValues(runtimeConfiguration(connection, plugin), workKeys),
+            withoutWorkValues(runtimeConfiguration(proposed, plugin), workKeys)
           );
         if (keepsRuntime) {
           const updated = await this.prisma.pluginConnection.updateMany({

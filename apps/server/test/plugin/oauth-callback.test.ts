@@ -8,6 +8,8 @@ import {
   connectionConfigured,
   connectionSetupPhase,
   connectionCallbackMode,
+  hasPlaceholder,
+  runtimeConfiguration,
 } from "../../src/services/plugin/values";
 import { pluginCatalog } from "@outcomego/plugins";
 
@@ -102,4 +104,43 @@ test("provider setup requires all fields, while dynamic registration needs no us
     "ready_to_authorize"
   );
   expect(connectionSetupPhase({ ...connection, authType: "none" })).toBe("ready_to_connect");
+});
+
+test("optional setup placeholders resolve to defaults without blocking required-only setup", () => {
+  const siyuan = pluginCatalog.find((row) => row.key === "siyuan")!;
+  const connector = siyuan.connections[0]!;
+  const legacySiyuan = {
+    ...siyuan,
+    setup: siyuan.setup
+      ? {
+          ...siyuan.setup,
+          fields: siyuan.setup.fields.map((field) =>
+            field.key === "SIYUAN_DEFAULT_NOTEBOOK" ? { ...field, default: undefined } : field
+          ),
+        }
+      : undefined,
+  };
+  const baseConnection = {
+    connectorKey: connector.key,
+    authType: connector.auth,
+    status: "disconnected",
+    configuration: {
+      ...connector.configuration,
+      values: { SIYUAN_BASE_URL: "http://10.255.0.75:6806/" },
+    },
+    credentials: {
+      values: { SIYUAN_API_TOKEN: "siyuan-secret-token" },
+    },
+  };
+
+  expect(connectionConfigured(baseConnection, siyuan)).toBe(true);
+  expect(connectionConfigured(baseConnection, legacySiyuan)).toBe(true);
+  expect(connectionSetupPhase(baseConnection, legacySiyuan)).toBe("ready_to_connect");
+  const resolved = runtimeConfiguration(baseConnection, legacySiyuan);
+  expect(hasPlaceholder(resolved)).toBe(false);
+  expect((resolved.env as Record<string, string>).SIYUAN_DEFAULT_NOTEBOOK).toBe("");
+
+  const missingToken = { ...baseConnection, credentials: { values: {} } };
+  expect(connectionConfigured(missingToken, legacySiyuan)).toBe(false);
+  expect(connectionSetupPhase(missingToken, legacySiyuan)).toBe("provider_setup_required");
 });
