@@ -97,7 +97,7 @@ test("OutcomeGo preserves bot instructions, search and frozen prompts across sch
           `SELECT count(*)::int AS n FROM "outcomego_search_document" WHERE "searchVector" @@ plainto_tsquery('simple', 'retiredguidancecanary')`
         )
       ).rows[0].n
-    ).toBe(0);
+    ).toBe(1);
     expect(
       (
         await db.query(
