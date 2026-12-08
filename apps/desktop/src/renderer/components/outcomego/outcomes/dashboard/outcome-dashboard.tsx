@@ -266,13 +266,9 @@ function PluginWorkRow({ item, onAcknowledge, acknowledging }: {
 function PluginWorkNotices({ statuses }: { statuses: readonly PluginWorkSyncStatus[] }) {
   const { t } = useI18n();
   const interrupted = new Set(statuses.filter((status) => status.stale).map((status) => pluginWorkName(status.plugin)));
-  const pollOnly = new Set(statuses.filter((status) => !status.webhook).map((status) => pluginWorkName(status.plugin)));
   return <>
     {[...interrupted].map((source) => <p key={`stale:${source}`} className="outcome-activity-description" role="status">
       {t("{source} sync interrupted", { source })}
-    </p>)}
-    {[...pollOnly].map((source) => <p key={`poll:${source}`} className="outcome-activity-description" role="status">
-      {t("{source} has no webhook configured; only in-progress sessions and questions are visible.", { source })}
     </p>)}
   </>;
 }

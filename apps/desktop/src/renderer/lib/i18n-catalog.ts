@@ -3886,8 +3886,6 @@ export const sourceTranslations: Record<string, string> = {
   "Confirm as handled": "确认已处理",
   "Could not confirm the session. Try again.": "无法确认该会话，请重试。",
   "{source} sync interrupted": "{source} 同步中断",
-  "{source} has no webhook configured; only in-progress sessions and questions are visible.":
-    "{source} 未配置 Webhook，只能看到进行中的会话和提问。",
 
   // Goal management settings page (specs/004.10)
   "Goal management":
