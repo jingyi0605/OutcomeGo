@@ -10,7 +10,7 @@ DSH-WEB 插件通过 OutcomeGo 的 Remote MCP 运行时连接 DSH-WEB 服务。M
 
 在插件账号设置中填写 DSH-WEB MCP HTTP 端点和服务端签发的 API Key。局域网私有 IP（如 `http://10.0.0.42:3010/mcp`）可使用 HTTP；公网 IP 和域名（含 `.local`）必须使用 HTTPS。使用 `localhost` 时，DSH-WEB 必须在发起 MCP 请求的 OutcomeGo 服务所处的同一网络环境里。HTTP 不加密，请仅在可信网络使用；凭证由 OutcomeGo 按账号保存，不属于插件包内容。
 
-连接成功后，OutcomeGo 会读取服务端实际公布的工具及输入 Schema。升级到插件 `0.2.0` 后，已连接的账号可继续使用原有 MCP URL 和 API Key。
+连接成功后，OutcomeGo 会读取服务端实际公布的工具及输入 Schema。升级到插件 `0.2.1` 后，已连接的账号可继续使用原有 MCP URL 和 API Key。
 
 ## 与活动视图的关系
 
