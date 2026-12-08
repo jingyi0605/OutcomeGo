@@ -1230,7 +1230,7 @@ private fun agentIconSpec(agentType: String): AgentIconSpec? = when (agentType.t
     "command-code", "command code", "commandcode" -> AgentIconSpec(R.drawable.agent_command_code)
     "cursor-cli", "cursor cli", "cursor" -> AgentIconSpec(R.drawable.agent_cursor_cli)
     "kiro-cli", "kiro cli", "kiro" -> AgentIconSpec(R.drawable.agent_kiro_cli)
-    "kimi" -> AgentIconSpec(R.drawable.agent_kimi)
+    "kimi", "kimi cli", "kimi-cli" -> AgentIconSpec(R.drawable.agent_kimi)
     else -> null
 }
 
