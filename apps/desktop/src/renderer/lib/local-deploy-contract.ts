@@ -19,6 +19,18 @@ export type EngineProbe = {
   version?: string;
   memoryBytes?: number;
 };
+/** Fixed local storage partition discovered on Windows. */
+export type WindowsStorageDrive = {
+  letter: string;
+  label: string;
+  directory: string;
+  driveFormat: string | null;
+  totalBytes: number | null;
+  availableBytes: number | null;
+  isDefault: boolean;
+  supported: boolean;
+  unsupportedReason?: "FILESYSTEM_UNSUPPORTED";
+};
 /** Read-only snapshot of the local machine's resources needed to host OutcomeGo. */
 export type HostResources = {
   memoryBytes: number | null;
@@ -27,6 +39,8 @@ export type HostResources = {
   arch: string;
   apiPort: number;
   apiPortAvailable: boolean | null;
+  installDirectory?: string;
+  drives?: WindowsStorageDrive[];
 };
 /** `managed` is null on a computer that has no OutcomeGo-managed engine (anything but Windows and macOS). */
 export type EngineProbes = { external: EngineProbe; managed: EngineProbe | null; resources?: HostResources };
@@ -46,6 +60,7 @@ export interface LocalDeployRequest {
   engine?: "auto" | "external" | "managed";
   apiPort?: number;
   acceptLowMemory?: boolean;
+  installDirectory?: string;
 }
 
 export interface LocalServerStatus {

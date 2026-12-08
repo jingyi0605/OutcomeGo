@@ -81,7 +81,7 @@ import {
   type ComputerSettings,
   type ComputerSettingsStore,
 } from "./computer-settings";
-import { canManageLocalInstallation, defaultInstallDirectory, readManagedInstallation } from "./local-installation";
+import { canManageLocalInstallation, resolveInstallDirectory, readManagedInstallation } from "./local-installation";
 import { registerLocalDeployIpc } from "./local-deploy-ipc";
 import {
   applyLoginItemSettings,
@@ -281,7 +281,7 @@ const tailscaleManager = new TailscaleManager({
 let localServices: ReturnType<typeof loadLocalServices> | undefined;
 const loadLocalServices = async () => {
   const { LocalDeployManager, localServiceArguments } = await import("./local-deploy");
-  return { manager: new LocalDeployManager({ directory: defaultInstallDirectory(), version: app.getVersion(), executablePath: process.execPath, bundledCli: bundledCliPath }), localServiceArguments };
+  return { manager: new LocalDeployManager({ directory: () => resolveInstallDirectory(), version: app.getVersion(), executablePath: process.execPath, bundledCli: bundledCliPath }), localServiceArguments };
 };
 const getLocalServices = () => localServices ??= loadLocalServices();
 const getBackgroundPreferences = () => backgroundPreferences ??= new BackgroundPreferences(join(app.getPath("userData"), "background-preferences.json"));

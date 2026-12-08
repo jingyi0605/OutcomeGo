@@ -4,7 +4,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
-import { LocalDeployManager, localDeployRequest } from "../src/main/local-deploy";
+import { LocalDeployManager, localDeployRequest, parseWindowsDrivesOutput } from "../src/main/local-deploy";
+import {
+  clearInstallLocation,
+  defaultInstallDirectory,
+  isAllowedWindowsInstallDirectory,
+  readInstallLocation,
+  resolveInstallDirectory,
+  writeInstallLocation,
+} from "../src/main/local-installation";
 import { stackStates } from "../src/renderer/lib/local-deploy-contract";
 
 const password = "local-owner-sentinel-004";
@@ -350,4 +358,114 @@ test("saveProxy passes credentials exclusively via stdin and enforces BUSY mutex
   expect(capturedArgs[0]?.join(" ")).not.toContain("SuperSecretProxyPwd!");
   expect(capturedArgs[0]).toContain("--config-stdin");
   expect(capturedStdin[0]).toContain("SuperSecretProxyPwd!");
+});
+
+test("parseWindowsDrivesOutput handles single and multiple Windows partitions and filesystem checks", () => {
+  const env = { LOCALAPPDATA: "C:\\Users\\tester\\AppData\\Local" };
+  const defaultDir = "C:\\Users\\tester\\AppData\\Local\\OutcomeGo";
+  const multi = parseWindowsDrivesOutput(
+    JSON.stringify({
+      drives: [
+        { Name: "E:\\", VolumeLabel: "USB", DriveFormat: "FAT32", TotalSize: 64 * 1024 ** 3, AvailableFreeSpace: 30 * 1024 ** 3 },
+        { Name: "D:\\", VolumeLabel: "Data", DriveFormat: "NTFS", TotalSize: 500 * 1024 ** 3, AvailableFreeSpace: 250 * 1024 ** 3 },
+        { Name: "C:\\", VolumeLabel: "Windows", DriveFormat: "NTFS", TotalSize: 256 * 1024 ** 3, AvailableFreeSpace: 40 * 1024 ** 3 },
+      ],
+    }),
+    env,
+    defaultDir
+  );
+  expect(multi.map((drive) => [drive.letter, drive.directory, drive.isDefault, drive.supported])).toEqual([
+    ["C", defaultDir, true, true],
+    ["D", "D:\\OutcomeGo", false, true],
+    ["E", "E:\\OutcomeGo", false, false],
+  ]);
+  expect(multi[2]?.unsupportedReason).toBe("FILESYSTEM_UNSUPPORTED");
+
+  const single = parseWindowsDrivesOutput(
+    JSON.stringify({ Name: "C:\\", VolumeLabel: "", DriveFormat: "NTFS", TotalSize: 100, AvailableFreeSpace: 50 }),
+    env,
+    defaultDir
+  );
+  expect(single).toHaveLength(1);
+  expect(single[0]?.letter).toBe("C");
+  expect(single[0]?.isDefault).toBe(true);
+});
+
+test("Windows deployment supports selecting another partition, persists it, and clears it on purge uninstall", async () => {
+  const persisted: string[] = [];
+  const cleared: string[] = [];
+  const events: unknown[] = [];
+  const calls: Array<[string, string[]]> = [];
+  let activeDir = "C:\\Users\\tester\\AppData\\Local\\OutcomeGo";
+  let installed: { apiPort: string; directory: string; version: string } | null = null;
+  const manager = new LocalDeployManager({
+    directory: () => activeDir,
+    version: "1.2.3",
+    platform: "win32",
+    environment: { LOCALAPPDATA: "C:\\Users\\tester\\AppData\\Local" },
+    installation: () => installed,
+    persistDirectory: (dir) => {
+      persisted.push(dir);
+      activeDir = dir;
+    },
+    clearPersistedDirectory: (dir) => {
+      cleared.push(dir);
+      activeDir = "C:\\Users\\tester\\AppData\\Local\\OutcomeGo";
+    },
+    prepare: async () => "C:\\Users\\tester\\AppData\\Local\\OutcomeGo\\bin\\outcomego.exe",
+    spawn: ((program, args) => {
+      calls.push([program, [...args]]);
+      const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), pid: 456 });
+      queueMicrotask(() => {
+        if (args[0] === "bootstrap") {
+          child.stdout.write(`${JSON.stringify({
+            schemaVersion: 1,
+            ts: "2026-11-24T00:00:00Z",
+            type: "result",
+            result: { url: "http://127.0.0.1:8787", username: "local-owner", directory: "d:\\outcomego", version: "1.2.3", engine: "managed-wsl" },
+          })}\n`);
+        }
+        child.emit("close", 0);
+      });
+      return child;
+    }) as ConstructorParameters<typeof LocalDeployManager>[0]["spawn"],
+  });
+
+  // Disallowed Windows targets are rejected before spawning.
+  expect(() => manager.start({ ...request, installDirectory: "C:\\Windows" }, () => undefined)).toThrow("INVALID_INPUT");
+  expect(() => manager.start({ ...request, installDirectory: "C:\\OutcomeGo" }, () => undefined)).toThrow("INVALID_INPUT");
+  expect(() => manager.start({ ...request, installDirectory: "D:\\Other" }, () => undefined)).toThrow("INVALID_INPUT");
+  expect(calls).toHaveLength(0);
+
+  manager.start({ ...request, installDirectory: "d:\\OutcomeGo" }, (item) => events.push(item));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(persisted).toEqual(["D:\\OutcomeGo"]);
+  expect(calls[0]?.[1]).toContain("--dir");
+  expect(calls[0]?.[1]?.[calls[0]![1].indexOf("--dir") + 1]).toBe("D:\\OutcomeGo");
+  expect(events.at(-1)).toMatchObject({ type: "result", result: { directory: "D:\\OutcomeGo", engine: "managed-wsl" } });
+
+  // Once installed on D:\OutcomeGo, switching partitions is rejected and purge uninstall clears the pointer.
+  installed = { apiPort: "8787", directory: "D:\\OutcomeGo", version: "1.2.3" };
+  expect(() => manager.start({ ...request, installDirectory: "E:\\OutcomeGo" }, () => undefined)).toThrow("INVALID_INPUT");
+
+  await manager.service("uninstall", ["--yes", "--purge"], "http://127.0.0.1:8787");
+  expect(cleared).toEqual(["D:\\OutcomeGo"]);
+  expect(manager.installDirectory()).toBe("C:\\Users\\tester\\AppData\\Local\\OutcomeGo");
+});
+
+test("install location pointer writes, reads, and clears cleanly", () => {
+  const localAppData = mkdtempSync(join(tmpdir(), "outcomego-desktop-loc-"));
+  try {
+    const env = { LOCALAPPDATA: localAppData };
+    expect(isAllowedWindowsInstallDirectory("D:\\OutcomeGo", env, localAppData)).toBe(true);
+    expect(isAllowedWindowsInstallDirectory("D:\\NotOutcomeGo", env, localAppData)).toBe(false);
+    expect(writeInstallLocation("d:\\outcomego", env, "win32", localAppData)).toBe("D:\\OutcomeGo");
+    expect(readInstallLocation(env, "win32", localAppData)).toBe("D:\\OutcomeGo");
+    expect(resolveInstallDirectory(env, "win32", localAppData)).toBe("D:\\OutcomeGo");
+    clearInstallLocation("D:\\OutcomeGo", env, "win32", localAppData);
+    expect(readInstallLocation(env, "win32", localAppData)).toBeNull();
+    expect(resolveInstallDirectory(env, "win32", localAppData)).toBe(defaultInstallDirectory(env, "win32", localAppData));
+  } finally {
+    rmSync(localAppData, { recursive: true, force: true });
+  }
 });

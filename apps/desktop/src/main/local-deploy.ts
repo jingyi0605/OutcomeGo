@@ -1,12 +1,23 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { arch, cpus, platform, release, tmpdir, totalmem } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join, win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { safeErrorMessage } from "@outcomego/product-core/redaction";
-import { canManageLocalInstallation, readManagedInstallation, readPendingDeployment } from "./local-installation";
+import {
+  canManageLocalInstallation,
+  canonicalizeWindowsInstallDirectory,
+  clearInstallLocation,
+  defaultInstallDirectory,
+  readManagedInstallation,
+  readPendingDeployment,
+  sameInstallDirectory,
+  windowsDriveLetter,
+  windowsInstallDirectoryForDrive,
+  writeInstallLocation,
+} from "./local-installation";
 
 import {
   actions, codes, engineProbeStates, engines, fields, stackStates, stages, statuses,
@@ -14,6 +25,7 @@ import {
   type HostResources, type LocalAutostartStatus, type LocalContainerLogs, type LocalContainersSnapshot,
   type LocalDeployRequest, type LocalProxyConfig, type LocalProxyTestResult, type LocalProxyUpdate,
   type LocalResourceSnapshot, type LocalResourceUpdate, type LocalServerStatus, type Stage,
+  type WindowsStorageDrive,
 } from "../renderer/lib/local-deploy-contract";
 
 const CORE_SERVICES = new Set(["server", "worker", "computer", "postgres", "computer-memory-init", "caddy"]);
@@ -201,13 +213,22 @@ const count = (value: unknown): value is number => typeof value === "number" && 
 
 export const localDeployRequest = (value: unknown): LocalDeployRequest => {
   const input = record(value);
-  if (!input || Object.keys(input).some(key => !["username", "password", "engine", "apiPort", "acceptLowMemory"].includes(key)) ||
+  if (!input || Object.keys(input).some(key => !["username", "password", "engine", "apiPort", "acceptLowMemory", "installDirectory"].includes(key)) ||
     !text(input.username, 256) || !text(input.password, 1024) ||
     (input.engine !== undefined && !member(["auto", "external", "managed"], input.engine)) ||
     (input.apiPort !== undefined && (!count(input.apiPort) || input.apiPort < 1 || input.apiPort > 65535)) ||
-    (input.acceptLowMemory !== undefined && typeof input.acceptLowMemory !== "boolean")) throw new Error("INVALID_INPUT");
-  return { username: input.username, password: input.password, engine: input.engine as LocalDeployRequest["engine"],
-    apiPort: input.apiPort as number | undefined, acceptLowMemory: input.acceptLowMemory as boolean | undefined };
+    (input.acceptLowMemory !== undefined && typeof input.acceptLowMemory !== "boolean") ||
+    (input.installDirectory !== undefined && (!text(input.installDirectory, 260) || !input.installDirectory.trim() || /[\r\n\0]/.test(input.installDirectory)))) {
+    throw new Error("INVALID_INPUT");
+  }
+  return {
+    username: input.username,
+    password: input.password,
+    engine: input.engine as LocalDeployRequest["engine"],
+    apiPort: input.apiPort as number | undefined,
+    acceptLowMemory: input.acceptLowMemory as boolean | undefined,
+    ...(input.installDirectory !== undefined ? { installDirectory: input.installDirectory.trim() } : {}),
+  };
 };
 
 export const localServiceArguments = (action: "start" | "stop" | "uninstall" | "resources", args: unknown[]): string[] => {
@@ -252,7 +273,13 @@ const deploymentRedactor = (password: string) => {
   };
 };
 
-const decode = (value: unknown, clean: (text: string) => string, directory: string, port: string) => {
+const decode = (
+  value: unknown,
+  clean: (text: string) => string,
+  directory: string,
+  port: string,
+  platformName: NodeJS.Platform = process.platform
+) => {
   const event = record(value);
   if (!event) return null;
   if (event.schemaVersion !== 1) throw new Error("CLI_VERSION_MISMATCH");
@@ -280,7 +307,8 @@ const decode = (value: unknown, clean: (text: string) => string, directory: stri
   } else if (event.type === "result") {
     const result = record(event.result);
     if (!result || !text(result.username, 256) || !text(result.version, 64) ||
-      !member(engines, result.engine) || result.directory !== directory || result.url !== `http://127.0.0.1:${port}`) return null;
+      !member(engines, result.engine) || typeof result.directory !== "string" ||
+      !sameInstallDirectory(result.directory, directory, platformName) || result.url !== `http://127.0.0.1:${port}`) return null;
     payload = { type: "result", result: { url: clean(result.url as string), username: clean(result.username), directory: clean(directory), version: clean(result.version), engine: result.engine } };
   } else return null;
   return { ...payload, ...(typeof event.message === "string" ? { message: clean(event.message) } : {}),
@@ -378,22 +406,164 @@ const probeApiPortAvailable = async (platformName: NodeJS.Platform, port = DEFAU
   }
 };
 
-export const probeHostResources = async (directory: string, platformName: NodeJS.Platform): Promise<HostResources> => {
+const SUPPORTED_WINDOWS_FILESYSTEMS = new Set(["NTFS", "REFS"]);
+const WINDOWS_DRIVES_QUERY =
+  "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); $ErrorActionPreference='Stop'; " +
+  "@{ drives = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | " +
+  "ForEach-Object { @{ Name = $_.Name; VolumeLabel = $_.VolumeLabel; DriveFormat = $_.DriveFormat; TotalSize = $_.TotalSize; AvailableFreeSpace = $_.AvailableFreeSpace } }) } | " +
+  "ConvertTo-Json -Compress -Depth 3";
+
+const finiteNonNegativeBytes = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+
+export const parseWindowsDrivesOutput = (
+  raw: string,
+  environment: NodeJS.ProcessEnv = process.env,
+  defaultDirectory: string = defaultInstallDirectory(environment, "win32")
+): WindowsStorageDrive[] => {
+  const cleaned = raw.replace(/^\uFEFF/, "").trim();
+  if (!cleaned) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return [];
+  }
+  const container = record(parsed);
+  const rawList = container && "drives" in container
+    ? (Array.isArray(container.drives) ? container.drives : container.drives ? [container.drives] : [])
+    : Array.isArray(parsed) ? parsed : [parsed];
+  const defaultDrive = windowsDriveLetter(defaultDirectory);
+  const seen = new Set<string>();
+  const drives: WindowsStorageDrive[] = [];
+  for (const item of rawList) {
+    const entry = record(item);
+    if (!entry || typeof entry.Name !== "string") continue;
+    const match = /^([A-Za-z]):/.exec(entry.Name.trim());
+    if (!match) continue;
+    const letter = match[1]!.toUpperCase();
+    if (seen.has(letter)) continue;
+    seen.add(letter);
+    const label = typeof entry.VolumeLabel === "string" ? entry.VolumeLabel.trim().slice(0, 64) : "";
+    const rawFormat = typeof entry.DriveFormat === "string" ? entry.DriveFormat.trim().slice(0, 32) : "";
+    const driveFormat = rawFormat || null;
+    const supported = !driveFormat || SUPPORTED_WINDOWS_FILESYSTEMS.has(driveFormat.toUpperCase());
+    const isDefault = defaultDrive !== null && letter === defaultDrive;
+    const directory = isDefault ? defaultDirectory : windowsInstallDirectoryForDrive(letter, environment);
+    drives.push({
+      letter,
+      label,
+      directory,
+      driveFormat,
+      totalBytes: finiteNonNegativeBytes(entry.TotalSize),
+      availableBytes: finiteNonNegativeBytes(entry.AvailableFreeSpace),
+      isDefault,
+      supported,
+      ...(!supported ? { unsupportedReason: "FILESYSTEM_UNSUPPORTED" as const } : {}),
+    });
+  }
+  drives.sort((left, right) => {
+    if (left.isDefault !== right.isDefault) return left.isDefault ? -1 : 1;
+    return left.letter.localeCompare(right.letter);
+  });
+  return drives;
+};
+
+const fallbackWindowsDrives = (
+  environment: NodeJS.ProcessEnv,
+  defaultDirectory: string
+): WindowsStorageDrive[] => {
+  const defaultDrive = windowsDriveLetter(defaultDirectory);
+  const drives: WindowsStorageDrive[] = [];
+  for (let code = 67; code <= 90; code++) {
+    const letter = String.fromCharCode(code);
+    const root = `${letter}:\\`;
+    try {
+      if (!existsSync(root)) continue;
+      const fsInfo = statfsSync(root);
+      const bsize = Number(fsInfo.bsize);
+      const totalBytes = finiteNonNegativeBytes(Number(fsInfo.blocks) * bsize);
+      const availableBytes = finiteNonNegativeBytes(Number(fsInfo.bavail) * bsize);
+      const isDefault = defaultDrive !== null && letter === defaultDrive;
+      drives.push({
+        letter,
+        label: "",
+        directory: isDefault ? defaultDirectory : windowsInstallDirectoryForDrive(letter, environment),
+        driveFormat: null,
+        totalBytes,
+        availableBytes,
+        isDefault,
+        supported: true,
+      });
+    } catch {}
+  }
+  drives.sort((left, right) => {
+    if (left.isDefault !== right.isDefault) return left.isDefault ? -1 : 1;
+    return left.letter.localeCompare(right.letter);
+  });
+  return drives;
+};
+
+export const probeWindowsDrives = async (
+  environment: NodeJS.ProcessEnv = process.env,
+  defaultDirectory: string = defaultInstallDirectory(environment, "win32")
+): Promise<WindowsStorageDrive[]> => {
+  if (environment.OUTCOMEGO_HOME?.trim()) return [];
+  const powershell = win32.join(
+    environment.SystemRoot || "C:\\Windows",
+    "System32",
+    "WindowsPowerShell\\v1.0\\powershell.exe"
+  );
+  const stdout = await new Promise<string | null>((resolveStdout) => {
+    execFile(
+      powershell,
+      ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_DRIVES_QUERY],
+      { env: environment, timeout: 6_000, maxBuffer: 256 * 1024, encoding: "utf8", windowsHide: true },
+      (error, out) => resolveStdout(error ? null : out)
+    );
+  });
+  if (stdout) {
+    const parsed = parseWindowsDrivesOutput(stdout, environment, defaultDirectory);
+    if (parsed.length) return parsed;
+  }
+  return process.platform === "win32" ? fallbackWindowsDrives(environment, defaultDirectory) : [];
+};
+
+export const probeHostResources = async (
+  directory: string,
+  platformName: NodeJS.Platform,
+  environment: NodeJS.ProcessEnv = process.env,
+  overrides?: { drives?: () => Promise<WindowsStorageDrive[]> }
+): Promise<HostResources> => {
   const memory = totalmem();
   const cores = cpus().length;
-  const apiPortAvailable = await probeApiPortAvailable(platformName, DEFAULT_API_PORT);
+  const defaultWinDir = platformName === "win32" ? defaultInstallDirectory(environment, "win32") : directory;
+  const [apiPortAvailable, drives] = await Promise.all([
+    probeApiPortAvailable(platformName, DEFAULT_API_PORT),
+    platformName === "win32"
+      ? (overrides?.drives ? overrides.drives() : probeWindowsDrives(environment, defaultWinDir)).catch(() => [])
+      : Promise.resolve(undefined),
+  ]);
+  const activeDriveLetter = platformName === "win32" ? windowsDriveLetter(directory) : null;
+  const matchedDrive = drives?.find((drive) => drive.letter === activeDriveLetter);
+  const diskAvailableBytes =
+    matchedDrive?.availableBytes !== undefined && matchedDrive.availableBytes !== null
+      ? matchedDrive.availableBytes
+      : availableDiskBytes(directory);
   return {
     memoryBytes: Number.isFinite(memory) && memory > 0 ? Math.floor(memory) : null,
-    diskAvailableBytes: availableDiskBytes(directory),
+    diskAvailableBytes,
     cpuCores: Number.isSafeInteger(cores) && cores > 0 ? cores : null,
     arch: arch(),
     apiPort: DEFAULT_API_PORT,
     apiPortAvailable,
+    installDirectory: directory,
+    ...(drives && drives.length ? { drives } : {}),
   };
 };
 
 interface ManagerOptions {
-  directory: string;
+  directory: string | (() => string);
   version: string;
   bundledCli?: string;
   executablePath?: string;
@@ -401,6 +571,9 @@ interface ManagerOptions {
   environment?: NodeJS.ProcessEnv;
   installation?: typeof readManagedInstallation;
   resources?: () => Promise<HostResources>;
+  drives?: () => Promise<WindowsStorageDrive[]>;
+  persistDirectory?: (directory: string) => string | void;
+  clearPersistedDirectory?: (directory: string) => void;
   prepare?: (signal: AbortSignal) => Promise<string>;
   spawn?: typeof spawn;
   terminate?: (child: Child) => void;
@@ -410,7 +583,12 @@ export class LocalDeployManager {
   private active?: { id: string; controller: AbortController; done: Promise<void> };
   private mutating = false;
   private operation?: "starting" | "removing";
+  private selectedDirectory?: string;
   constructor(private readonly options: ManagerOptions) {}
+
+  private get platformName(): NodeJS.Platform {
+    return this.options.platform ?? process.platform;
+  }
 
   get busy() { return this.mutating; }
   get environment(): NodeJS.ProcessEnv {
@@ -482,7 +660,8 @@ export class LocalDeployManager {
   ) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), options.timeout ?? 240_000);
-    const { bundledCli, executablePath, directory, version } = this.options;
+    const { bundledCli, executablePath, version } = this.options;
+    const directory = this.installDirectory();
     try {
       const bundled = options.bundled && !!bundledCli && !!executablePath;
       const executable = bundled ? executablePath : await this.carrier(controller.signal);
@@ -510,19 +689,22 @@ export class LocalDeployManager {
   }
 
   installDirectory(): string {
-    return this.options.directory;
+    if (typeof this.options.directory === "function") return this.options.directory();
+    return this.selectedDirectory ?? this.options.directory;
   }
 
   logsDirectory(): string {
-    const logs = join(this.options.directory, "logs");
-    return existsSync(logs) ? logs : this.options.directory;
+    const directory = this.installDirectory();
+    const logs = join(directory, "logs");
+    return existsSync(logs) ? logs : directory;
   }
 
   private assertCanManage(serverUrl?: string) {
     const installation = (this.options.installation ?? readManagedInstallation)(this.environment);
+    const directory = this.installDirectory();
     if (
       !installation ||
-      installation.directory !== this.options.directory ||
+      !sameInstallDirectory(installation.directory, directory, this.platformName) ||
       !canManageLocalInstallation(serverUrl ?? `http://127.0.0.1:${installation.apiPort}`, installation)
     ) {
       throw new Error("INVALID_INPUT");
@@ -532,11 +714,12 @@ export class LocalDeployManager {
 
   async status(): Promise<LocalServerStatus> {
     const installation = (this.options.installation ?? readManagedInstallation)(this.environment);
-    const pending = readPendingDeployment(this.options.directory);
+    const directory = this.installDirectory();
+    const pending = readPendingDeployment(directory);
     const empty: LocalServerStatus = { stack: { state: this.operation ?? "not-installed", services: [] }, engine: null,
       version: installation?.version ?? null, apiPort: installation ? Number(installation.apiPort) : null,
       ownerUsername: pending?.ownerUsername ?? installation?.ownerUsername ?? null, awaiting: pending?.awaiting ?? null,
-      directory: installation?.directory ?? this.options.directory };
+      directory: installation?.directory ?? directory };
     try {
       const { status, output } = await this.command(["status", "--json"], { bundled: true, timeout: 20_000 });
       const snapshot = JSON.parse(output);
@@ -585,10 +768,20 @@ export class LocalDeployManager {
         };
       } catch { return unknown; }
     };
-    const platformName = this.options.platform ?? process.platform;
+    const platformName = this.platformName;
+    const directory = this.installDirectory();
     const readResources = async (): Promise<HostResources | undefined> => {
       try {
-        return await (this.options.resources ?? (() => probeHostResources(this.options.directory, platformName)))();
+        return await (
+          this.options.resources ??
+          (() =>
+            probeHostResources(
+              directory,
+              platformName,
+              this.environment,
+              this.options.drives ? { drives: this.options.drives } : undefined
+            ))
+        )();
       } catch {
         return undefined;
       }
@@ -604,10 +797,19 @@ export class LocalDeployManager {
   async service(action: "start" | "stop" | "uninstall" | "resources", args: string[], serverUrl?: string): Promise<LocalServerStatus> {
     await this.mutate(async () => {
       this.assertCanManage(serverUrl);
+      const directory = this.installDirectory();
       this.operation = action === "start" ? "starting" : action === "uninstall" ? "removing" : undefined;
       try {
         const { status } = await this.command([action, ...args]);
         if (status !== 0) throw new Error(action === "start" ? "STACK_START_FAILED" : "UNKNOWN");
+        if (action === "uninstall" && args.includes("--purge")) {
+          if (this.options.clearPersistedDirectory) {
+            this.options.clearPersistedDirectory(directory);
+          } else if (typeof this.options.directory === "function") {
+            clearInstallLocation(directory, this.environment, this.platformName);
+          }
+          this.selectedDirectory = undefined;
+        }
       } finally { this.operation = undefined; }
     });
     return this.status();
@@ -762,9 +964,9 @@ export class LocalDeployManager {
 
   async enableWsl(serverUrl?: string): Promise<{ code: Code | null }> {
     return this.mutate(async () => {
-      if ((this.options.platform ?? process.platform) !== "win32") throw new Error("WINDOWS_UNSUPPORTED");
+      if (this.platformName !== "win32") throw new Error("WINDOWS_UNSUPPORTED");
       const installation = (this.options.installation ?? readManagedInstallation)(this.environment);
-      const pending = readPendingDeployment(this.options.directory);
+      const pending = readPendingDeployment(this.installDirectory());
       if (pending?.awaiting !== "elevation" || (installation && installation.engine !== "managed-wsl") ||
         (serverUrl && !canManageLocalInstallation(serverUrl, installation))) throw new Error("INVALID_INPUT");
       const result = await this.command(["engine", "enable-wsl", "--yes"], { timeout: 310_000 });
@@ -774,7 +976,7 @@ export class LocalDeployManager {
 
   async diagnostics(): Promise<string> {
     const snapshot = await this.status();
-    const directory = join(this.options.directory, "logs");
+    const directory = join(this.installDirectory(), "logs");
     let log = "";
     try {
       const latest = readdirSync(directory, { withFileTypes: true }).filter(file => file.isFile() && /^bootstrap-[0-9T.Z-]+-[a-f0-9-]{36}\.log$/.test(file.name)).map(file => file.name).sort().at(-1);
@@ -800,10 +1002,48 @@ export class LocalDeployManager {
   start(value: unknown, send: (event: DeployProgress) => void, serverUrl?: string): { deployId: string } {
     if (this.busy) throw new Error("BUSY");
     const input = localDeployRequest(value);
+    const platformName = this.platformName;
+    const activeDirectory = this.installDirectory();
     const installed = (this.options.installation ?? readManagedInstallation)(this.environment);
+    const pending = readPendingDeployment(activeDirectory);
+    let targetDirectory = activeDirectory;
+    if (installed) {
+      if (!sameInstallDirectory(installed.directory, activeDirectory, platformName)) throw new Error("INVALID_INPUT");
+      if (input.installDirectory && !sameInstallDirectory(input.installDirectory, installed.directory, platformName)) {
+        throw new Error("INVALID_INPUT");
+      }
+      targetDirectory = installed.directory;
+    } else if (pending) {
+      if (input.installDirectory && !sameInstallDirectory(input.installDirectory, activeDirectory, platformName)) {
+        throw new Error("INVALID_INPUT");
+      }
+      targetDirectory = activeDirectory;
+    } else if (input.installDirectory) {
+      if (platformName === "win32") {
+        if (sameInstallDirectory(input.installDirectory, activeDirectory, "win32")) {
+          targetDirectory = activeDirectory;
+        } else {
+          const canonical = canonicalizeWindowsInstallDirectory(input.installDirectory, this.environment);
+          if (!canonical) throw new Error("INVALID_INPUT");
+          targetDirectory = canonical;
+        }
+      } else if (!sameInstallDirectory(input.installDirectory, activeDirectory, platformName)) {
+        throw new Error("INVALID_INPUT");
+      }
+    }
     const apiPort = installed?.apiPort ?? String(input.apiPort ?? 8787);
-    const target = installed ?? { directory: this.options.directory, version: this.options.version, apiPort };
-    if (target.directory !== this.options.directory || !canManageLocalInstallation(serverUrl ?? `http://127.0.0.1:${apiPort}`, target)) throw new Error("INVALID_INPUT");
+    const target = installed ?? { directory: targetDirectory, version: this.options.version, apiPort };
+    if (!canManageLocalInstallation(serverUrl ?? `http://127.0.0.1:${apiPort}`, target)) throw new Error("INVALID_INPUT");
+    if (!installed && !pending && input.installDirectory && platformName === "win32") {
+      if (this.options.persistDirectory) {
+        this.options.persistDirectory(targetDirectory);
+      } else if (typeof this.options.directory === "function") {
+        writeInstallLocation(targetDirectory, this.environment, platformName);
+      }
+      if (typeof this.options.directory !== "function") {
+        this.selectedDirectory = targetDirectory;
+      }
+    }
     const deployId = randomUUID();
     const controller = new AbortController();
     const publish = (payload: DeployPayload & { ts?: string; message?: string }) => send({ ts: new Date().toISOString(), ...payload, schemaVersion: 1, deployId });
@@ -817,7 +1057,7 @@ export class LocalDeployManager {
       try {
         const executable = await this.carrier(controller.signal);
         const clean = deploymentRedactor(input.password);
-        if ((this.options.platform ?? process.platform) === "win32") cancellationDirectory = mkdtempSync(join(tmpdir(), "outcomego-deploy-"));
+        if (platformName === "win32") cancellationDirectory = mkdtempSync(join(tmpdir(), "outcomego-deploy-"));
         const marker = cancellationDirectory ? join(cancellationDirectory, "cancel") : undefined;
         const child = this.spawn(executable, ["bootstrap", "--json-progress", "--dir", target.directory, "--engine", input.engine ?? "auto",
           "--api-port", apiPort, ...(input.acceptLowMemory ? ["--accept-low-memory"] : [])],
@@ -826,7 +1066,7 @@ export class LocalDeployManager {
         receiveLines(child.stdout!, line => {
           if (controller.signal.aborted) return;
           try {
-            const event = decode(JSON.parse(line), clean, target.directory, apiPort);
+            const event = decode(JSON.parse(line), clean, target.directory, apiPort, platformName);
             if (!event) return;
             if (event.type === "result") result = event;
             else {
