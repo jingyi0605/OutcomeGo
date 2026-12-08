@@ -9,7 +9,7 @@ import {
   IMAGE_GENERATION_MAX_TOTAL_INPUT_BYTES,
 } from "@outcomego/contracts/image-generation";
 import { agentReadStream } from "../agent-file-stream";
-import { attachmentPath, attachmentRoots } from "../runtime/attachments";
+import { attachmentPath, attachmentRoots, resolveAgentAvatarPath } from "../runtime/attachments";
 import { imageMimeType, type InputImage } from "./response";
 
 export async function loadInputImages({ paths, cwd, workspaceRoot, ownerBotId, signal }: {
@@ -31,12 +31,13 @@ export async function loadInputImages({ paths, cwd, workspaceRoot, ownerBotId, s
     const { canonical, size } = await (async () => {
       try {
         const path = value.startsWith("file:") ? fileURLToPath(value) : value;
-        const canonical = await attachmentPath(cwd, path, roots, trustedBase);
+        const canonical = (await resolveAgentAvatarPath(cwd, path, trustedBase))
+          ?? await attachmentPath(cwd, path, roots, trustedBase);
         const info = await stat(canonical);
         if (!info.isFile()) throw new Error();
         return { canonical, size: info.size };
       } catch {
-        throw new Error(`${label} must be an existing file in the workspace or the owning robot's uploads. Copy it to the workspace first.`);
+        throw new Error(`${label} must be an existing file in the workspace, the owning robot's uploads, or an agent/group avatar file. Copy it to the workspace first.`);
       }
     })();
     const checkSize = (bytes: number) => {

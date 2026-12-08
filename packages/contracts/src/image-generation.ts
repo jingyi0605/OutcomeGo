@@ -73,7 +73,7 @@ const SIZE_FORMAT = "^\\d{2,5}x\\d{2,5}$";
 export const GENERATE_IMAGE_TOOL = {
   name: "GenerateImage",
   description:
-    "Generate an image or edit existing images when the user asks or the task clearly needs it. Each call may cost money and counts toward the per-turn limit. Pass size only when the user explicitly specifies pixel dimensions. For an uploaded image, pass the attachment path even if you can already see the image. To continue editing, pass the path from the previous result. Input images are uploaded to the external provider, so include only those needed for this call. Use code for data charts, exact diagrams, cropping, resizing, or format conversion. Follow the delivery instructions in the result.",
+    "Generate an image or edit existing images when the user asks or the task clearly needs it. Each call may cost money and counts toward the per-turn limit. Pass size only when the user explicitly specifies pixel dimensions. For an uploaded image, pass the attachment path even if you can already see the image. You may also pass an agent's or group's custom avatar file (<agent-data>/agents/<id>/avatar.<ext>, PNG/JPEG/WEBP) directly in input_images when using an avatar as a reference. To continue editing, pass the path from the previous result. Input images are uploaded to the external provider, so include only those needed for this call. Use code for data charts, exact diagrams, cropping, resizing, or format conversion. Follow the delivery instructions in the result.",
   inputSchema: {
     type: "object",
     properties: {
