@@ -662,17 +662,6 @@ private fun SessionNoticeLines(notices: SessionNotices) {
             modifier = Modifier.padding(horizontal = SpatialSpacing.xs),
         )
     }
-    notices.pollOnly.forEach { source ->
-        Text(
-            text = localizedText(
-                "$source has no webhook configured; only in-progress sessions and questions are visible.",
-                "$source 未配置 Webhook，只能看到进行中的会话和提问。",
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = SpatialSpacing.xs),
-        )
-    }
 }
 
 @Composable
