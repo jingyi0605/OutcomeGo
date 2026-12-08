@@ -29,10 +29,12 @@ test("an upgraded identity heading produces one acknowledged instructions update
   const snapshot = preparePromptSections(null, 0, { agent_instructions: previous }).snapshots;
   const render = renderAgentIdentity("Check sources.");
   expect(render).toContain("UpdateProfile (identity or identity_append)");
-  expect(renderAgentIdentity("")).toBe("");
+  expect(render).toContain("never put standing instructions in description");
+  expect(renderAgentIdentity("")).toContain("not set yet");
+  expect(renderAgentIdentity("")).toContain("UpdateProfile (identity or identity_append)");
   const first = preparePromptSections(snapshot, 0, { agent_instructions: render });
   expect(first.update).toContain("<instructions_update>");
-  expect(first.update).toContain("Bot-specific instructions");
+  expect(first.update).toContain("## Identity");
   expect(first.sections.agent_instructions).toBe(previous);
   const seen = acknowledgePromptSections(first.snapshots, first.receipts);
   expect(preparePromptSections(seen, 0, { agent_instructions: render }).receipts).toHaveLength(0);

@@ -310,10 +310,10 @@ export const renderAgentProfileUpdate = (name: string, description: string): str
   return [
     `[SAND_HIDDEN_PROMPT]<<SAND_AGENT_PROFILE_UPDATE:v1:${marker}>>`,
     "<agent_profile_update>",
-    "Your agent profile changed. This update supersedes older identity details in this conversation.",
+    "Your agent profile changed. This update supersedes older profile details (name and short description) in this conversation.",
     `Current name: ${profileUpdateXmlText(name)}`,
     `Current description: ${description ? profileUpdateXmlText(description) : "(no description)"}`,
-    "Keep using this identity until a later conversation summary folds it into the profile section.",
+    "Keep using this profile until a later conversation summary folds it into the profile section.",
     "</agent_profile_update>",
   ].join("\n");
 };
