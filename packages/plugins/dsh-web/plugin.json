@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "key": "dsh-web",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "name": "Codingns4DSH",
   "icon": "assets/icon.png",
   "description": "在 DSH-WEB 工作区中管理会话、查看文件与 Git 状态，并跟踪消息队列。",
-  "publisher": "OpenTeam",
+  "publisher": "OutcomeGo",
   "category": "Agent Orchestration",
   "featured": false,
   "components": ["mcp", "skills"],
