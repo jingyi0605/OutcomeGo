@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "key": "codex-host",
+  "version": "0.3.0",
+  "name": "CodexHost",
+  "description": "Orchestrate multi-harness coding delegations (Codex, Claude Code, Antigravity, Grok, Pi, OpenCode), collaborate in Group Chats, inspect workspace files, follow live events, and track workspace activity via CodexHost.",
+  "publisher": "OutcomeGo",
+  "category": "Agent Orchestration",
+  "featured": false,
+  "components": ["mcp", "skills"],
+  "homepageUrl": "https://github.com/BytePioneer-AI/codex-host",
+  "icon": "assets/icon.png",
+  "installationSteps": [
+    "In CodexHost, open Settings -> Remote Access -> Share this device (Official/Self-Hosted Encrypted Relay, Same Wi-Fi, or Tailscale) and click 'Copy login link'.",
+    "Paste the link into CodexHost login link below, save, and grant access to the Bots that need it."
+  ],
+  "usageTips": [
+    {
+      "title": "Delegate a coding task across harnesses",
+      "prompt": "Check available hosts, projects, harnesses, and roles in CodexHost, then start a worktree-isolated delegation in [project path] on a new branch using [harness or role] and subscribe to completion events."
+    },
+    {
+      "title": "Inspect workspace files and steer an active thread",
+      "prompt": "Find the active CodexHost thread for [topic or repo], read its latest output, workspace files, or pending questions, and send a follow-up or answer after confirming with me."
+    },
+    {
+      "title": "Collaborate in a CodexHost Group Chat",
+      "prompt": "List my CodexHost Group Chat rooms, summarize the latest messages and shared memory for [room], and post an update after confirming with me."
+    }
+  ],
+  "setup": {
+    "kind": "none",
+    "connectionKey": "codex-host",
+    "title": "Connect CodexHost",
+    "description": "Paste the login link copied from CodexHost Settings -> Remote Access.",
+    "documentationUrl": "https://github.com/BytePioneer-AI/codex-host",
+    "steps": [
+      "Open CodexHost Settings -> Remote Access -> Share this device, choose Official/Self-Hosted Encrypted Relay, Same Wi-Fi, or Tailscale, and click 'Copy login link'.",
+      "Paste the login link below and click Save. OutcomeGo verifies connectivity before marking the account connected."
+    ],
+    "fields": [
+      {
+        "key": "CODEXHOST_LOGIN_LINK",
+        "label": "CodexHost login link",
+        "type": "string",
+        "required": true,
+        "secret": true,
+        "placeholder": "https://<host>/#token=... or http://10.x.x.x:4400/#token=...",
+        "helpText": "Copied via 'Copy login link' in CodexHost Settings -> Remote Access (supports Official/Self-Hosted Encrypted Relay, Same Wi-Fi, and Tailscale; also accepts http://<host>:4398/#token=chc_... for External Client mode)."
+      },
+      {
+        "key": "EXCLUDED_WORKSPACES",
+        "label": "Excluded workspaces (optional)",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "placeholder": "/Users/alice/Code/scratch, /tmp/demo",
+        "helpText": "Comma-separated absolute workspace paths to hide from Activity tracking."
+      }
+    ],
+    "requiredScopes": []
+  },
+  "connections": [
+    {
+      "key": "codex-host",
+      "name": "CodexHost",
+      "transport": "stdio",
+      "auth": "none",
+      "endpoint": "",
+      "tools": [],
+      "configuration": {
+        "command": "bun",
+        "args": ["${PLUGIN_ROOT}/connector/server.mjs"],
+        "env": {
+          "CODEXHOST_LOGIN_LINK": "${CODEXHOST_LOGIN_LINK}",
+          "EXCLUDED_WORKSPACES": "${EXCLUDED_WORKSPACES}"
+        }
+      },
+      "events": {
+        "pollTool": "_host_events_poll",
+        "source": "plugin",
+        "longPoll": true
+      },
+      "workTracking": {
+        "scope": {
+          "tool": "_host_work_scopes",
+          "itemsPath": "workspaces",
+          "idPath": "workspaceId",
+          "namePath": "name",
+          "excludeConfigKey": "EXCLUDED_WORKSPACES"
+        },
+        "list": {
+          "tool": "_host_work_sessions",
+          "itemsPath": "sessions",
+          "idPath": "sessionId",
+          "workspacePath": "workspaceId",
+          "titlePath": "title",
+          "updatedAtPath": "updatedAt",
+          "agentTypePath": "agentType",
+          "agentIconsPath": "agentIcons",
+          "running": { "path": "status", "equals": "running" },
+          "idle": { "path": "status", "equals": "idle" },
+          "skipWhen": [
+            { "path": "isSubagent", "equals": true }
+          ],
+          "intervalSeconds": 60
+        },
+        "questions": {
+          "tool": "_host_work_questions",
+          "idArg": "threadId",
+          "itemsPath": "questions",
+          "refPath": "callId",
+          "openWhen": { "path": "state", "equals": "open" }
+        },
+        "history": {
+          "tool": "_host_work_history",
+          "idArg": "threadId",
+          "limitArg": "limit",
+          "limit": 8,
+          "itemsPath": "messages",
+          "rolePath": "role",
+          "textPath": "text"
+        },
+        "createdBy": {
+          "tool": "delegate_start",
+          "idPath": "threadId"
+        }
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "codex-host",
+      "description": "Discover CodexHost devices, projects, harnesses, and custom roles; start worktree-isolated delegations, read workspace files, collaborate in Group Chats, and subscribe to live events.",
+      "path": "skills/codex-host",
+      "agents": ["main", "executor"]
+    },
+    {
+      "name": "codex-host-threads",
+      "description": "Inspect CodexHost threads and turn ranges, steer or interrupt active runs, queue mailbox follow-ups, answer pending questions, read workspace files, and cancel runs.",
+      "path": "skills/codex-host-threads",
+      "agents": ["main", "executor"]
+    },
+    {
+      "name": "codex-host-setup",
+      "description": "Configure CodexHost via Remote Access login links (Official/Self-Hosted Encrypted Relay, LAN, Tailscale) or External Client tokens, and troubleshoot connectivity/auth issues.",
+      "path": "skills/codex-host-setup",
+      "agents": ["main"]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import onePassword from "../1password/locales/zh-CN.json";
 import bitwarden from "../bitwarden/locales/zh-CN.json";
+import codexHost from "../codex-host/locales/zh-CN.json";
 import amap from "../amap/locales/zh-CN.json";
 import email from "../email/locales/zh-CN.json";
 import dingtalkBot from "../dingtalk-bot/locales/zh-CN.json";
@@ -32,6 +33,7 @@ export const pluginTranslations: Record<string, Record<string, string>> = {
   amap,
   "1password": onePassword,
   bitwarden,
+  "codex-host": codexHost,
   "dingtalk-bot": dingtalkBot,
   "dingtalk-notify": dingtalkNotify,
   "dingtalk-workspace": dingtalkWorkspace,
