@@ -169,7 +169,9 @@ atMost("startup CSS bytes", startupCssBytes, 230_000);
 // v0.1.0-beta.17 adds the desktop plugin translation catalog, ScreenBot bridge, and
 // Bot Library entry points. The measured renderer is 18,180,863 bytes.
 // v0.1.3 adds Spec 014 memory/identity controls, Spec 005.7 DSH-WEB UI, todo picker/prep, and local-network diagnostics: 19,096,690 bytes measured.
-atMost("renderer bytes", result.renderer.bytes, 19_150_000);
+// v0.1.6 adds the CodexHost and SiYuan plugin UI, the Windows fixed-partition selector and
+// plugin Agent icon badges: 19,166,873 bytes measured on the release build.
+atMost("renderer bytes", result.renderer.bytes, 19_200_000);
 // +10 KB (2026-09) for Settings → Providers and its provider logos (~9 KB gzip).
 // Measured total with the former saved-login screen: 4,016,715 bytes.
 // The first-run wizard and settings measure 4,022,126 bytes gzip (2026-10); with the
@@ -187,7 +189,8 @@ atMost("renderer bytes", result.renderer.bytes, 19_150_000);
 // The same v0.0.14 build measures 4,121,192 gzip bytes, including chunk metadata.
 // v0.1.0-beta.17's plugin translation catalog and ScreenBot support measure 4,709,063 gzip bytes.
 // v0.1.3 measured renderer gzip bytes: 5,044,280.
-atMost("renderer gzip bytes", result.renderer.gzipBytes, 5_065_000);
+// The v0.1.6 plugin and Windows deployment additions measure 5,070,160 gzip bytes.
+atMost("renderer gzip bytes", result.renderer.gzipBytes, 5_090_000);
 atMost("build-analysis metadata bytes", result.renderer.buildMetadata.bytes, 256_000);
 // October 1 release baseline, including the native launcher and current tool
 // contracts: 2,447,064 bytes with pinned Bun 1.4.2. The same sources with Bun
@@ -285,9 +288,11 @@ const lazyBudgets: Record<string, number> = {
   // v0.1.0-beta.19 adds WeChat/DingTalk account linking and external messaging controls:
   // 191,235 and 150,801 bytes after the avoidable contracts-barrel and static messaging imports
   // were removed. Keep headroom for the account-linking UI while preserving the boundary.
-  pluginDetail: 206_000,
+  // v0.1.6 adds the CodexHost and SiYuan plugin translation catalogs and forms:
+  // 214,523 and 179,946 bytes measured.
+  pluginDetail: 220_000,
   dingtalkSetup: 10_000,
-  pluginConnection: 172_000,
+  pluginConnection: 185_000,
   pluginNotificationSettings: 40_000,
   // Beta.19's external account diagnostics and delivery settings are loaded only when a
   // connection declares messaging; the complete measured closure, including plugin controls,
@@ -359,7 +364,8 @@ const lazyBudgets: Record<string, number> = {
   // 69,096 with the web search stage's shared tint and five-step progress.
   signIn: 73_000,
   // Spec 012: deploy form and progress share the setup layout; the local settings stay separate.
-  localDeploy: 138_000,
+  // v0.1.6 adds the Windows fixed-partition picker and live disk measurements: 146,141 measured.
+  localDeploy: 150_000,
   // The posters beside a running deployment: pictures, their CSS and their translations, with the
   // real app and model icons inlined (117,818 bytes measured, with the team's portraits and the
   // computer's desktop). Loads only once a deployment starts.
@@ -367,7 +373,8 @@ const lazyBudgets: Record<string, number> = {
   settingsServerLocation: 67_000,
   // 40,608 with Messages (#165); 62,814 with the shared Select (#187). Beta.19's
   // external messaging boundary changes the shared plugin graph to 167,241 bytes.
-  pluginSettings: 170_000,
+  // v0.1.6 plugin Agent icons and the new plugin catalogs measure 178,407 bytes.
+  pluginSettings: 182_000,
   pluginThisMac: 6_000,
   pluginSettingsDetail: 30_000,
   pluginManagement: 40_000,
