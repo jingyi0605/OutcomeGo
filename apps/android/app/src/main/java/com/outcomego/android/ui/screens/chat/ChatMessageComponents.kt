@@ -1,6 +1,12 @@
 package com.outcomego.android.ui.screens.chat
 
+import android.graphics.Color as AndroidColor
 import android.icu.text.BreakIterator
+import android.os.Build
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -34,15 +40,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -120,6 +131,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.outcomego.android.R
 import com.outcomego.android.data.ChannelActivity
@@ -1038,28 +1051,44 @@ internal fun AttachmentEntryGalleryDialog(
     val foreground = if (isDocument && !dark) Color(0xFF14171F) else Color(0xFFF5F7FA)
     val ready = current.attachment.localUri != null
 
+    // Capture the host Activity's edge-to-edge system bar and cutout insets before opening the
+    // Dialog sub-window so top and bottom gallery overlays stay clear of system bars even if a
+    // ROM delays or omits WindowInsets delivery to Dialog windows.
+    val hostSafeBarInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        // Keep usePlatformDefaultWidth = true so Compose 1.7's DialogLayout measures against the
+        // real MATCH_PARENT window bounds instead of configuration.screenHeightDp and never
+        // overwrites window.setLayout on every layout pass.
+        properties = DialogProperties(usePlatformDefaultWidth = true, decorFitsSystemWindows = false),
     ) {
         val dialogView = LocalView.current
         DisposableEffect(dialogView, isDocument) {
             val window = (dialogView.parent as? DialogWindowProvider)?.window
-            if (window != null && !isDocument) {
-                window.setDimAmount(0f)
-                val controller = WindowInsetsControllerCompat(window, dialogView)
-                val previousLightStatus = controller.isAppearanceLightStatusBars
-                val previousLightNav = controller.isAppearanceLightNavigationBars
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
-                onDispose {
-                    controller.isAppearanceLightStatusBars = previousLightStatus
-                    controller.isAppearanceLightNavigationBars = previousLightNav
+            if (window != null) {
+                configureFullScreenGalleryWindow(window)
+                if (!isDocument) {
+                    window.setDimAmount(0f)
+                    val controller = WindowInsetsControllerCompat(window, dialogView)
+                    val previousLightStatus = controller.isAppearanceLightStatusBars
+                    val previousLightNav = controller.isAppearanceLightNavigationBars
+                    controller.isAppearanceLightStatusBars = false
+                    controller.isAppearanceLightNavigationBars = false
+                    onDispose {
+                        controller.isAppearanceLightStatusBars = previousLightStatus
+                        controller.isAppearanceLightNavigationBars = previousLightNav
+                    }
+                } else {
+                    onDispose {}
                 }
             } else {
                 onDispose {}
             }
         }
+        val safeBarInsets = WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .union(hostSafeBarInsets)
         Box(
             Modifier
                 .fillMaxSize()
@@ -1076,8 +1105,7 @@ internal fun AttachmentEntryGalleryDialog(
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding(),
+                        .windowInsetsPadding(safeBarInsets),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     GalleryTopBar(
@@ -1145,7 +1173,7 @@ internal fun AttachmentEntryGalleryDialog(
                                     listOf(Color.Black.copy(alpha = 0.52f), Color.Transparent),
                                 ),
                             )
-                            .statusBarsPadding()
+                            .windowInsetsPadding(safeBarInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                             .padding(horizontal = SpatialSpacing.md, vertical = SpatialSpacing.sm)
                             .testTag("attachment-gallery-top-bar"),
                     ) {
@@ -1178,7 +1206,7 @@ internal fun AttachmentEntryGalleryDialog(
                                     listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f)),
                                 ),
                             )
-                            .navigationBarsPadding()
+                            .windowInsetsPadding(safeBarInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                             .padding(top = 24.dp, bottom = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1214,6 +1242,40 @@ internal fun AttachmentEntryGalleryDialog(
             }
         }
     }
+}
+
+@Suppress("DEPRECATION")
+internal fun configureFullScreenGalleryWindow(window: Window) {
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    window.addFlags(
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+    )
+    window.statusBarColor = AndroidColor.TRANSPARENT
+    window.navigationBarColor = AndroidColor.TRANSPARENT
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isStatusBarContrastEnforced = false
+        window.isNavigationBarContrastEnforced = false
+    }
+    val attrs = WindowManager.LayoutParams().apply {
+        copyFrom(window.attributes)
+        width = ViewGroup.LayoutParams.MATCH_PARENT
+        height = ViewGroup.LayoutParams.MATCH_PARENT
+        gravity = Gravity.FILL
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layoutInDisplayCutoutMode =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            fitInsetsTypes = 0
+        }
+    }
+    window.attributes = attrs
+    ViewCompat.requestApplyInsets(window.decorView)
 }
 
 @Composable
