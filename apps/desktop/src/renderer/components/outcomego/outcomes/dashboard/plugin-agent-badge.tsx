@@ -53,6 +53,8 @@ const AGENT_KEY_ALIASES: Readonly<Record<string, string>> = {
   "kiro cli": "kiro-cli",
   kiro: "kiro-cli",
   kimi: "kimi",
+  "kimi cli": "kimi",
+  "kimi-cli": "kimi",
 };
 
 /** Resolve the canonical icon key for a plugin session's agent type or adapter ID. */

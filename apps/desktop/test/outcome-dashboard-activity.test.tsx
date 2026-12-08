@@ -155,6 +155,7 @@ describe("plugin work in activity", () => {
         }),
       });
       const active = section("In progress")!;
+      await import("../src/renderer/components/outcomego/outcomes/dashboard/plugin-agent-badge");
       await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
       const card = active.querySelector('[data-plugin-activity="plugin_work:目前本项目的bot机器人对话都"]')!;
       expect(card.textContent).toContain("Codex");
@@ -168,6 +169,18 @@ describe("plugin work in activity", () => {
       expect(dshCard.querySelector('[data-agent-icon="dsh"]')).not.toBeNull();
     });
   }
+
+  test("resolves Kimi CLI display name to the kimi brand icon", async () => {
+    await mount({
+      activity: async () => ({
+        items: [],
+        pluginWork: [pluginSession("Kimi task", { agentType: "Kimi CLI" })],
+      }),
+    });
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    const kimiCard = section("In progress")!.querySelector('[data-plugin-activity="plugin_work:Kimi task"]')!;
+    expect(kimiCard.querySelector('[data-agent-icon="kimi"]')).not.toBeNull();
+  });
 
   test("PluginAgentBadge collapses to icon-only when container width is insufficient", async () => {
     const { PluginAgentBadge } = await import("../src/renderer/components/outcomego/outcomes/dashboard/plugin-agent-badge");
