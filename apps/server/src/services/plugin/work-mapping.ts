@@ -1,4 +1,4 @@
-import type { PluginWorkListStatus } from "@outcomego/contracts/task-overview";
+import type { PluginAgentIcon, PluginWorkListStatus } from "@outcomego/contracts/task-overview";
 import type { PluginWorkTracking, PluginWorkTrackingCondition } from "@outcomego/plugin-sdk";
 import { isUnsupportedPollTool, unpackMcpResult } from "./mcp-result";
 
@@ -6,6 +6,9 @@ const MAX_EXCLUDED_SCOPES = 50;
 const MAX_SCOPE_ID_LENGTH = 200;
 const MAX_TITLE_LENGTH = 200;
 const MAX_AGENT_TYPE_LENGTH = 80;
+// A 128 KiB image as a base64 data URL.
+const MAX_AGENT_ICON_URL_LENGTH = 180_000;
+const AGENT_ICON_URL = /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
 const MAX_SUMMARY_LENGTH = 300;
 const MAX_HISTORY_MESSAGE_LENGTH = 280;
 const MAX_HISTORY_CONTEXT_LENGTH = 1200;
@@ -137,6 +140,19 @@ export const parseWorkList = (
     });
   }
   return { items, invalidItems };
+};
+
+/** Logos are decoration: an unusable entry is dropped, and the client draws its own icon. */
+export const parseWorkAgentIcons = (value: unknown, path: string): Map<string, PluginAgentIcon> => {
+  const icons = new Map<string, PluginAgentIcon>();
+  const entries = readWorkPath(value, path);
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return icons;
+  for (const [agentType, entry] of Object.entries(entries)) {
+    const url = readWorkPath(entry, "url");
+    if (typeof url !== "string" || url.length > MAX_AGENT_ICON_URL_LENGTH || !AGENT_ICON_URL.test(url)) continue;
+    icons.set(agentType, readWorkPath(entry, "monochrome") === true ? { url, monochrome: true } : { url });
+  }
+  return icons;
 };
 
 export const parseWorkQuestions = (

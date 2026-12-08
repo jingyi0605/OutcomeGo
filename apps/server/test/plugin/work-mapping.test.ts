@@ -3,6 +3,7 @@ import type { PluginWorkTracking } from "@outcomego/plugin-sdk";
 import { isUnsupportedPollTool, parsePollResult } from "../../src/services/plugin/events";
 import {
   matchesWorkCondition,
+  parseWorkAgentIcons,
   parseWorkExclusions,
   parseWorkHistory,
   parseWorkList,
@@ -205,4 +206,25 @@ test("history parser extracts bounded plain-text conversation context and keeps 
   expect(bounded.context).toContain("assistant: Turn 9:");
   expect(bounded.context!.length).toBeLessThanOrEqual(1200);
   expect(parseWorkHistory(textResult({ messages: [] }), tracking.history!)).toEqual({ context: null, invalidItems: 0 });
+});
+
+test("agent logos keep only bounded base64 image data URLs", () => {
+  const png = "data:image/png;base64,aWNvbg==";
+  const icons = parseWorkAgentIcons({ nested: { icons: {
+    custom: { url: png, monochrome: "yes", extra: true },
+    mono: { url: "data:image/svg+xml;base64,PHN2Zy8+", monochrome: true },
+    remote: { url: "https://example.com/logo.png" },
+    html: { url: "data:text/html;base64,PGI+" },
+    breakout: { url: `${png}") , url("https://example.com` },
+    huge: { url: `data:image/png;base64,${"A".repeat(180_000)}` },
+    bare: png,
+    empty: null,
+  } } }, "nested.icons");
+  expect(Object.fromEntries(icons)).toEqual({
+    custom: { url: png },
+    mono: { url: "data:image/svg+xml;base64,PHN2Zy8+", monochrome: true },
+  });
+  for (const value of [undefined, {}, { nested: { icons: [] } }, { nested: { icons: "none" } }]) {
+    expect(parseWorkAgentIcons(value, "nested.icons").size).toBe(0);
+  }
 });

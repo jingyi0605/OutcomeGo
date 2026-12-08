@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { resolveTaskPolicy } from "@outcomego/contracts/task-policy";
 import { createPrismaClient } from "@outcomego/db";
 import type { PluginWorkTracking } from "@outcomego/plugin-sdk";
+import { PluginWorkReadModel } from "../../src/services/plugin/work-read-model";
 import { PluginWorkSyncer } from "../../src/services/plugin/work-sync";
 
 const databaseUrl = process.env.OUTCOMEGO_TEST_DATABASE_URL;
@@ -12,7 +13,7 @@ const tracking = {
   },
   list: {
     tool: "list", itemsPath: "sessions", idPath: "id", workspacePath: "scope", titlePath: "title",
-    updatedAtPath: "time", agentTypePath: "adapterName",
+    updatedAtPath: "time", agentTypePath: "adapterName", agentIconsPath: "icons",
     running: { path: "status", equals: "running" }, idle: { path: "status", equals: "idle" },
     waitingWhen: { path: "waiting", equals: true },
     skipWhen: [{ path: "child", equals: true }, { path: "blank", equals: true }],
@@ -66,7 +67,7 @@ async function fixture() {
     return sync;
   }
   return {
-    prisma, connection, calls, syncer, at: () => now,
+    prisma, connection, pluginKey, calls, syncer, at: () => now,
     advance: (seconds: number) => { now = new Date(now.getTime() + seconds * 1_000); },
     respond: (response: typeof handle) => { handle = response; },
     read: () => prisma.pluginConnection.findUniqueOrThrow({ where: { id: connection.id } }),
@@ -191,6 +192,34 @@ test.skipIf(!databaseUrl)("a question snapshot cannot clear an edge committed du
     state: "waiting_owner", attentionRef: "new-call", edgeOccurredAt: db.at(),
     summary: "New webhook question", observedAt: previousObservation,
   });
+});
+
+test.skipIf(!databaseUrl)("caches logos for listed agent types and serves them with the sync status", async () => {
+  const db = await fixture();
+  const sync = db.syncer();
+  const icon = (name: string) => ({ url: `data:image/png;base64,${name}` });
+  let sessions = [session("first", { adapterName: "alpha" }), session("second", { adapterName: "beta" })];
+  let icons: Record<string, unknown> = { alpha: icon("YWxwaGE="), beta: icon("YmV0YQ=="), unused: icon("dW51c2Vk") };
+  db.respond(async (tool) => tool === "list" ? result({ sessions, icons }) : result({ items: [] }));
+  const served = async () => (await new PluginWorkReadModel(db.prisma, sync).read({
+    ownerId: "local", now: db.at(), policy: await policy(), requestKeys: async () => new Set<string>(),
+  })).sync.find((status) => status.plugin === db.pluginKey);
+
+  expect(await served()).not.toHaveProperty("agentIcons");
+  await sync.pollDue();
+  expect((await served())?.agentIcons).toEqual({ alpha: icon("YWxwaGE="), beta: icon("YmV0YQ==") });
+
+  // A round without logos keeps the cached ones, and an agent type that left the list loses its logo.
+  sessions = [session("first", { adapterName: "alpha" })];
+  icons = {};
+  db.advance(60);
+  await sync.pollDue();
+  expect((await served())?.agentIcons).toEqual({ alpha: icon("YWxwaGE=") });
+
+  sessions = [];
+  db.advance(60);
+  await sync.pollDue();
+  expect(sync.agentIcons(db.connection.id)).toBeUndefined();
 });
 
 test.skipIf(!databaseUrl)("a stale read refreshes ahead of the regular interval once", async () => {

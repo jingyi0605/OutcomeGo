@@ -1,6 +1,6 @@
 import { PLUGIN_WORK_CHANGED_TOPIC } from "@outcomego/contracts/event-protocol";
 import { resolveTaskPolicy, type TaskPolicy } from "@outcomego/contracts/task-policy";
-import { reducePluginWork, type PluginWorkStateRow } from "@outcomego/contracts/task-overview";
+import { reducePluginWork, type PluginAgentIcon, type PluginWorkStateRow } from "@outcomego/contracts/task-overview";
 import { Prisma, type PluginWorkItem, type PrismaClient } from "@outcomego/db";
 import { readFeatureSettings } from "@outcomego/messaging";
 import { PLUGIN_WORK_POLL_DEFAULT_SECONDS, type PluginWorkTracking } from "@outcomego/plugin-sdk";
@@ -8,7 +8,7 @@ import type { PollableConnection } from "./events";
 import { isUnsupportedPollTool, unpackMcpResult } from "./mcp-result";
 import { definitionFromManifest, jsonObject } from "./values";
 import { resolvePluginWorkAttribution } from "./work-attribution";
-import { parseWorkExclusions, parseWorkHistory, parseWorkList, parseWorkQuestions, parseWorkScope, readWorkPath, type PluginWorkListItem } from "./work-mapping";
+import { parseWorkAgentIcons, parseWorkExclusions, parseWorkHistory, parseWorkList, parseWorkQuestions, parseWorkScope, readWorkPath, type PluginWorkListItem } from "./work-mapping";
 import type { PluginWorkConfirmation } from "./work-notify";
 
 const TICK_MS = 15_000;
@@ -21,6 +21,8 @@ const MAX_LIST_PAGES = 3;
 const MAX_QUESTION_CALLS = 12;
 const MAX_HISTORY_CALLS = 8;
 const HISTORY_DEFAULT_LIMIT = 8;
+// Bounds what one account's logos add to every activity response.
+const MAX_AGENT_ICONS_LENGTH = 512_000;
 
 const eligibleConnection = { status: "ready", transport: { in: ["stdio", "http"] }, installation: { status: "installed" } } satisfies Prisma.PluginConnectionWhereInput;
 const connectionSelect = {
@@ -94,6 +96,8 @@ export class PluginWorkSyncer {
   private readonly questionCursors = new Map<string, string>();
   private readonly historyRetryAt = new Map<string, number>();
   private readonly historyCursors = new Map<string, string>();
+  // Kept in memory only: the first sync after a restart fills it again.
+  private readonly agentIconCache = new Map<string, Map<string, PluginAgentIcon>>();
   private readonly now: () => Date;
   private readonly readPolicy: () => Promise<WorkPolicy>;
   private readonly remoteTimeoutMs: number;
@@ -147,6 +151,27 @@ export class PluginWorkSyncer {
     if (!workSyncedAt || this.now().getTime() - workSyncedAt.getTime() > readRefreshSeconds * 1_000) {
       this.requestRefresh(connectionId);
     }
+  }
+
+  agentIcons(connectionId: string): Record<string, PluginAgentIcon> | undefined {
+    const icons = this.agentIconCache.get(connectionId);
+    return icons && Object.fromEntries(icons);
+  }
+
+  /** Keeps logos only for the listed agent types; one the plugin left out this time keeps its previous logo. */
+  private cacheAgentIcons(connectionId: string, items: Map<string, PluginWorkListItem>, reported: Map<string, PluginAgentIcon>) {
+    const previous = this.agentIconCache.get(connectionId);
+    const next = new Map<string, PluginAgentIcon>();
+    let length = 0;
+    for (const { agentType } of items.values()) {
+      if (!agentType || next.has(agentType)) continue;
+      const icon = reported.get(agentType) ?? previous?.get(agentType);
+      if (!icon || length + icon.url.length > MAX_AGENT_ICONS_LENGTH) continue;
+      next.set(agentType, icon);
+      length += icon.url.length;
+    }
+    if (next.size) this.agentIconCache.set(connectionId, next);
+    else this.agentIconCache.delete(connectionId);
   }
 
   private connections(connectionId?: string) {
@@ -240,6 +265,8 @@ export class PluginWorkSyncer {
         data: { workSyncedAt: observedAt, workAllowedScopeIds: [...observation.scopes.keys()] },
       });
       if (!locked.count) return null;
+      // Before the change event commits, so the read it triggers already has the logos.
+      this.cacheAgentIcons(connection.id, observation.items, observation.agentIcons);
       const revisions = new Map<string, number>();
       const rows = await tx.pluginWorkItem.findMany({ where: { connectionId: connection.id } });
       const byId = new Map(rows.map((row) => [row.externalId, row]));
@@ -307,6 +334,7 @@ export class PluginWorkSyncer {
     const exclusions = parseWorkExclusions(tracking.scope.excludeConfigKey ? config[tracking.scope.excludeConfigKey] : undefined);
     const scope = parseWorkScope(await fetch(tracking.scope.tool, {}), tracking.scope, exclusions.ids);
     const items = new Map<string, PluginWorkListItem>();
+    const agentIcons = new Map<string, PluginAgentIcon>();
     let invalidItems = scope.invalidItems;
     for (let page = 0; page < MAX_LIST_PAGES; page++) {
       const raw = await fetch(tracking.list.tool, { limit: LIST_PAGE_SIZE, offset: page * LIST_PAGE_SIZE });
@@ -314,7 +342,11 @@ export class PluginWorkSyncer {
       invalidItems += list.invalidItems;
       for (const item of list.items) if (!items.has(item.externalId)) items.set(item.externalId, item);
       const body = unpackMcpResult(raw);
-      if (body.kind !== "value" || readWorkPath(body.value, "hasMore") !== true) break;
+      if (body.kind !== "value") break;
+      if (tracking.list.agentIconsPath) {
+        for (const [agentType, icon] of parseWorkAgentIcons(body.value, tracking.list.agentIconsPath)) agentIcons.set(agentType, icon);
+      }
+      if (readWorkPath(body.value, "hasMore") !== true) break;
     }
 
     const questions = new Map<string, string[]>();
@@ -367,7 +399,7 @@ export class PluginWorkSyncer {
     }
 
     if (invalidItems) this.logFailure(connection.id, "plugin.work.invalid_items");
-    return { scopes: scope.scopes, items, questions, hasQuestionsTool, history };
+    return { scopes: scope.scopes, items, agentIcons, questions, hasQuestionsTool, history };
   }
 
   private pickTargets<Snapshot>(
