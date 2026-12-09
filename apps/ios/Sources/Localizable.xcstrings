@@ -6612,6 +6612,16 @@
         }
       }
     },
+    "iOS blocked the connection to your server. If your server has an HTTPS address, connect to it in OutcomeGo, then share again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 拦截了到服务器的连接。如果你的服务器支持 HTTPS 地址，请先在 OutcomeGo 中连接该地址，然后再重新分享。"
+          }
+        }
+      }
+    },
     "It works!" : {
       "localizations" : {
         "zh-Hans" : {
@@ -11031,6 +11041,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分区"
+          }
+        }
+      }
+    },
+    "Secure Connection Required" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要安全连接"
           }
         }
       }
