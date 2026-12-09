@@ -1060,7 +1060,7 @@ export class ComputerRuntime {
       // turn that still ends on it gets one chance to send it; the model may decline when it is stale.
       // Not after a reply that already reported the work: small models resend it instead of declining.
       if ((isDeliveryOwed(active.requestSource) && active.sentMessageCount > 0 || active.requestSource === "background-revival") &&
-          !active.directTextReply && !active.directTextDeliveryUncertain && settledNormally() &&
+          !active.directTextReply && !active.directTextDeliveryUncertain && !graphicalReport && settledNormally() &&
           endsWithUnsentText(session.messages as BotMessage[]) &&
           !closesAfterDeliveredReport(session.messages as BotMessage[])) {
         await session.prompt(UNSENT_TEXT_NUDGE_PROMPT, { source: "rpc", expandPromptTemplates: false });

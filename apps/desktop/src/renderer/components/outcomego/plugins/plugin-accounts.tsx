@@ -202,7 +202,7 @@ export function AddPluginAccount({
   allowEmptyAlias?: boolean;
   connections: PluginConnectionView[];
   busy: boolean;
-  onAdd: (connection: PluginConnectionView, alias: string) => Promise<boolean>;
+  onAdd: (connection: PluginConnectionView, alias: string, onCreated: () => void) => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -214,6 +214,10 @@ export function AddPluginAccount({
     if (open) labelRef.current?.focus({ preventScroll: true });
   }, [open]);
   const choices = [...new Map(connections.map((c) => [c.connectorKey, c])).values()];
+  const closeForm = () => {
+    setOpen(false);
+    setAlias("");
+  };
   return (
     <div className="border-t border-black/[0.065] [overflow-anchor:none] dark:border-white/[0.07]">
       <AnimatedCollapse open={open} id={formId}>
@@ -224,19 +228,15 @@ export function AddPluginAccount({
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
-              setOpen(false);
-              setAlias("");
+              closeForm();
             }
           }}
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault();
             const connection = choices.find((c) => c.connectorKey === connector);
             const trimmed = alias.trim();
             const valid = allowEmptyAlias ? trimmed.length === 0 || trimmed.length >= 2 : trimmed.length >= 2;
-            if (connection && !busy && valid && (await onAdd(connection, trimmed))) {
-              setOpen(false);
-              setAlias("");
-            }
+            if (connection && !busy && valid) onAdd(connection, trimmed, closeForm);
           }}
         >
           {choices.length > 1 && (
@@ -270,10 +270,7 @@ export function AddPluginAccount({
           <button
             className={button}
             type="button"
-            onClick={() => {
-              setOpen(false);
-              setAlias("");
-            }}
+            onClick={closeForm}
           >
             {t("Cancel")}
           </button>

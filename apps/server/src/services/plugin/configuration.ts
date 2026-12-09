@@ -45,6 +45,15 @@ const authenticationFields = (auth: string): PluginField[] =>
         ]
       : [];
 
+/** Setup values a person typed are a bad request, not a server failure. */
+const checkSetup = <T>(validate: () => T): T => {
+  try {
+    return validate();
+  } catch (error) {
+    throw new ApiError(400, "plugin_setup_invalid", (error as Error).message);
+  }
+};
+
 const usesUrlField = (endpoint: string | undefined, fields: readonly PluginField[]): boolean =>
   fields.some(field => field.format === "mcp-url" && endpoint === `\${${field.key}}`);
 
@@ -188,7 +197,7 @@ export class PluginConfiguration {
               })
             )
           : input.values;
-        const validated = validateValues(fields, normalizedInput, false);
+        const validated = checkSetup(() => validateValues(fields, normalizedInput, false));
         // Compact setup clients can submit an empty advanced scope field. Keep the
         // installed provider's required scopes instead of generating invalid OAuth.
         const setup = connector?.setup ??
@@ -273,7 +282,7 @@ export class PluginConfiguration {
           configuration: toJson(config) as Prisma.JsonValue,
           credentials: toJson(credentials) as Prisma.JsonValue,
         });
-        if (resolved && !hasPlaceholder(resolved)) validateMcpUrl(resolved);
+        if (resolved && !hasPlaceholder(resolved)) checkSetup(() => validateMcpUrl(resolved));
       }
       const changed =
         JSON.stringify(config) !== JSON.stringify(connection.configuration) ||
