@@ -752,6 +752,8 @@ class HttpMobileGateway(context: Context) :
 
     /** A one-line, plain-text preview of a message for the conversation list. */
     private fun messagePreviewText(message: JsonObject): String? {
+        // Same rule as ChatMessage.isGoalToolCard: the internal label must not become the list preview.
+        if (message.string("sender") == "agent" && message.objectAt("metadata").string("type") == "outcome-card") return null
         val firstLine = message.string("content")
             .lineSequence()
             .map { it.trim() }

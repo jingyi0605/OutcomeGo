@@ -230,6 +230,13 @@ data class ChatMessage(
             return OutcomeUpdateCard(outcomeId, card["title"].text().orEmpty(), card["stage"].text().orEmpty())
         }
 
+    /**
+     * The card a Bot's goal tool saves while it works. Its body is an internal fallback label rather
+     * than something the Bot said, so the conversation leaves it out.
+     */
+    val isGoalToolCard: Boolean
+        get() = sender == "agent" && metadata["type"].text() == "outcome-card"
+
     val repeatsAttachmentFileNames: Boolean
         get() {
             if (attachments.isEmpty()) return false
@@ -321,6 +328,7 @@ private fun hasAgentExchangeIdleGap(previousCreatedAt: String, createdAt: String
 fun List<ChatMessage>.toChatRows(collapseAgentExchanges: Boolean = false): List<ChatRow> {
     val rows = mutableListOf<ChatRow>()
     for (message in this) {
+        if (message.isGoalToolCard) continue
         val exchange = if (collapseAgentExchanges) message.agentExchange else null
         val sessionId = message.voiceSessionId
         val last = rows.lastOrNull()
