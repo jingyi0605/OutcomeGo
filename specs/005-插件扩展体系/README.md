@@ -18,6 +18,7 @@
 - `005.6`：[钉钉与飞书消息渠道插件](../005.6-钉钉与飞书消息渠道插件/README.md)：以消息渠道插件接入通知推送、单聊对话和新消息唤醒。
 - `005.8`：[思源笔记插件](../005.8-思源笔记插件/README.md)：以本地打包 stdio MCP + Skills 直连思源笔记 Kernel HTTP API，提供笔记本、文档/日记、块级编辑、只读 SQL、属性视图及附件资源管理能力。
 - `005.9`：[CodexHost 插件集成](../005.9-CodexHost插件集成/README.md)：以本地打包 stdio MCP 薄适配层 + Skills 直连 CodexHost 外部客户端 HTTP `/v1/*` API，提供 18 个委派/控制工具、秒级 `events.longPoll` 唤醒与 `workTracking` 活动视图/「需要我」队列同步。
+- `005.10`：[Home Assistant 自研插件可行性研究](../005.10-HomeAssistant自研插件可行性研究/README.md)：评估以本地打包 stdio MCP（Bun + TypeScript）+ 复用社区开源成果直连 Home Assistant 原生 REST + WebSocket API，在 HA 侧零安装前提下实现全版本兼容、完整管理能力与秒级 `events.longPoll` 设备事件唤醒的可行性与 PoC 门禁。
 
 `005.1` 是本总 Spec 的第一条实施链路。其字段运行时扩展、Skills-only 方案、只读 CLI 包装层和 Vaultwarden 兼容性验收必须遵守本父规格的共同约束。
 
