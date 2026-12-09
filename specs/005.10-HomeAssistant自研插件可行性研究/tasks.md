@@ -1,6 +1,6 @@
 # 任务清单 - Home Assistant 自研打包插件可行性研究（人话版）
 
-状态：Draft
+状态：Implemented（阶段 1 PoC 评审 Go，阶段 2~3 插件与三端配套均已完成验收）
 
 ## 这份文档是干什么的
 
@@ -82,8 +82,8 @@
 
 ### 阶段检查（Go / No-Go 评审门禁）
 
-- [ ] 1.4 产出可行性研究结论并完成 Go / No-Go 评审
-  - 状态：TODO
+- [x] 1.4 产出可行性研究结论并完成 Go / No-Go 评审
+  - 状态：DONE（用户已批准进入正式实现，确定采用 `home-assistant-js-websocket@9.10.0` + 24 个高内聚工具 + 1 个 `_host_events_poll` 隐藏工具 + 三档权限与高危域拦截）
   - 这一步到底做什么：汇总 1.1~1.3 的实测数据，与“轻量双模式远端 HTTP 插件（HA 官方 MCP + `homeassistant-ai/ha-mcp`）”做投入产出对比，明确决定是进入阶段 2 自研 MVP，还是改走双模式远端 HTTP 方案。
   - 做完你能看到什么：一份有实测证据支撑的决策记录，团队无分歧进入下一阶段或及时止损切换方案。
   - 先依赖什么：1.1、1.2、1.3
@@ -108,8 +108,8 @@
 
 ## 阶段 2：MVP 核心插件与事件唤醒实现（仅在 1.4 结论为 Go 后执行）
 
-- [ ] 2.1 搭建 `packages/plugins/home-assistant/` 骨架、配置校验、权限守卫与 REST/WS 客户端
-  - 状态：TODO
+- [x] 2.1 搭建 `packages/plugins/home-assistant/` 骨架、配置校验、权限守卫与 REST/WS 客户端
+  - 状态：DONE（已完成 `plugin.json`、`connector/{types,config,policy,client}.ts` 及对应单测）
   - 这一步到底做什么：创建插件目录、`plugin.json`、配置解析、三档权限拦截器（`read_only`/`device_control`/`admin` + 高危域白名单）、能力探测器、REST 客户端与 WS 长连接客户端，确保 `bun packages/plugins/scripts/generate.ts` 打包通过。
   - 做完你能看到什么：可独立打包、能零安装连上 HA 并正确汇报能力与鉴权错误的连接器底座。
   - 先依赖什么：1.4（确认 Go）
@@ -134,8 +134,8 @@
   - 对应需求：`requirements.md` 需求 1、需求 2
   - 对应设计：`design.md` §2.2、§2.3.1、§3.2、§5.1、§6.1、§6.2
 
-- [ ] 2.2 实现高频设备控制、全类型历史/排错、管理写工具与写前快照保护
-  - 状态：TODO
+- [x] 2.2 实现高频设备控制、全类型历史/排错、管理写工具与写前快照保护
+  - 状态：DONE（已完成 24 个 Bot 可见工具：`tools-read.ts` 12 个、`tools-control.ts` 3 个、`tools-admin.ts` 9 个 + `server.ts`）
   - 这一步到底做什么：按 §3.3 工具清单实现核心只读与控制工具、非数值历史/Logbook/Trace 工具，以及 `admin` 档位下的自动化/脚本/场景/基础 Helper（及按 1.4 结论决定的仪表盘）读写工具与写前快照保护。
   - 做完你能看到什么：一套控制在 24 个工具以内的完整 HA 工具集，同时覆盖控家、排错和配置管理。
   - 先依赖什么：2.1
@@ -154,8 +154,8 @@
   - 对应需求：`requirements.md` 需求 3、需求 4、需求 5、非功能需求 1.1
   - 对应设计：`design.md` §2.3.3、§3.3
 
-- [ ] 2.3 实现 `event-bridge.ts` 与 `_host_events_poll` 秒级事件唤醒
-  - 状态：TODO
+- [x] 2.3 实现 `event-bridge.ts` 与 `_host_events_poll` 秒级事件唤醒
+  - 状态：DONE（已完成 `event-bridge.ts` 规则匹配、防抖冷却、重启 `bootId` 游标与长轮询唤醒，及 `event-bridge.test.ts` / `server.test.ts` 验证）
   - 这一步到底做什么：实现 HA WS 事件订阅、白名单规则过滤、防抖冷却、有界环形缓存、重启 `bootId` 游标切换和 `_host_events_poll` 隐藏工具，并打通 OutcomeGo Routine 订阅。
   - 做完你能看到什么：家里门磁/漏水/自动化触发后，Bot 在 3 秒内主动醒来发消息或自动处置，高频传感器不会刷屏。
   - 先依赖什么：2.1
@@ -179,8 +179,8 @@
 
 ## 阶段 3：开源 Skills 复用、三端中文配套与发版门禁
 
-- [ ] 3.1 引入 `homeassistant-ai/skills` 最佳实践并编写设备复核/事件唤醒 Skill
-  - 状态：TODO
+- [x] 3.1 引入 `homeassistant-ai/skills` 最佳实践并编写设备复核/事件唤醒 Skill
+  - 状态：DONE（已引入 MIT `home-assistant-best-practices` 与 14 份参考文档、`LICENSE`、`upstream.json`，并编写 `home-assistant-device-control` 与 `home-assistant-events`）
   - 这一步到底做什么：按 `upstream.json` + `LICENSE` 固定 commit 复用 `homeassistant-ai/skills` 的最佳实践（按体积预算决定是否精简非核心文档），补充 `home-assistant-device-control`（异步状态复核）与 `home-assistant-events`（Routine 订阅指引）。
   - 做完你能看到什么：Bot 控制设备后会主动复核状态，改自动化时遵守 HA 最佳实践，教用户配事件唤醒不跑偏。
   - 先依赖什么：2.2、2.3
@@ -200,8 +200,8 @@
   - 对应需求：`requirements.md` 需求 3.2、需求 7.1
   - 对应设计：`design.md` §3.1
 
-- [ ] 3.2 补齐中文本地化、三端图标、市场计数与全套门禁验收
-  - 状态：TODO
+- [x] 3.2 补齐中文本地化、三端图标、市场计数与全套门禁验收
+  - 状态：DONE（已补齐 `locales/zh-CN.json`、iOS `Plugin-home-assistant.imageset`、Android `plugin-icons/home-assistant.png`、`outcomego-marketplace.test.ts` 与 `check-desktop-budgets.ts`，全部 24 项单测、3 个工作区 typecheck、iOS 校验与 `desktop:performance` 全绿通过）
   - 这一步到底做什么：新增 `locales/zh-CN.json` 并注册到 `packages/plugins/src/translations.ts`；生成 iOS `Assets.xcassets/Plugin-home-assistant.imageset` 与 Android `assets/plugin-icons/home-assistant.png`；同步 `outcomego-marketplace.test.ts` 插件计数；执行全套单测、类型检查与桌面包体预算验收。
   - 做完你能看到什么：桌面、iOS、Android 三端均可看到中文说明与官方图标，一键安装配置无障碍，全仓库门禁全绿。
   - 先依赖什么：3.1

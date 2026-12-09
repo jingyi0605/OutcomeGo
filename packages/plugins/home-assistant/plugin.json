@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "key": "home-assistant",
+  "version": "0.1.0",
+  "name": "Home Assistant",
+  "description": "Connect directly to Home Assistant's native REST and WebSocket APIs with zero HA-side installation. Search thousands of entities fast, control devices safely with 3-tier access profiles, manage automations, helpers, areas, and dashboards, inspect live camera snapshots, and wake OutcomeGo Routines on real-time device state changes.",
+  "publisher": "OutcomeGo",
+  "category": "Smart Home",
+  "featured": false,
+  "components": ["mcp", "skills"],
+  "homepageUrl": "https://www.home-assistant.io",
+  "icon": "assets/icon.png",
+  "installationSteps": [
+    "In Home Assistant, open your Profile (bottom-left) -> Security -> Long-Lived Access Tokens and create a token for OutcomeGo.",
+    "Enter your Home Assistant URL (LAN, Tailscale, or HTTPS) and access token below, choose an access profile (read_only, device_control, or admin), and save.",
+    "Optionally configure HA_WATCH_RULES to stream real-time device state changes into OutcomeGo Routines."
+  ],
+  "usageTips": [
+    {
+      "title": "Inspect home status and control devices safely",
+      "prompt": "Check which lights and climate devices are currently on in my living room, turn off unused lights, and confirm their final states."
+    },
+    {
+      "title": "Wake a Bot when a sensor or door changes state",
+      "prompt": "Add a Home Assistant watch rule for binary_sensor.front_door turning on, then create an OutcomeGo Routine listening to that entity so you alert me and grab a front door camera snapshot whenever it opens."
+    },
+    {
+      "title": "Diagnose automations and system errors",
+      "prompt": "Check recent Home Assistant error logs and automation execution traces for [automation name], explain why it failed, and propose a safe fix."
+    }
+  ],
+  "setup": {
+    "kind": "none",
+    "connectionKey": "home-assistant",
+    "title": "Connect Home Assistant",
+    "description": "Connect directly to your Home Assistant instance using its URL and a Long-Lived Access Token — no HACS or HA-side add-on installation required.",
+    "documentationUrl": "https://www.home-assistant.io/docs/authentication/#your-account-profile",
+    "steps": [
+      "Open your Home Assistant web UI, click your user profile in the bottom-left sidebar, open the Security tab, and create a new Long-Lived Access Token.",
+      "Enter the Home Assistant URL reachable from your Bot computer (for example http://192.168.1.50:8123 or https://home.example.com) and paste the token below.",
+      "Choose an access profile (defaults to device_control; high-risk domains lock, alarm_control_panel, and siren remain blocked unless explicitly allowlisted)."
+    ],
+    "fields": [
+      {
+        "key": "HA_BASE_URL",
+        "label": "Home Assistant URL",
+        "type": "string",
+        "required": true,
+        "secret": false,
+        "placeholder": "http://192.168.1.50:8123 or https://home.example.com",
+        "helpText": "Base HTTP(S) URL of your Home Assistant instance reachable from the Bot computer (LAN IP, Tailscale, local mDNS, or HTTPS)."
+      },
+      {
+        "key": "HA_ACCESS_TOKEN",
+        "label": "Long-Lived Access Token",
+        "type": "string",
+        "required": true,
+        "secret": true,
+        "placeholder": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+        "helpText": "Created in Home Assistant under Profile -> Security -> Long-Lived Access Tokens."
+      },
+      {
+        "key": "HA_ACCESS_PROFILE",
+        "label": "Access profile (optional)",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "placeholder": "device_control",
+        "helpText": "Permission tier: read_only (inspect/diagnose only), device_control (default; read + safe device control + watch rules), or admin (full automation, helper, area, and dashboard management)."
+      },
+      {
+        "key": "HA_ALLOWED_HIGH_RISK_DOMAINS",
+        "label": "Allowed high-risk domains (optional)",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "placeholder": "lock, alarm_control_panel",
+        "helpText": "Comma-separated domains explicitly opted in for Bot control. By default lock, alarm_control_panel, and siren are blocked."
+      },
+      {
+        "key": "HA_WATCH_RULES",
+        "label": "Real-time event watch rules (optional)",
+        "type": "string",
+        "required": false,
+        "secret": false,
+        "placeholder": "binary_sensor.front_door=on, lock.*=unlocked",
+        "helpText": "Optional comma-separated watch rules (entity=state, domain.*=state, or JSON array) that emit OutcomeGo Routine wake-up events over WebSocket."
+      }
+    ],
+    "requiredScopes": []
+  },
+  "connections": [
+    {
+      "key": "home-assistant",
+      "name": "Home Assistant",
+      "transport": "stdio",
+      "auth": "none",
+      "endpoint": "",
+      "tools": [],
+      "configuration": {
+        "command": "bun",
+        "args": ["${PLUGIN_ROOT}/connector/server.mjs"],
+        "env": {
+          "HA_BASE_URL": "${HA_BASE_URL}",
+          "HA_ACCESS_TOKEN": "${HA_ACCESS_TOKEN}",
+          "HA_ACCESS_PROFILE": "${HA_ACCESS_PROFILE}",
+          "HA_ALLOWED_HIGH_RISK_DOMAINS": "${HA_ALLOWED_HIGH_RISK_DOMAINS}",
+          "HA_WATCH_RULES": "${HA_WATCH_RULES}"
+        }
+      },
+      "events": {
+        "pollTool": "_host_events_poll",
+        "source": "plugin",
+        "longPoll": true
+      }
+    }
+  ],
+  "skills": [
+    {
+      "name": "home-assistant-best-practices",
+      "description": "Home Assistant best practices for automations, scripts, scenes, dashboards, helpers, templates, and safe refactoring.",
+      "path": "skills/home-assistant-best-practices",
+      "agents": ["main", "executor"]
+    },
+    {
+      "name": "home-assistant-device-control",
+      "description": "Safely discover entities, control Home Assistant devices with async state confirmation, respect access profiles and high-risk domain guards, and handle camera snapshots.",
+      "path": "skills/home-assistant-device-control",
+      "agents": ["main", "executor"]
+    },
+    {
+      "name": "home-assistant-events",
+      "description": "Configure Home Assistant WebSocket watch rules and wire OutcomeGo plugin Routines to wake Bots on real-time device state changes and automation triggers.",
+      "path": "skills/home-assistant-events",
+      "agents": ["main", "executor"]
+    }
+  ]
+}

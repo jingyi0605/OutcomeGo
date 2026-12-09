@@ -1,0 +1,4 @@
+{
+  "origin": "outcomego",
+  "description": "OutcomeGo-authored native REST + WebSocket packaged stdio MCP connector for Home Assistant, bundling home-assistant-js-websocket (Apache-2.0) and MIT-licensed home-assistant-best-practices skill from homeassistant-ai/skills."
+}
