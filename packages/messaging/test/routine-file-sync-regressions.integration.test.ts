@@ -671,9 +671,9 @@ integration(
       const extended = f.db.$extends({
         query: {
           routine: {
-            async findUnique({ args, query }) {
+            async findMany({ args, query }) {
               const result = await query(args);
-              if (args.where.botId_slug?.botId === f.botId) {
+              if (args.where?.botId === f.botId && !("deletedAt" in args.where)) {
                 read.resolve();
                 await release.promise;
               }
