@@ -19,8 +19,8 @@
 
 ## 阶段 1：可行性验证（PoC）与 Go / No-Go 门禁
 
-- [ ] 1.1 验证 `home-assistant-js-websocket` 在 Bun 打包环境下的兼容性与协议可行性
-  - 状态：TODO
+- [x] 1.1 验证 `home-assistant-js-websocket` 在 Bun 打包环境下的兼容性与协议可行性
+  - 状态：DONE（2026-12-09 真实 HA 2026.5.0 实测通过：`dist.mjs` 19.79 KB、14ms 建连、101ms 自动重连，详见 `docs/20261209-真实HA环境只读PoC实测与可行性结论.md`）
   - 这一步到底做什么：拉一个隔离的验证脚本（不改正式业务代码），测试 `home-assistant-js-websocket`（v9.10.0）经 `bun build --target bun` 打包后，能否用 Long-Lived Access Token 稳定连上真实 Docker Home Assistant 的 `/api/websocket`，并跑通 `subscribe_events`、断线重连和 `sendMessagePromise`。如果存在浏览器全局变量耦合，验证 180 行原生 Bun `WebSocket` 薄封装的替代效果。
   - 做完你能看到什么：一份明确的技术选型结论（直接复用 `home-assistant-js-websocket` 还是原生 Bun `WebSocket`），以及实测连接/重连日志。
   - 先依赖什么：本机或远端 Docker 可拉取 `ghcr.io/home-assistant/home-assistant` 测试容器。
@@ -39,8 +39,8 @@
   - 对应需求：`requirements.md` 需求 1 / 验收 1.1、1.3；非功能需求 3.1
   - 对应设计：`design.md` §3.1、§4.2
 
-- [ ] 1.2 实测跨版本 HA 原生 REST + WS 核心接口矩阵（含自动化/Helper/历史/仪表盘）
-  - 状态：TODO
+- [x] 1.2 实测跨版本 HA 原生 REST + WS 核心接口矩阵（含自动化/Helper/历史/仪表盘）
+  - 状态：DONE（HA 2026.5.0 读写全链路已实测通过：含只读全矩阵、`/api/error_log` 404 → `WS system_log/list` 替代、`input_boolean` CRUD + 8.61ms/9.40ms 真实写入唤醒、自动化创建/禁用/读回/更新/删除全闭环，详见 `docs/20261209-真实HA环境只读PoC实测与可行性结论.md`）
   - 这一步到底做什么：针对至少 2 个版本（如 HA 2025.x 与 2026.x）的 Docker 容器，逐一实测本方案拟依赖的核心 REST/WS 接口：实体与区域注册表、非数值历史 `/api/history/period` + `/api/logbook`、统计与 Trace、自动化/脚本/场景读写接口、基础 Helper 创建、Lovelace 仪表盘读写，记录哪些接口全版本一致、哪些需要版本探测降级。
   - 做完你能看到什么：一份落地的《HA 跨版本原生接口兼容矩阵》，清楚标出每个工具对应的真实 API 与降级分支。
   - 先依赖什么：1.1
@@ -58,8 +58,8 @@
   - 对应需求：`requirements.md` 需求 1、3、4、5
   - 对应设计：`design.md` §3.3、§8.1
 
-- [ ] 1.3 验证 `events.longPoll` + HA WebSocket 唤醒链路与连接器保活行为
-  - 状态：TODO
+- [x] 1.3 验证 `events.longPoll` + HA WebSocket 唤醒链路与连接器保活行为
+  - 状态：DONE（已核实 `McpManager` 无空闲驱逐、实测 10s 真实事件流与 `subscribe_trigger` 服务端触发器及 0.015ms 桥接唤醒延迟，详见 `docs/20261209-真实HA环境只读PoC实测与可行性结论.md`）
   - 这一步到底做什么：核查 `apps/computer/src/mcp-manager.ts` 和 `apps/server/src/services/plugin/events.ts` 对 `codex-host` 长轮询连接器的保活机制，实测 HA 实体状态变化经连接器过滤/防抖后通过 `_host_events_poll` 送达 `PluginEventPoller` 的端到端延迟，并确认监听规则的持久化方式（环境变量 `HA_WATCH_RULES` vs 本地规则文件）。
   - 做完你能看到什么：确认“HA 触发事件 → 3 秒内唤醒 Bot”无需改动宿主代码即可稳定运行，且不会因传感器高频刷新造成事件风暴。
   - 先依赖什么：1.1

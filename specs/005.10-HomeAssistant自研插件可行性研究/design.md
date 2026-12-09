@@ -101,9 +101,9 @@
 
 覆盖需求：1、3、4、5、7
 
-1. **WebSocket 协议层（优先复用 `home-assistant-js-websocket` v9.10.0，Apache-2.0）**
-   - 优点：HA 官方维护、零运行时依赖、内置 `createLongLivedTokenAuth`、`createConnection`、自动重连、Ping/Pong 心跳与类型定义。
-   - **PoC 必测风险点**：该库最初面向浏览器设计，需在阶段 1 实测 `bun build --target bun` 打包后在 Bun 1.4 环境下是否能无 Polyfill 直接使用全局 `WebSocket`（并验证 `createLongLivedTokenAuth` 在无 `window` 环境下是否异常）。若发现浏览器全局耦合，立即改用约 180 行纯 Bun `WebSocket` 薄封装（HA WS 协议本身仅 5 种消息帧：`auth_required` / `auth` / `auth_ok` / `result` / `event`，复杂度极低）。
+1. **WebSocket 协议层（已通过 PoC 选型：`home-assistant-js-websocket` v9.10.0，Apache-2.0）**
+   - 经真实 HA `2026.5.0` 实测：`bun build --target bun --format esm` 打包产物仅 **19.79 KB**、零运行时依赖、免 Polyfill 14ms 直连，强关底层 socket 后 **101ms 自动重连**并恢复 RPC 与订阅。无需自写底层重连/心跳框架。
+   - 配套增加**连接器内存索引缓存**：真实成熟家庭实例可达 2,700+ 实体（`GET /api/states` 达 1.18 MB），启动后将状态与区域/设备/实体注册表缓存在内存中，并由 WS `state_changed` 增量维护，对外仅返回过滤与分页后的精简结果。
 2. **领域知识层（复用 `homeassistant-ai/skills`，MIT）**
    - 直接按 `upstream.json` 固定 commit 引入 `home-assistant-best-practices` 技能及其按需读取的 `references/`（注意评估总文件体积对 `registry.json` 与桌面包体预算的影响，必要时裁剪与原生 API 无关的文档如 AppDaemon）。
    - 配套自研 2 个精简 Skill：
@@ -146,7 +146,7 @@
 | --- | --- | --- | --- | --- |
 | **系统与总览（3）** | `ha_system_info`、`ha_search_entities`、`ha_list_topology`（区域/楼层/标签/设备汇总） | `read` | 全部 | REST `/api/config` + WS `config/*_registry/list` + `/api/states` |
 | **状态与控制（4）** | `ha_get_states`、`ha_call_service`、`ha_control_device`（带可选等待确认）、`ha_list_services` | `read` / `write` | `read_only` 仅读；`device_control`+ 全开 | REST `/api/states/*`、`/api/services/*`、`/api/services` |
-| **历史与诊断（5）** | `ha_get_history`（全类型实体）、`ha_get_logbook`、`ha_get_statistics`、`ha_get_traces`、`ha_get_error_log` | `read` | 全部 | REST `/api/history/period`、`/api/logbook`、`/api/error_log`；WS `recorder/statistics_during_period`、`trace/list`、`trace/get` |
+| **历史与诊断（5）** | `ha_get_history`（全类型实体）、`ha_get_logbook`、`ha_get_statistics`、`ha_get_traces`、`ha_get_error_log` | `read` | 全部 | REST `/api/history/period`、`/api/logbook`；WS `system_log/list`（优先，旧版回退 `/api/error_log`）、`recorder/statistics_during_period`、`trace/list`、`trace/get` |
 | **媒体与模板（2）** | `ha_get_camera_snapshot`、`ha_render_template` | `read` | 全部（摄像头可配开关） | REST `/api/camera_proxy/<entity_id>`、`/api/template` |
 | **自动化/脚本/场景（5）** | `ha_list_automations_scripts_scenes`、`ha_get_automation_config`、`ha_save_automation`、`ha_save_script`、`ha_save_scene`（含删除参数或独立 delete 工具） | `read` / `write` / `destructive` | 读：全部；写/删：仅 `admin` | REST `/api/config/{automation,script,scene}/config/<id>` + WS `config/entity_registry/*` |
 | **Helper 与注册表（3）** | `ha_manage_helper`（list/create/update/delete 基础 Helper）、`ha_manage_organization`（区域/楼层/标签）、`ha_update_entity_device`（改名/分配区域） | `write` / `destructive` | 仅 `admin` | WS `input_*/{list,create,update,delete}`、`config/{area,floor,label,entity,device}_registry/*` |

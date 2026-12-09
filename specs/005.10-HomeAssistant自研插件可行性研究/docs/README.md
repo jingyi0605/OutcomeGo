@@ -2,12 +2,14 @@
 
 本目录用于存放 `Spec 005.10` 在可行性研究（PoC）与联调阶段产出的补充文档与实测证据。
 
-## 规划文档清单
+## 已沉淀文档
 
-- 阶段 1.1 完成后补充：`YYYYMMDD-Bun环境HA-WebSocket复用PoC实测.md`（验证 `home-assistant-js-websocket` v9.10.0 在 Bun 打包环境下的兼容性与重连表现）
-- 阶段 1.2 完成后补充：`YYYYMMDD-HomeAssistant跨版本原生接口兼容矩阵.md`（覆盖 HA 2025.x / 2026.x REST 与 WS 核心读写接口实测结果）
-- 阶段 1.3 完成后补充：`YYYYMMDD-长轮询事件唤醒与防抖实测记录.md`（验证 `_host_events_poll` 端到端唤醒延迟、防抖过滤与重连游标表现）
-- 阶段 1.4 完成后补充：`YYYYMMDD-可行性评审与Go-NoGo结论.md`（与双模式远端 HTTP MCP 方案的成本/收益最终对比）
+- [20261209-真实HA环境只读PoC实测与可行性结论.md](20261209-真实HA环境只读PoC实测与可行性结论.md)：基于真实 Home Assistant `2026.5.0`（2,729 实体）的只读全接口矩阵、`home-assistant-js-websocket@9.10.0` Bun 打包与 101ms 自动重连实测、实时事件流遥测及设计修正项。
+
+## 规划补充文档清单
+
+- 写路径与跨版本补测完成后补充：`YYYYMMDD-HomeAssistant写接口与多版本兼容矩阵.md`
+- 评审定案后补充：`YYYYMMDD-可行性评审与Go-NoGo结论.md`
 
 ## 文档命名约定
 
