@@ -278,6 +278,7 @@ export async function followMemoryCurationTimeZone(
   const candidates = await tx.botMemoryCuration.findMany({
     where: { enabled: true },
     select: { botId: true },
+    orderBy: { botId: "asc" },
   });
   for (const { botId } of candidates) {
     await lockAgentLifecycle(tx, botId);

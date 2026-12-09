@@ -713,6 +713,7 @@ export const followUserTimeZone = async (
   const candidates = await tx.routine.findMany({
     where: { deletedAt: null, scheduleKind: { not: "event" } },
     select: { id: true },
+    orderBy: { id: "asc" },
   });
   for (const { id } of candidates) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${id}`}))`;
@@ -746,12 +747,33 @@ export const pinRoutinesToScheduledZone = async (
   writeFiles: (botId: string, routineId: string) => Promise<void>
 ): Promise<void> => {
   const installationZone = await readUserTimeZone(tx);
-  const routines = await tx.routine.findMany({ where: { deletedAt: null, scheduleKind: { not: "event" } } });
+  const routines = await tx.routine.findMany({
+    where: { deletedAt: null, scheduleKind: { not: "event" } },
+    orderBy: { id: "asc" },
+  });
+  // Acquire locks strictly by global hierarchy (Level 1 owner -> Level 2 agent-files -> Level 4 routine)
+  // in ascending ID order so multi-routine pinning cannot deadlock with RoutineService or file sync.
+  const botIds = [...new Set(routines.map((r) => r.botId).filter((id): id is string => Boolean(id)))].sort();
+  const groupIds = [...new Set(routines.map((r) => r.channelId).filter((id): id is string => Boolean(id)))].sort();
+  for (const botId of botIds) await lockAgentLifecycle(tx, botId);
+  if (groupIds.length > 0) {
+    const members = await tx.channelMember.findMany({
+      where: { channelId: { in: groupIds } },
+      select: { botId: true },
+      orderBy: { botId: "asc" },
+    });
+    for (const botId of [...new Set(members.map((member) => member.botId))].sort()) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`bot-run-claim:${botId}`}))`;
+    }
+    for (const channelId of groupIds) await lockGroupExecution(tx, channelId);
+  }
+  for (const botId of botIds) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`agent-files:${botId}`}))`;
+  }
   for (const candidate of routines) {
-    const owner = routineOwnerFrom(candidate);
-    await lockRoutineOwner(tx, owner);
-    if (candidate.botId) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`agent-files:${candidate.botId}`}))`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${candidate.id}`}))`;
+  }
+  for (const candidate of routines) {
     const routine = await tx.routine.findUnique({ where: { id: candidate.id } });
     if (!routine || routine.deletedAt) continue;
     const trigger = routine.trigger as Record<string, unknown>;

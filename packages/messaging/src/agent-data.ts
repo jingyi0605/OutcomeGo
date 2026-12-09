@@ -2097,6 +2097,20 @@ export class AgentDataStore {
       } catch { /* The per-file import below reports unreadable/invalid files. */ }
     }
     const userZone = await readUserTimeZone(tx);
+    // Lock all existing routines for this bot in canonical id ASC order before iterating
+    // alphabetically by slug so concurrent followUserTimeZone cannot form an AB-BA cycle.
+    const lockedRoutineIds = new Set<string>();
+    if (!creationCallId) {
+      const existingRoutines = await tx.routine.findMany({
+        where: { botId },
+        select: { id: true },
+        orderBy: { id: "asc" },
+      });
+      for (const { id } of existingRoutines) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${id}`}))`;
+        lockedRoutineIds.add(id);
+      }
+    }
     for (const slug of slugs) {
       const path = join(root, slug, "automation.json");
       let text: string | null = null;
@@ -2114,7 +2128,10 @@ export class AgentDataStore {
         let existing = await tx.routine.findUnique({ where: { botId_slug: { botId, slug } } });
         if (creationCallId && existing) continue;
         if (existing) {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${existing.id}`}))`;
+          if (!lockedRoutineIds.has(existing.id)) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${existing.id}`}))`;
+            lockedRoutineIds.add(existing.id);
+          }
           existing = await tx.routine.findUnique({ where: { id: existing.id } });
         }
         let clonedProjection = false;
@@ -2189,10 +2206,15 @@ export class AgentDataStore {
           if (!existing.nextRunAt || earliest < existing.nextRunAt) nextRunAt = earliest;
         }
         const actualExecutions = existing ? await tx.routineExecution.count({ where: { routineId: existing.id } }) : 0;
+        const nextTriggerPresentation =
+          parsed.triggerPresentation &&
+          !(triggerChanged && existing && JSON.stringify(existing.triggerPresentation) === JSON.stringify(parsed.triggerPresentation))
+            ? asInputJson(parsed.triggerPresentation)
+            : Prisma.JsonNull;
+        const syncRunLedger = Boolean(existing) && actualExecutions === 0 && !parsed.historyError;
         const common = {
           name: parsed.name, prompt: parsed.prompt, trigger: asInputJson(parsed.trigger),
-          triggerPresentation: parsed.triggerPresentation && !(triggerChanged && existing && JSON.stringify(existing.triggerPresentation) === JSON.stringify(parsed.triggerPresentation))
-            ? asInputJson(parsed.triggerPresentation) : Prisma.JsonNull,
+          triggerPresentation: nextTriggerPresentation,
           provenance: parsed.provenance, ...schedule, enabled: parsed.enabled, revision, validationError: null,
           pausedAt: parsed.enabled ? null : (existing?.pausedAt ?? now), deletedAt: null,
           ...(!existing ? {
@@ -2208,12 +2230,30 @@ export class AgentDataStore {
               }),
             // Retain the established ledger-edit contract for file-only imports,
             // but actual execution rows make database history authoritative.
-            ...(actualExecutions === 0 && !parsed.historyError ? { runLedger: asInputJson(parsed.runs) } : {}),
+            ...(syncRunLedger ? { runLedger: asInputJson(parsed.runs) } : {}),
           }),
         };
-        const routine = existing
-          ? await tx.routine.update({ where: { id: existing.id }, data: common })
-          : await tx.routine.create({ data: { ...(parsed.projection ? { id: parsed.projection.routineId } : {}), botId, slug, ...common } });
+        const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+        const needsUpdate = !existing || changed ||
+          existing.validationError !== null ||
+          existing.provenance !== parsed.provenance ||
+          existing.scheduleText !== schedule.scheduleText ||
+          existing.scheduleKind !== schedule.scheduleKind ||
+          existing.cronExpression !== schedule.cronExpression ||
+          existing.intervalSeconds !== schedule.intervalSeconds ||
+          existing.timezoneMode !== schedule.timezoneMode ||
+          existing.timezone !== schedule.timezone ||
+          (parsed.enabled ? existing.pausedAt !== null : existing.pausedAt === null) ||
+          (!existing.scheduleAnchorAt && Boolean(scheduleAnchorAt)) ||
+          (nextRunAt?.getTime() ?? null) !== (existing.nextRunAt?.getTime() ?? null) ||
+          !sameJson(existing.trigger, parsed.trigger) ||
+          !sameJson(existing.triggerPresentation, nextTriggerPresentation === Prisma.JsonNull ? null : nextTriggerPresentation) ||
+          (syncRunLedger && !sameJson(existing.runLedger, parsed.runs));
+        const routine = !existing
+          ? await tx.routine.create({ data: { ...(parsed.projection ? { id: parsed.projection.routineId } : {}), botId, slug, ...common } })
+          : needsUpdate
+            ? await tx.routine.update({ where: { id: existing.id }, data: common })
+            : existing;
         if (clonedProjection || !parsed.projection || changed || !parsed.projectionUnchanged) {
           // Acknowledge imported edits without stripping authored extension
           // fields. Later runtime projections can recognize this valid baseline.
@@ -2270,7 +2310,10 @@ export class AgentDataStore {
         warnings.push(`automations/${slug}/automation.json: ${message}`);
         const invalid = await tx.routine.findUnique({ where: { botId_slug: { botId, slug } }, select: { id: true } });
         if (invalid) {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${invalid.id}`}))`;
+          if (!lockedRoutineIds.has(invalid.id)) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${invalid.id}`}))`;
+            lockedRoutineIds.add(invalid.id);
+          }
           await tx.routine.updateMany({ where: { id: invalid.id, deletedAt: null }, data: { enabled: false, nextRunAt: null, validationError: message } });
         }
         await this.trackFile(tx, botId, "automation", path, text, message);
@@ -2280,9 +2323,13 @@ export class AgentDataStore {
       const removed = await tx.routine.findMany({
         where: { botId, deletedAt: null, slug: { notIn: [...seen] } },
         select: { id: true, name: true },
+        orderBy: { id: "asc" },
       });
       for (const routine of removed) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${routine.id}`}))`;
+        if (!lockedRoutineIds.has(routine.id)) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`routine:${routine.id}`}))`;
+          lockedRoutineIds.add(routine.id);
+        }
         await tx.routine.updateMany({
           where: { id: routine.id, deletedAt: null },
           data: { enabled: false, nextRunAt: null, deletedAt: new Date() },
