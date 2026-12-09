@@ -33,7 +33,7 @@ import {
   postOutcomeUpdateCard,
 } from "@outcomego/messaging";
 import { cancelSkippedBootstrap } from "./channel/delivery";
-import { renameDirectChannel } from "./channel/direct-profile";
+import { recordDetectedTimeZone, renameDirectChannel } from "./channel/direct-profile";
 import {
   formatDirectMentionContext,
   formatUserPrompt,
@@ -191,6 +191,7 @@ export class ChannelService {
         );
       }
 
+      await recordDetectedTimeZone(this.prisma, this.messaging, input.timeZone);
       const accepted = await this.prisma.$transaction(async (tx) => {
         // Accept before retirement scans the queue, or reread its archived state.
         // The lifecycle gate must precede any Bot/onboarding row lock.
@@ -259,7 +260,6 @@ export class ChannelService {
           if (!this.userLocations) throw new ApiError(404, "location_disabled", "Location sharing is not enabled");
           await this.userLocations.record(tx, locationSessionId, input.location);
         }
-        if (input.timeZone) await this.messaging.updateUserTimeZone(tx, { detected: input.timeZone });
         if (input.goalMode && !outcomeDispatchEnabled()) {
           throw new ApiError(
             503,
@@ -455,6 +455,7 @@ export class ChannelService {
         if (existing.response) return serialize(existing.response);
         throw new ApiError(409, "request_in_progress", "This message is already being accepted");
       }
+      await recordDetectedTimeZone(this.prisma, this.messaging, input.timeZone);
       let supersededRunIds: string[] = [];
       const response = await this.prisma.$transaction(async (tx) => {
         await lockGroupExecution(tx, channelId);
@@ -503,7 +504,6 @@ export class ChannelService {
           await this.userLocations.record(tx, options?.locationSessionId ?? null, input.location);
         }
         const sourceMachineId = input.sourceMachineId && await tx.hostMachine.findUnique({ where: { machineId: input.sourceMachineId }, select: { machineId: true } }) ? input.sourceMachineId : undefined;
-        if (input.timeZone) await this.messaging.updateUserTimeZone(tx, { detected: input.timeZone });
         const address = await nextMessageAddress(tx, channelId, "user");
         const message = await tx.channelMessage.create({
           data: {
@@ -567,6 +567,7 @@ export class ChannelService {
     serviceEffect(async () => {
       const scope = `channel-message:${messageId}:user-reaction`;
       const requestHash = hashRequest(input);
+      await recordDetectedTimeZone(this.prisma, this.messaging, input.timeZone);
       const response = await this.prisma.$transaction(async (tx) => {
         // Both user and Bot reactions serialize their metadata changes on the same message.
         await tx.$queryRaw`SELECT id FROM "outcomego_channel_message" WHERE id = ${messageId}::uuid FOR NO KEY UPDATE`;
@@ -627,7 +628,6 @@ export class ChannelService {
           data: { metadata: toJson(metadata) },
         });
 
-        if (input.timeZone) await this.messaging.updateUserTimeZone(tx, { detected: input.timeZone });
         let runId: string | null = null;
         if (
           !removed &&
