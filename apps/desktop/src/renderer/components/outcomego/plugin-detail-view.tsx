@@ -30,6 +30,7 @@ import { api } from "../../client/outcomego-api";
 import { cn } from "../../lib/cn";
 import { useI18n } from "../../lib/i18n";
 import { localizePlugin, localizePluginConnection } from "../../lib/plugin-i18n";
+import { tokenSetupValues } from "../../lib/plugin-setup-values";
 import { AnimatedCollapse } from "../ui/animated-collapse";
 import { LoadingOrb } from "../ui/loading-orb";
 const loadPluginSettingsDetail = () => import("./plugin-settings-detail");
@@ -511,7 +512,12 @@ function PluginSetupCard({
   const proceed = () => {
     if (setup.kind === "token") {
       if (connection.configured) onAuthenticate();
-      else onConfigureToken(values.token?.trim() ?? "");
+      else {
+        // Save the token together with any other setup fields, such as an MCP URL.
+        const submitted = tokenSetupValues(setup.fields, values);
+        if (submitted) onConfigureValues(submitted);
+        else onConfigureToken(values.token?.trim() ?? "");
+      }
       return;
     }
     if (setup.kind === "oauth_client" && (!connection.configured || Object.keys(values).length)) {
@@ -1137,7 +1143,7 @@ export function PluginDetail({
   busy: string | null;
   data: PluginSettingsView;
   plugin: PluginCatalogItemView;
-  onAddAccount: (connection: PluginConnectionView, alias: string) => Promise<boolean>;
+  onAddAccount: (connection: PluginConnectionView, alias: string, onCreated: () => void) => void;
   onAuthenticate: (connection: PluginConnectionView, force?: boolean) => void;
   onCancelAuthentication: (connection: PluginConnectionView) => void;
   onCancelDeviceLink: (connection: PluginConnectionView, sessionId: string) => void;

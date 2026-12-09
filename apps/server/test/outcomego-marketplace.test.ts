@@ -10,7 +10,8 @@ describe("outcomeGo marketplace", () => {
     const source = new OutcomeGoMarketplaceSource(undefined, bundledOutcomeGoMarketplace);
     const plugins = await source.plugins();
 
-    expect(plugins).toHaveLength(31);
+    expect(plugins).toHaveLength(32);
+    expect(plugins.map((plugin) => plugin.key)).toContain("home-assistant");
     expect(plugins.map((plugin) => plugin.key)).toEqual(
       expect.arrayContaining(["dingtalk-bot", "dingtalk-notify", "feishu-bot", "feishu-notify"])
     );

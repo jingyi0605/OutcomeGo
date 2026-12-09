@@ -53,6 +53,20 @@ class ChatRowsTest {
         )
     }
 
+    @Test
+    fun leavesOutTheGoalToolCardButKeepsPlatformGoalNotices() {
+        fun card(id: String, sender: String) = ChatMessage(
+            id = id,
+            author = "",
+            body = "Goal · Remind me · attention",
+            sender = sender,
+            metadata = JsonObject(mapOf("type" to JsonPrimitive("outcome-card"))),
+        )
+        val rows = listOf(message("1"), card("2", "agent"), card("3", "system"), message("4")).toChatRows()
+
+        assertEquals(listOf("1", "3", "4"), rows.map { it.key })
+    }
+
     private fun agentMessage(
         id: String,
         from: Boolean = false,

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.outcomego.android.data.AttachmentCache
 import com.outcomego.android.data.ChatMessage
 import com.outcomego.android.data.ChatHistoryPage
 import com.outcomego.android.data.Conversation
@@ -2183,11 +2184,10 @@ class AppViewModel @JvmOverloads constructor(
         attachment.localUri?.takeIf { it.isNotBlank() }?.let { existing ->
             if (existing.startsWith("content://") || existing.startsWith("file://")) return existing
             val file = File(existing)
-            if (file.exists() && file.length() > 0L) return existing
+            if (file.isFile && file.length() > 0L) return existing
         }
         val safeName = attachment.id.substringAfterLast('/').takeIf { it.isNotBlank() } ?: return null
-        val cached = File(File(getApplication<Application>().cacheDir, "attachments"), safeName)
-        return cached.absolutePath.takeIf { cached.exists() && cached.length() > 0L }
+        return AttachmentCache.find(getApplication<Application>().cacheDir, safeName)?.absolutePath
     }
 
     private fun libraryPinKey(channelId: String): String {

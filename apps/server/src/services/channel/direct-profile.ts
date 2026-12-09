@@ -12,6 +12,21 @@ import { serialize } from "../view-mappers";
 import { cancelSkippedBootstrap } from "./delivery";
 import { formatChannelRenamePrompt } from "./formatting";
 
+/**
+ * Sync the client's detected time zone in its own top-level transaction before acquiring any
+ * bot, channel, or message locks so global routine/memory rescheduling never inverts lock order.
+ */
+export const recordDetectedTimeZone = async (
+  prisma: PrismaClient,
+  messaging: Pick<AgentMessaging, "updateUserTimeZone">,
+  timeZone?: string
+): Promise<void> => {
+  if (!timeZone) return;
+  const seen = await prisma.userTimeZoneSettings?.findUnique({ where: { id: "global" } });
+  if (seen?.detected === timeZone) return;
+  await prisma.$transaction((tx) => messaging.updateUserTimeZone(tx, { detected: timeZone }));
+};
+
 export const renameDirectChannel = (
   prisma: PrismaClient,
   agentData: AgentDataStore | undefined,
@@ -56,6 +71,7 @@ export const renameDirectChannel = (
       where: { id: channelId },
       select: {
         kind: true,
+        name: true,
         archivedAt: true,
         members: { orderBy: { ordinal: "asc" }, select: { botId: true } },
       },
@@ -65,6 +81,9 @@ export const renameDirectChannel = (
       throw new ApiError(404, "channel_not_found", "Renameable direct chat not found");
     }
     await agentData?.reconcileBot(targetBotId);
+    if (target.name !== requestedName) {
+      await recordDetectedTimeZone(prisma, messaging, input.timeZone);
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`channel:${channelId}`}))`;
@@ -125,7 +144,6 @@ export const renameDirectChannel = (
           },
         });
         bootstrapRunId = await messaging.skipBootstrapForUser(tx, member.botId);
-        if (input.timeZone) await messaging.updateUserTimeZone(tx, { detected: input.timeZone });
         await messaging.enqueueWake(tx, {
           botId: member.botId,
           channelId: channel.id,

@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createPrismaClient } from "@outcomego/db";
-import { AgentMessaging } from "../src";
+import { AgentDataStore, AgentMessaging } from "../src";
 import { nextRoutineRun, RoutineService } from "../src/routines";
 
 const databaseUrl = process.env.OUTCOMEGO_TEST_DATABASE_URL;
@@ -83,5 +86,143 @@ test.skipIf(!databaseUrl)("routines follow the user's zone; ones scheduled befor
     await prisma.userTimeZoneSettings.deleteMany({ where: { id: "global" } });
     if (previousZone) await prisma.userTimeZoneSettings.create({ data: previousZone });
     await prisma.$disconnect();
+  }
+});
+
+test.skipIf(!databaseUrl)("concurrent timezone changes and automation file reconciliation do not deadlock", async () => {
+  const prisma = createPrismaClient(databaseUrl!);
+  const root = await mkdtemp(join(tmpdir(), "openteam-tz-deadlock-"));
+  const botId = randomUUID();
+  const channelId = randomUUID();
+  const conversationId = randomUUID();
+  const store = new AgentDataStore(prisma, { root, workspaceRoot: root });
+  const routines = new RoutineService(
+    prisma,
+    {
+      enqueueWake: async (tx) => ({
+        run: await tx.run.create({
+          data: { botId, conversationId, channelId, userMessageId: randomUUID(), origin: "routine" },
+        }),
+      }),
+    },
+    store
+  );
+  const messaging = Object.create(AgentMessaging.prototype) as AgentMessaging;
+  Object.assign(messaging, { prisma, agentData: store });
+  const previousZone = await prisma.userTimeZoneSettings.findUnique({ where: { id: "global" } });
+
+  // Pick two UUIDs whose ascending ID order is opposite to alphabetical slug order ("alpha" < "zeta").
+  const [lowId, highId] = [randomUUID(), randomUUID()].sort() as [string, string];
+  const now = new Date();
+  const futureRun = new Date(now.getTime() + 60 * 60_000);
+  try {
+    await prisma.userTimeZoneSettings.upsert({
+      where: { id: "global" },
+      create: { id: "global", detected: "Asia/Singapore", override: null },
+      update: { detected: "Asia/Singapore", override: null },
+    });
+    await prisma.bot.create({
+      data: {
+        id: botId,
+        name: "Time zone deadlock fixture",
+        defaultDirectory: root,
+        status: "active",
+        conversation: { create: { id: conversationId } },
+      },
+    });
+    await prisma.channel.create({
+      data: {
+        id: channelId,
+        kind: "bot_dm",
+        name: "Time zone deadlock fixture",
+        directKey: `bot:${botId}`,
+        members: { create: { botId, ordinal: 0 } },
+      },
+    });
+    await prisma.botMemoryCuration.create({
+      data: { botId, enabled: true, time: "03:00", nextRunAt: futureRun },
+    });
+    for (const [id, slug, name] of [
+      [highId, "alpha", "Alpha routine"],
+      [lowId, "zeta", "Zeta routine"],
+    ] as const) {
+      await prisma.routine.create({
+        data: {
+          id,
+          botId,
+          slug,
+          name,
+          prompt: "Check status.",
+          trigger: { type: "cron", schedule: "0 9 * * *" },
+          scheduleText: "0 9 * * *",
+          scheduleKind: "cron",
+          cronExpression: "0 9 * * *",
+          timezoneMode: "installation",
+          timezone: "Asia/Singapore",
+          enabled: true,
+          revision: 1,
+          scheduleAnchorAt: now,
+          nextRunAt: futureRun,
+        },
+      });
+      await prisma.routineRevision.create({
+        data: {
+          routineId: id,
+          revision: 1,
+          name,
+          prompt: "Check status.",
+          scheduleText: "0 9 * * *",
+          scheduleKind: "cron",
+          cronExpression: "0 9 * * *",
+          timezoneMode: "installation",
+          timezone: "Asia/Singapore",
+          enabled: true,
+          source: "api",
+        },
+      });
+      await store.writeRoutine(botId, id);
+    }
+
+    // Reconcile once so tracked files match; a second no-op reconcile should not bump updatedAt.
+    await store.reconcileAutomationFilesBatch(null, 100);
+    const before = await prisma.routine.findMany({
+      where: { botId },
+      select: { id: true, updatedAt: true },
+      orderBy: { id: "asc" },
+    });
+    await Bun.sleep(20);
+    await store.reconcileAutomationFilesBatch(null, 100);
+    const after = await prisma.routine.findMany({
+      where: { botId },
+      select: { id: true, updatedAt: true },
+      orderBy: { id: "asc" },
+    });
+    expect(after).toEqual(before);
+
+    // Race timezone flips against file reconciliation and scheduler dispatch across 20 waves.
+    for (let i = 0; i < 20; i++) {
+      const targetZone = i % 2 === 0 ? "Asia/Shanghai" : "Asia/Singapore";
+      await Promise.all([
+        prisma.$transaction((tx) => messaging.updateUserTimeZone(tx, { detected: targetZone })),
+        store.reconcileAutomationFilesBatch(null, 100),
+        store.reconcileAutomationFilesBatch(null, 100),
+        routines.dispatchDue(now),
+      ]);
+    }
+
+    const finalRoutines = await prisma.routine.findMany({ where: { botId }, orderBy: { id: "asc" } });
+    expect(finalRoutines.map((r) => r.timezone)).toEqual(["Asia/Singapore", "Asia/Singapore"]);
+  } finally {
+    await store.stopWatching();
+    await prisma.botMemoryCuration.deleteMany({ where: { botId } });
+    await prisma.routineExecution.deleteMany({ where: { routine: { botId } } });
+    await prisma.routineRevision.deleteMany({ where: { routine: { botId } } });
+    await prisma.routine.deleteMany({ where: { botId } });
+    await prisma.bot.deleteMany({ where: { id: botId } });
+    await prisma.channel.deleteMany({ where: { id: channelId } });
+    await prisma.userTimeZoneSettings.deleteMany({ where: { id: "global" } });
+    if (previousZone) await prisma.userTimeZoneSettings.create({ data: previousZone });
+    await prisma.$disconnect();
+    await rm(root, { recursive: true, force: true });
   }
 });

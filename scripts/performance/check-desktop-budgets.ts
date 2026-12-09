@@ -290,9 +290,11 @@ const lazyBudgets: Record<string, number> = {
   // were removed. Keep headroom for the account-linking UI while preserving the boundary.
   // v0.1.6 adds the CodexHost and SiYuan plugin translation catalogs and forms:
   // 214,523 and 179,946 bytes measured.
-  pluginDetail: 220_000,
+  // Spec 005.10 Home Assistant plugin translation catalog adds ~6.5 KB:
+  // 221,296 and 186,429 bytes measured.
+  pluginDetail: 226_000,
   dingtalkSetup: 10_000,
-  pluginConnection: 185_000,
+  pluginConnection: 191_000,
   pluginNotificationSettings: 40_000,
   // Beta.19's external account diagnostics and delivery settings are loaded only when a
   // connection declares messaging; the complete measured closure, including plugin controls,
@@ -374,7 +376,8 @@ const lazyBudgets: Record<string, number> = {
   // 40,608 with Messages (#165); 62,814 with the shared Select (#187). Beta.19's
   // external messaging boundary changes the shared plugin graph to 167,241 bytes.
   // v0.1.6 plugin Agent icons and the new plugin catalogs measure 178,407 bytes.
-  pluginSettings: 182_000,
+  // Spec 005.10 Home Assistant plugin translation catalog brings it to 184,861 bytes measured.
+  pluginSettings: 189_000,
   pluginThisMac: 6_000,
   pluginSettingsDetail: 30_000,
   pluginManagement: 40_000,

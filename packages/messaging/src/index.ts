@@ -1039,6 +1039,13 @@ export class AgentMessaging {
     const current = await read();
     if (unchanged(current)) return userTimeZoneView(current);
     const next = merge(current);
+    const nextZone = userTimeZoneView(next).timeZone;
+    const zoneChanged = nextZone !== userTimeZoneView(current).timeZone;
+    // Acquire Level 1 (agent-lifecycle) before Level 2 (agent-files) and Level 4 (routine)
+    // so timezone updates never invert lock order with RoutineService or file reconciliation.
+    if (zoneChanged) {
+      await followMemoryCurationTimeZone(tx, nextZone);
+    }
     if (!current) {
       await pinRoutinesToScheduledZone(tx, (botId, routineId) => this.agentData.writeRoutine(botId, routineId, tx));
     }
@@ -1048,9 +1055,8 @@ export class AgentMessaging {
       update: next,
     });
     const view = userTimeZoneView(row);
-    if (view.timeZone !== userTimeZoneView(current).timeZone) {
+    if (zoneChanged) {
       await followUserTimeZone(tx, view.timeZone);
-      await followMemoryCurationTimeZone(tx, view.timeZone);
     }
     return view;
   }

@@ -16,6 +16,7 @@ import googleMaps from "../google-maps/locales/zh-CN.json";
 import googleSheets from "../google-sheets/locales/zh-CN.json";
 import googleSlides from "../google-slides/locales/zh-CN.json";
 import granola from "../granola/locales/zh-CN.json";
+import homeAssistant from "../home-assistant/locales/zh-CN.json";
 import linear from "../linear/locales/zh-CN.json";
 import notion from "../notion/locales/zh-CN.json";
 import openstreetmap from "../openstreetmap/locales/zh-CN.json";
@@ -48,6 +49,7 @@ export const pluginTranslations: Record<string, Record<string, string>> = {
   "google-sheets": googleSheets,
   "google-slides": googleSlides,
   granola,
+  "home-assistant": homeAssistant,
   linear,
   notion,
   openstreetmap,

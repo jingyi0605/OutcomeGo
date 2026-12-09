@@ -107,7 +107,7 @@ test("Bitwarden detail renders multiple instances, Chinese skill count, and Conn
         busy={null}
         data={data}
         plugin={bitwardenPlugin}
-        onAddAccount={async () => true}
+        onAddAccount={() => {}}
         onAuthenticate={() => {}}
         onCancelAuthentication={() => {}}
         onConfigureToken={() => {}}
