@@ -219,6 +219,29 @@ function callsSinceLastSend(messages: readonly BotMessage[], directTextReply?: b
   return count;
 }
 
+/**
+ * The closing text directly follows a text reply that came after real work, with nothing run in
+ * between: the result is already out, and asking for the text again mostly sends the same news twice.
+ * A bare acknowledgement or an attachment can still leave an answer or a question unsent.
+ */
+export function closesAfterDeliveredReport(messages: readonly BotMessage[]): boolean {
+  const failed = new Set<unknown>();
+  let reported = false;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    if (isInjectedReminder(message)) continue;
+    if (isUserRole(message)) break;
+    if (message.role === "toolResult" && message.isError === true) failed.add(message.toolCallId);
+    for (const call of toolCalls(message).reverse()) {
+      if (!reported) {
+        if (!isTextSend(call) || failed.has(call.id)) return false;
+        reported = true;
+      } else if (!failed.has(call.id) && !OPENING_EXEMPT_TOOLS.has(String(call.name))) return true;
+    }
+  }
+  return false;
+}
+
 /** A text send, or a reaction that went through, acknowledges the turn's real user message. */
 function acknowledgedSinceTurnStart(messages: readonly BotMessage[]): boolean {
   const failed = new Set<unknown>();

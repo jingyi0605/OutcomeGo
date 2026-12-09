@@ -158,6 +158,39 @@ test("text that was already delivered or is the saved result gets no unsent-text
   }
 });
 
+test("closing text after a reply that already reported the work is not asked for again", async () => {
+  const send = (id: string, args: unknown = { content: "Reminder set for 13:00." }, isError = false) =>
+    [call(id, "SendToUser", args), result(id, isError)];
+  const reminder = user("<system_reminder>\nSend a progress note.\n</system_reminder>");
+  const reported = [
+    [...ack, ...task, ...send("report"), closing("Done.")],
+    [...ack, ...task, reminder, ...send("report"), closing("Done.")],
+  ];
+  for (const messages of reported) {
+    const { runtime, active, prompts } = fixture({ sent: 2, messages });
+    await runtime.execute(active, "fixture", []);
+    expect(prompts).toEqual(["turn"]);
+  }
+
+  const stillOwed = [
+    // Only acknowledgements went out: the closing text may be the answer.
+    [...ack, ...send("second"), closing("The answer is 42.")],
+    // A refused call is not work.
+    [call("gate", "Shell"), result("gate", true), ...ack, closing("The answer is 42.")],
+    // An attachment can still be followed by a question.
+    [...ack, ...task, ...send("file", { type: "attachment", url: "file:///workspace/a.xlsx" }), closing("Draft the email too?")],
+    // The last send failed, so nothing reported the result.
+    [...ack, ...task, ...send("failed", { content: "Done." }, true), closing("Done.")],
+    // Work done for an earlier message does not count for the current one.
+    [...ack, ...task, user("and the other one?"), ...send("next"), closing("It is 42.")],
+  ];
+  for (const messages of stillOwed) {
+    const { runtime, active, prompts } = fixture({ sent: 1, messages });
+    await runtime.execute(active, "fixture", []);
+    expect(prompts).toEqual(["turn", UNSENT_TEXT_NUDGE_PROMPT]);
+  }
+});
+
 test("routine runs and cancelled turns get no nudge", async () => {
   for (const variant of ["automation", "cancelled"] as const) {
     const { runtime, active, events, prompts } = fixture({

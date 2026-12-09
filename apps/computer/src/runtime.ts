@@ -66,7 +66,7 @@ import { IdleProviderConnections, InferenceProviderConnections } from "./runtime
 import { untrustedResultsExtension } from "./runtime/untrusted-results";
 import { retryFirstOutputStalls, streamDeadlines, type StreamTimers } from "./runtime/stream-deadlines";
 import { directDynamicToolsExtension } from "./runtime/direct-dynamic-tools";
-import { endsWithUnsentText, enrichUserInfo, outputLimitReminder, owesOutputLimitReminder } from "./runtime/prompt-context";
+import { closesAfterDeliveredReport, endsWithUnsentText, enrichUserInfo, outputLimitReminder, owesOutputLimitReminder } from "./runtime/prompt-context";
 import { endTurnHoldExtension } from "./runtime/end-turn-hold";
 import { backgroundWorkPending } from "./runtime/background-shells";
 import { VoiceNarrator, voiceNarrationExtension } from "./runtime/voice-narration";
@@ -1058,9 +1058,11 @@ export class ComputerRuntime {
       // The loop above only catches a turn that sent nothing, so an acknowledgement hid a lost answer,
       // and a background result wake is never owed a reply. Plain text is not shown to the user, so a
       // turn that still ends on it gets one chance to send it; the model may decline when it is stale.
+      // Not after a reply that already reported the work: small models resend it instead of declining.
       if ((isDeliveryOwed(active.requestSource) && active.sentMessageCount > 0 || active.requestSource === "background-revival") &&
           !active.directTextReply && !active.directTextDeliveryUncertain && settledNormally() &&
-          endsWithUnsentText(session.messages as BotMessage[])) {
+          endsWithUnsentText(session.messages as BotMessage[]) &&
+          !closesAfterDeliveredReport(session.messages as BotMessage[])) {
         await session.prompt(UNSENT_TEXT_NUDGE_PROMPT, { source: "rpc", expandPromptTemplates: false });
         await active.directTextDelivery;
       }
