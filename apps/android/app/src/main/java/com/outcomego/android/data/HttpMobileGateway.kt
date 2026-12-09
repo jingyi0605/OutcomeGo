@@ -341,8 +341,7 @@ class HttpMobileGateway(context: Context) :
 
     override suspend fun download(path: String): String {
         val activeServer = ensureConnected()
-        val bytes = transport.download(activeServer, token, path).requireSuccess().bodyBytes
-        val directory = java.io.File(appContext.cacheDir, "attachments").apply { mkdirs() }
+        val response = transport.download(activeServer, token, path).requireSuccess()
         val cleanPath = path.substringBefore('?')
         val lastSegment = cleanPath.substringAfterLast('/').ifBlank { "attachment" }
         val name = if (lastSegment == "file") {
@@ -351,9 +350,12 @@ class HttpMobileGateway(context: Context) :
         } else {
             lastSegment
         }
-        val file = java.io.File(directory, name)
-        file.writeBytes(bytes)
-        return file.absolutePath
+        return AttachmentCache.write(
+            appContext.cacheDir,
+            name,
+            response.headers["content-disposition"],
+            response.bodyBytes,
+        ).absolutePath
     }
 
     override suspend fun transcribe(uri: String): String {
