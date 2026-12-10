@@ -1,10 +1,11 @@
 import type { ChannelView, ClientSnapshot } from "@outcomego/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { API_BASE } from "../client/http";
 import { api } from "../client/outcomego-api";
 import { activeAgentIdForChannel, restoredActiveChannelId } from "../lib/channel-selection";
 import { measureUntilNextPaint } from "../lib/performance";
 
-const SELECTED_CHANNEL_KEY = "outcomego:selected-channel";
+const SELECTED_CHANNEL_KEY = `outcomego:selected-channel:${API_BASE}`;
 
 export function useChannelSelection(
   snapshot: ClientSnapshot | null,
