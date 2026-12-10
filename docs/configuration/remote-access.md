@@ -75,3 +75,20 @@ Choose **Use my existing HTTPS setup** and enter your public hostname. Point you
 - In **Private network** mode, bot screen ports `6200–6299` are open on your local network. Don't forward them from your router.
 
 After you change the connection, run `outcomego status` to confirm the new URL, then reconnect your apps. If they can't connect, see [troubleshooting](../manage/troubleshooting.md#the-app-cant-connect).
+
+## Calendar apps
+
+OutcomeGo offers two ways to see your schedule in another calendar app. Both use the server URL above, so the address must be reachable from the device that runs the calendar app.
+
+| | Read-only subscription | CalDAV sync account |
+| --- | --- | --- |
+| Address | An `https://…/feed/….ics` link | `https://your-server/caldav/` with a user name and password |
+| Changes made in the calendar app | Never come back | Come back when you turn on **Allow changes from the calendar app** |
+| Works with | Apple Calendar, Google Calendar, Outlook, and others | Apple Calendar, Thunderbird, DAVx5 on Android |
+
+Create either one in **Settings → Calendar** (desktop calendar page, Android and iOS). The address and password are shown once.
+
+- **Google Calendar cannot add a third-party CalDAV account.** Use a read-only subscription there.
+- **Use HTTPS for a sync account.** A CalDAV password is sent with every request. OutcomeGo warns you when the address is plain `http` on a public network.
+- **A reverse proxy in front of the server must pass the CalDAV methods** `PROPFIND`, `REPORT`, `OPTIONS`, `PUT` and `DELETE` on `/caldav/` and `/.well-known/caldav`, with the `Authorization` header and request bodies of at least 256 KB. Proxies that only allow `GET` and `POST` make calendar apps fail to add the account.
+- Repeating events, invitations and attendees are refused when a calendar app tries to create them. Bot tasks only move before they start.
