@@ -657,11 +657,34 @@ fun ProviderSettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 ProviderIcon(provider.icon)
                                 Spacer(Modifier.width(10.dp))
-                                Text(provider.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = SpatialTheme.colors.textPrimary)
+                                Text(
+                                    if (provider.isPoweredByPi) "${provider.name} · Pi Agent" else provider.name,
+                                    Modifier.weight(1f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SpatialTheme.colors.textPrimary,
+                                )
                                 Text(
                                     if (provider.connected) text("Connected", "已连接") else text("Disconnected", "未连接"),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (provider.connected) MaterialTheme.colorScheme.tertiary else SpatialTheme.colors.textSecondary,
+                                )
+                            }
+                            if (provider.isPoweredByPi) {
+                                Text(
+                                    text(
+                                        "Provided by the built-in Pi Agent, not OutcomeGo.",
+                                        "此订阅登录与调用能力由内置 Pi Agent 提供，并非 OutcomeGo 官方服务。",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SpatialTheme.colors.textSecondary,
+                                )
+                            }
+                            provider.authNotices.forEach { notice ->
+                                val linkSuffix = notice.links.joinToString(" ") { "${it.label}: ${it.url}" }
+                                Text(
+                                    if (linkSuffix.isBlank()) notice.message else "${notice.message} $linkSuffix",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SpatialTheme.colors.textSecondary,
                                 )
                             }
                             provider.error?.let { Text(it, color = SpatialTheme.colors.danger, style = MaterialTheme.typography.bodySmall) }

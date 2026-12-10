@@ -393,6 +393,16 @@ data class ServerInferenceCatalog(
         get() = models.firstOrNull { it.recommended } ?: models.firstOrNull()
 }
 
+data class ProviderAuthLink(
+    val label: String,
+    val url: String,
+)
+
+data class ProviderAuthNotice(
+    val message: String,
+    val links: List<ProviderAuthLink> = emptyList(),
+)
+
 data class ProviderConnection(
     val id: String,
     val name: String,
@@ -409,9 +419,15 @@ data class ProviderConnection(
     val custom: Boolean = false,
     /** The mark to show: a name in the provider icon set, chosen by the server. */
     val icon: String? = null,
+    /** External runtime supplying this provider (e.g. "pi"), not OutcomeGo itself. */
+    val poweredBy: String? = null,
+    val authNotices: List<ProviderAuthNotice> = emptyList(),
     val modelStatus: String? = null,
     val modelMessage: String? = null,
-)
+) {
+    val isPoweredByPi: Boolean
+        get() = poweredBy == "pi" || id == "google-ai-ultra"
+}
 
 enum class AuthMode { None, OAuth, ApiKey }
 

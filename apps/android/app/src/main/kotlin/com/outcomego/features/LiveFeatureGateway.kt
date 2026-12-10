@@ -703,7 +703,10 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
     override suspend fun saveProvider(provider: ProviderConnection, apiKey: String?): Result<ProviderConnection> = runCatching {
         if (provider.authMode == AuthMode.OAuth && !provider.connected) {
             val started = client.request(HttpMethod.POST, "/api/v0/inference-providers/${segment(provider.id)}/auth-sessions", buildJsonObject { put("authType", "oauth") })
-            provider.copy(authorizationUrl = started.string("authorizationUrl").ifBlank { null })
+            provider.copy(
+                authorizationUrl = started.string("authorizationUrl").ifBlank { null },
+                authNotices = started.providerAuthNotices(),
+            )
         } else if (!apiKey.isNullOrBlank()) {
             val auth = client.request(HttpMethod.POST, "/api/v0/inference-providers/${segment(provider.id)}/auth-sessions", buildJsonObject { put("authType", "api_key") })
             val sessionId = auth.string("id")
@@ -1268,6 +1271,7 @@ private fun JsonObject.serverInferenceCatalog(): ServerInferenceCatalog {
             authorizationUrl = row.string("authorizationUrl").ifBlank { null },
             custom = row.boolean("custom"),
             icon = row.string("icon").ifBlank { null },
+            poweredBy = row.string("poweredBy").ifBlank { null },
             modelStatus = row.string("modelStatus").ifBlank { null },
             modelMessage = row.string("modelMessage").ifBlank { null },
         )
@@ -1281,6 +1285,20 @@ private fun JsonObject.serverInferenceCatalog(): ServerInferenceCatalog {
 }
 
 private fun JsonObject.authFinished(): Boolean = string("status") in setOf("connected", "failed", "cancelled")
+
+private fun JsonObject.providerAuthNotices(): List<ProviderAuthNotice> =
+    array("notices").mapNotNull { element ->
+        val entry = element.jsonObjectOrNull() ?: return@mapNotNull null
+        val message = entry.string("message").trim()
+        if (message.isBlank()) return@mapNotNull null
+        val links = entry.array("links").mapNotNull { linkEl ->
+            val link = linkEl.jsonObjectOrNull() ?: return@mapNotNull null
+            val url = link.string("url").trim()
+            if (!url.startsWith("https://")) return@mapNotNull null
+            ProviderAuthLink(label = link.string("label").ifBlank { url }, url = url)
+        }
+        ProviderAuthNotice(message = message, links = links)
+    }
 
 private fun JsonObject.providerPreset(): ProviderPreset? {
     val id = string("id")
