@@ -29,6 +29,16 @@ const activeRunStatuses = ["queued", "running"] as const;
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
+/** Who made the change, for the audit event: the owner in the app, or a CalDAV sync account (specs/004.13). */
+export interface ChangeOrigin {
+  source?: "owner" | "calendar_sync";
+  accountName?: string;
+}
+const originPayload = (origin: ChangeOrigin) => ({
+  source: origin.source ?? "owner" as const,
+  ...(origin.source === "calendar_sync" && origin.accountName ? { accountName: origin.accountName } : {}),
+});
+
 /**
  * The owner moves a task that has not started, or sets the goal's deadline (specs/004.10 design §5.5). Neither
  * touches the contract, its hash or any approval: these are dates and an estimate, not scope.
@@ -44,7 +54,7 @@ export class OutcomeScheduleService {
    * A field left out is unchanged and `null` clears it. Moving a held bot task replaces the start it is holding with
    * the same content under a new request ID, so a task moved to a time that has passed starts now, exactly once.
    */
-  async setWorkItemSchedule(outcomeId: string, workItemId: string, input: SetWorkItemScheduleInput, actor: ActorRef): Promise<OutcomeDetail> {
+  async setWorkItemSchedule(outcomeId: string, workItemId: string, input: SetWorkItemScheduleInput, actor: ActorRef, origin: ChangeOrigin = {}): Promise<OutcomeDetail> {
     return outcomeWrite(this.prisma, `outcome-schedule:${outcomeId}`, input.clientRequestId, { workItemId, ...input }, async (tx) => {
       await this.requireOpenOutcome(tx, outcomeId);
       const item = await this.lockWorkItem(tx, outcomeId, workItemId);
@@ -96,7 +106,7 @@ export class OutcomeScheduleService {
           dueAt: iso(next.dueAt),
           estimateMinutes: next.estimateMinutes,
           previous: { scheduledAt: iso(current.scheduledAt), dueAt: iso(current.dueAt), estimateMinutes: current.estimateMinutes },
-          source: "owner",
+          ...originPayload(origin),
         },
       });
       if (item.executorType === "agent" && scheduledChanged) await this.reissueHeldStart(tx, item.id, input.clientRequestId);
@@ -105,7 +115,7 @@ export class OutcomeScheduleService {
   }
 
   /** Sets or clears the goal's deadline. A deadline that has passed is allowed: the goal is simply overdue. */
-  async setOutcomeDue(outcomeId: string, input: SetOutcomeDueInput, actor: ActorRef): Promise<OutcomeDetail> {
+  async setOutcomeDue(outcomeId: string, input: SetOutcomeDueInput, actor: ActorRef, origin: ChangeOrigin = {}): Promise<OutcomeDetail> {
     return outcomeWrite(this.prisma, `outcome-due:${outcomeId}`, input.clientRequestId, input, async (tx) => {
       const outcome = await this.requireOpenOutcome(tx, outcomeId);
       let dueAt: Date | null = null;
@@ -123,7 +133,7 @@ export class OutcomeScheduleService {
         actor,
         ...(revision ? { contractRevision: revision.revision } : {}),
         idempotencyKey: `due:${outcomeId}:${input.clientRequestId}`,
-        payload: { target: "outcome", dueAt: iso(dueAt), previous: { dueAt: iso(outcome.dueAt) }, source: "owner" },
+        payload: { target: "outcome", dueAt: iso(dueAt), previous: { dueAt: iso(outcome.dueAt) }, ...originPayload(origin) },
       });
       return this.outcomes.getInTransaction(tx, outcomeId);
     });
