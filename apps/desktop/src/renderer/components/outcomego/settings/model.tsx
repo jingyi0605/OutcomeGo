@@ -418,7 +418,7 @@ export default function ModelSettings() {
           ) : null}
         </div>
       ) : null}
-      <SettingsHeading>{t("Specialized models")}</SettingsHeading>
+      <SettingsHeading className="mb-3 mt-8">{t("Specialized models")}</SettingsHeading>
       <SettingsGroup>
         <SettingsRow
           stackControl
