@@ -102,6 +102,7 @@ import {
 } from "../dynamic-tool-gateway";
 import { assertGraphicalShellBoundary } from "../graphical-shell-policy";
 import { graphicalGapMs, markGraphicalCallEnd, tracePhases } from "../graphical-timing";
+import { noProgressHint, observeRepeatedPointerAction, resetNoProgress, tripNoProgressBreaker } from "./graphical-completion";
 import {
   NativeToolExecutor,
 } from "../native-tool-executor";
@@ -1210,6 +1211,17 @@ export class RuntimeTools {
     const needsDesktopObservation = active.lastGraphicalSurface !== "computer" &&
       requestedActions.some(action => ["click", "move", "drag", "scroll"].includes(action.action));
     const actions = needsDesktopObservation ? [{ action: "screenshot" as const }] : requestedActions;
+    // A pointer action replaced by an observation did not run, so it does not count as a repeat.
+    const repeat = needsDesktopObservation
+      ? { level: "none" as const, count: 0, action: "" }
+      : observeRepeatedPointerAction(active, requestedActions);
+    if (repeat.level === "abort") {
+      return {
+        content: [{ type: "text" as const, text: tripNoProgressBreaker(active, repeat) }],
+        details: { noProgress: true, repeatCount: repeat.count },
+        terminate: true,
+      };
+    }
     const timing = { gapMs: graphicalGapMs(active.runId) };
     const directory = join(this.workspaceRoot, "shared", "screenshots");
     const path = join(directory, `${active.botId}-computer-${Date.now()}.png`);
@@ -1225,11 +1237,12 @@ export class RuntimeTools {
       });
       return captured;
     }).finally(() => markGraphicalCallEnd(active.runId));
+    active.lastComputerScreenshotPath = path;
     return {
       content: [
         {
           type: "text" as const,
-          text: `${needsDesktopObservation ? "Captured the native desktop before switching coordinate spaces. The requested pointer actions were NOT executed. Read this screenshot, then issue the actions using desktop coordinates; browser viewport coordinates omit the window chrome." : "Computer action ran on the box desktop."}\nScreenshot of the resulting screen saved to ${path}, and if it should be shown to the user, include this file:// path in your report to the parent.`,
+          text: `${needsDesktopObservation ? "Captured the native desktop before switching coordinate spaces. The requested pointer actions were NOT executed. Read this screenshot, then issue the actions using desktop coordinates; browser viewport coordinates omit the window chrome." : "Computer action ran on the box desktop."}\nScreenshot of the resulting screen saved to ${path}, and if it should be shown to the user, include this file:// path in your report to the parent.${repeat.level === "hint" ? `\n\n${noProgressHint(repeat.count)}` : ""}`,
         },
         {
           type: "image" as const,
@@ -1301,6 +1314,7 @@ export class RuntimeTools {
     signal?: AbortSignal,
     callId = toolName
   ): Promise<AgentToolResult<Record<string, unknown>>> {
+    resetNoProgress(active);
     try {
       return await tracePhases("tool.browser", { runId: active.runId, tool: toolName, gapMs: graphicalGapMs(active.runId) }, async (timer) => {
         const queuedAt = performance.now();

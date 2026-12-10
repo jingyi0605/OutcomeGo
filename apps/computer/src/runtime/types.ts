@@ -123,6 +123,12 @@ export interface ActiveTurn {
   /** computerUse only: failure classes of the current run of failed calls. */
   toolFailureStreak?: string[];
   toolFailureBreakerTripped?: boolean;
+  /** computerUse only: the pointer action repeated back to back, and how many times so far. */
+  noProgressStreak?: { signature: string; count: number };
+  /** computerUse only: set when the same pointer action ran too many times in a row and the worker was stopped. */
+  noProgressBreakerTripped?: { count: number; action: string; screenshotPath?: string };
+  /** computerUse only: file path of the screenshot the latest Computer call saved. */
+  lastComputerScreenshotPath?: string;
   lastAgentMessage?: { id: string; text: string };
   outputLimitReminded?: boolean;
   /** The low-disk episode this main-agent turn tells the bot about, and whether it went out. */
