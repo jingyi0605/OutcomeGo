@@ -36,6 +36,8 @@ import com.outcomego.android.navigation.DeepLinkRouter
 import com.outcomego.features.AccountMemoryState
 import com.outcomego.features.AppSettings
 import com.outcomego.features.Attachment
+import com.outcomego.features.NewCalendarSubscription
+import com.outcomego.features.NewCalendarSyncAccount
 import com.outcomego.features.AttachmentState
 import com.outcomego.features.CHANNEL_LIBRARY_PIN_LIMIT
 import com.outcomego.features.ChannelLibraryItem
@@ -1491,6 +1493,16 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     suspend fun loadImageGeneration(catalog: Boolean) = activeFeatureGateway.loadImageGeneration(catalog)
+
+    suspend fun calendarSupported(): Boolean = activeFeatureGateway.loadCalendarSettings().getOrNull() != null
+    suspend fun loadCalendarSettings() = activeFeatureGateway.loadCalendarSettings()
+    suspend fun createCalendarSubscription(input: NewCalendarSubscription) = activeFeatureGateway.createCalendarSubscription(input)
+    suspend fun rotateCalendarSubscription(id: String) = activeFeatureGateway.rotateCalendarSubscription(id)
+    suspend fun revokeCalendarSubscription(id: String) = activeFeatureGateway.revokeCalendarSubscription(id)
+    suspend fun createCalendarSyncAccount(input: NewCalendarSyncAccount) = activeFeatureGateway.createCalendarSyncAccount(input)
+    suspend fun setCalendarSyncAccountWritable(id: String, writable: Boolean) = activeFeatureGateway.setCalendarSyncAccountWritable(id, writable)
+    suspend fun rotateCalendarSyncAccount(id: String) = activeFeatureGateway.rotateCalendarSyncAccount(id)
+    suspend fun revokeCalendarSyncAccount(id: String) = activeFeatureGateway.revokeCalendarSyncAccount(id)
 
     suspend fun saveImageGeneration(settings: ImageGenerationSettings) = activeFeatureGateway.saveImageGeneration(settings)
 

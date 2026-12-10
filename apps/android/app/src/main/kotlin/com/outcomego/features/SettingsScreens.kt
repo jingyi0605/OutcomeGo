@@ -103,9 +103,14 @@ fun SettingsScreen(
     onAccount: () -> Unit,
     onPlugins: () -> Unit,
     onSidebar: () -> Unit,
+    /** True when this server offers calendar subscriptions; an older server keeps the entry hidden. */
+    calendarSupported: suspend () -> Boolean = { false },
+    onCalendar: () -> Unit = {},
 ) {
     val haptic = LocalAppHaptics.current
     val settingsScope = rememberCoroutineScope()
+    var calendarAvailable by remember(server) { mutableStateOf(false) }
+    LaunchedEffect(server) { calendarAvailable = calendarSupported() }
     var confirmSignOut by remember { mutableStateOf(false) }
     var streamEnabled by remember(server) { mutableStateOf<Boolean?>(null) }
     var streamSettingBusy by remember(server) { mutableStateOf(false) }
@@ -272,6 +277,16 @@ fun SettingsScreen(
                             text("Plugins", "插件"),
                             text("Tools and skills for OutcomeGo", "OutcomeGo 的工具和技能"),
                             onPlugins,
+                        )
+                    }
+                }
+
+                if (calendarAvailable) item {
+                    SettingsGroup {
+                        SettingsActionRow(
+                            text("Calendar", "日历"),
+                            text("Subscriptions and sync accounts for calendar apps", "供日历应用使用的订阅和同步账号"),
+                            onCalendar,
                         )
                     }
                 }

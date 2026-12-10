@@ -798,6 +798,69 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
         }
     }.onFailure { if (it is CancellationException) throw it }
 
+    override suspend fun loadCalendarSettings(): Result<CalendarSettingsState?> = runCatching {
+        // Newer servers say what they offer; an older one has no such route, and then only the feed list can tell.
+        val capabilities = try {
+            client.request(HttpMethod.GET, CALENDAR_CAPABILITIES_PATH)
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+        val syncAccounts = capabilities?.boolean("syncAccounts") == true
+        if (capabilities != null && !capabilities.boolean("feeds", true) && !syncAccounts) return@runCatching null
+        val subscriptions = try {
+            client.request(HttpMethod.GET, CALENDAR_FEEDS_PATH).array("items").mapNotNull { it.jsonObjectOrNull()?.calendarSubscription() }
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404 && !syncAccounts) return@runCatching null
+            if (error.error.status == 404) emptyList() else throw error
+        }
+        CalendarSettingsState(
+            subscriptions,
+            if (syncAccounts) client.request(HttpMethod.GET, CALENDAR_SYNC_ACCOUNTS_PATH).array("items").mapNotNull { it.jsonObjectOrNull()?.calendarSyncAccount() } else null,
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun createCalendarSubscription(input: NewCalendarSubscription): Result<CreatedCalendarSubscription> = runCatching {
+        val body = buildJsonObject {
+            put("name", input.name)
+            put("kinds", JsonArray(input.kinds.map(::JsonPrimitive)))
+            put("includeLinks", input.includeLinks)
+        }
+        client.request(HttpMethod.POST, CALENDAR_FEEDS_PATH, body).createdCalendarSubscription()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun rotateCalendarSubscription(id: String): Result<CreatedCalendarSubscription> = runCatching {
+        client.request(HttpMethod.POST, "$CALENDAR_FEEDS_PATH/${segment(id)}/rotate").createdCalendarSubscription()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun revokeCalendarSubscription(id: String): Result<Unit> = runCatching {
+        client.request(HttpMethod.DELETE, "$CALENDAR_FEEDS_PATH/${segment(id)}")
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun createCalendarSyncAccount(input: NewCalendarSyncAccount): Result<CreatedCalendarSyncAccount> = runCatching {
+        val body = buildJsonObject {
+            put("name", input.name)
+            put("kinds", JsonArray(input.kinds.map(::JsonPrimitive)))
+            put("includeTasks", input.includeTasks)
+            put("writable", input.writable)
+        }
+        client.request(HttpMethod.POST, CALENDAR_SYNC_ACCOUNTS_PATH, body).createdCalendarSyncAccount()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun setCalendarSyncAccountWritable(id: String, writable: Boolean): Result<CalendarSyncAccount> = runCatching {
+        val body = buildJsonObject { put("writable", writable) }
+        requireNotNull(client.request(HttpMethod.PATCH, "$CALENDAR_SYNC_ACCOUNTS_PATH/${segment(id)}", body).calendarSyncAccount())
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun rotateCalendarSyncAccount(id: String): Result<CreatedCalendarSyncAccount> = runCatching {
+        client.request(HttpMethod.POST, "$CALENDAR_SYNC_ACCOUNTS_PATH/${segment(id)}/rotate").createdCalendarSyncAccount()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun revokeCalendarSyncAccount(id: String): Result<Unit> = runCatching {
+        client.request(HttpMethod.DELETE, "$CALENDAR_SYNC_ACCOUNTS_PATH/${segment(id)}")
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
     override suspend fun loadServerRelease(): Result<com.outcomego.platform.ServerRelease> = runCatching {
         client.request(HttpMethod.GET, "/api/v0/system/version").serverRelease()
     }.onFailure { if (it is CancellationException) throw it }
@@ -1225,6 +1288,28 @@ private fun JsonObject.providerPreset(): ProviderPreset? {
     val endpoints = objectAt("endpoints").mapNotNull { (api, url) -> url.jsonPrimitive.contentOrNull?.let { api to it } }.toMap()
     return ProviderPreset(id, string("name").ifBlank { id }, string("group"), endpoints, string("keysUrl").ifBlank { null }, boolean("noKey"), boolean("keyOptional"), string("note").ifBlank { null }, string("icon").ifBlank { null })
 }
+
+private const val CALENDAR_CAPABILITIES_PATH = "/api/calendar/capabilities"
+private const val CALENDAR_FEEDS_PATH = "/api/calendar/feeds"
+private const val CALENDAR_SYNC_ACCOUNTS_PATH = "/api/calendar/sync-accounts"
+
+private fun JsonObject.stringList(name: String): List<String> = array(name).mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+private fun JsonObject.calendarSubscription() = CalendarSubscription(
+    id = string("id"), name = string("name"), kinds = stringList("kinds"),
+    includeLinks = boolean("includeLinks"), lastUsedAt = nullableString("lastUsedAt"),
+)
+
+private fun JsonObject.calendarSyncAccount() = CalendarSyncAccount(
+    id = string("id"), name = string("name"), kinds = stringList("kinds"), includeTasks = boolean("includeTasks"),
+    writable = boolean("writable"), includeLinks = boolean("includeLinks"), lastUsedAt = nullableString("lastUsedAt"),
+)
+
+private fun JsonObject.createdCalendarSubscription() = CreatedCalendarSubscription(calendarSubscription(), string("url"))
+
+private fun JsonObject.createdCalendarSyncAccount() = CreatedCalendarSyncAccount(
+    calendarSyncAccount(), string("serverUrl"), string("username"), string("password"), boolean("insecureTransport"),
+)
 
 private fun JsonObject.webProviders(): WebProvidersState = WebProvidersState(webTool("search"), webTool("fetch"))
 private fun JsonObject.webTool(name: String): List<WebProvider> {
