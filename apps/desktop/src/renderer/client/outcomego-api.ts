@@ -8,6 +8,7 @@ import type { RecoveryState } from "../components/outcomego/outcomes/inbox/recov
 import { createOutcomeGoClient } from "@outcomego/client-core";
 import { authHeaders, getDesktopMachineId } from "./auth";
 import { API_BASE, desktopTransportOptions } from "./http";
+import { createCalendarSyncApi } from "./calendar-sync-api";
 import { request } from "./http";
 import type {
   VoiceSessionCreateInput,
@@ -52,6 +53,7 @@ export const api = {
     revoke: (id: string) => request(`/api/calendar/feeds/${encodeURIComponent(id)}`, { method: "DELETE" }),
     rotate: (id: string) => request<CreatedCalendarFeed>(`/api/calendar/feeds/${encodeURIComponent(id)}/rotate`, { method: "POST" }),
   },
+  calendarSync: createCalendarSyncApi(request),
   externalCalendar: {
     calendars: (connectionId: string) => request<ExternalCalendarListResponse>(`/api/schedule/external/calendars?connectionId=${encodeURIComponent(connectionId)}`),
     events: (input: { connectionId: string; calendarId: string; from: string; to: string; busyOnly: boolean }) => {
