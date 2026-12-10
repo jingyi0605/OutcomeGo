@@ -8,6 +8,7 @@ import { I18nProvider } from "../../src/renderer/lib/i18n";
 import { ChatBranchNavigation, WorkThreadNavigation } from "../../src/renderer/lib/work-thread-navigation";
 import "../../src/renderer/styles.css";
 import { Inspector } from "../../src/renderer/components/outcomego/inspector";
+import { API_BASE } from "../../src/renderer/client/http";
 import { api } from "../../src/renderer/client/outcomego-api";
 import { Sidebar } from "../../src/renderer/components/outcomego/sidebar";
 import { TooltipProvider } from "../../src/renderer/components/ui/tooltip";
@@ -47,7 +48,7 @@ if (workThreads) {
 }
 const count = Number(params.get("count") ?? 40);
 localStorage.setItem(
-  "outcomego:sidebar-preferences",
+  `outcomego:sidebar-preferences:${API_BASE}`,
   JSON.stringify({
     ...emptySidebarPreferences(),
     unreadIds: params.has("read") ? [] : ["channel-2", `channel-${count - 2}`],

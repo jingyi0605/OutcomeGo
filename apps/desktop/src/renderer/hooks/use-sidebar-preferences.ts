@@ -19,9 +19,14 @@ import {
   type SidebarSectionPreference,
 } from "@outcomego/contracts/client-preferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { API_BASE } from "../client/http";
 import { api } from "../client/outcomego-api";
 
-const STORAGE_KEY = "outcomego:sidebar-preferences";
+// The local copy is a cache of one server's layout, so it is keyed by that server. A shared key
+// would show the previous server's sections after switching and, worse, get pushed to a new
+// server that has no layout yet (see resolveSidebarSync).
+const LEGACY_STORAGE_KEY = "outcomego:sidebar-preferences";
+const STORAGE_KEY = `${LEGACY_STORAGE_KEY}:${API_BASE}`;
 const REMOTE_SAVE_DELAY_MS = 250;
 const REMOTE_PULL_INTERVAL_MS = 30_000;
 
@@ -34,6 +39,12 @@ export type { SidebarPreferences } from "@outcomego/contracts/client-preferences
 const EMPTY_PREFERENCES = emptySidebarPreferences();
 
 function readPreferences(input?: unknown): SidebarPreferences {
+  try {
+    // The unscoped key may hold any server's layout; drop it rather than guess which one.
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // Storage cleanup is best effort.
+  }
   try {
     const value =
       input === undefined
