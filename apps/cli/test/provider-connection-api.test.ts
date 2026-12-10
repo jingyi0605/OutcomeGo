@@ -103,6 +103,28 @@ describe("provider connection transport", () => {
     expect(() =>
       parseAuthSession({ ...authView(), authorizationUrl: { secret: "value" } })
     ).toThrow("invalid data");
+    expect(
+      parseAuthSession({
+        ...authView(),
+        providerId: "google-ai-ultra",
+        notices: [
+          {
+            message: "Follows Google Unpaid Services terms.",
+            links: [
+              { label: "Unpaid Services terms", url: "https://ai.google.dev/gemini-api/terms#unpaid-services" },
+              { label: "Bad", url: "http://insecure.invalid" },
+            ],
+          },
+        ],
+      }).notices
+    ).toEqual([
+      {
+        message: "Follows Google Unpaid Services terms.",
+        links: [
+          { label: "Unpaid Services terms", url: "https://ai.google.dev/gemini-api/terms#unpaid-services" },
+        ],
+      },
+    ]);
   });
   test("imports Claude credentials from its config file over stdin, then verifies storage", async () => {
     const calls: Array<{ args: readonly string[]; input?: string }> = [];

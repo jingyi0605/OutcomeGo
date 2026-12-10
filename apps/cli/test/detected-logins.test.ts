@@ -198,4 +198,50 @@ describe("detected vendor sign-ins", () => {
     ).toBe("claude-refresh-secret");
     expect(detectReusableLogins({ home: home(), env: {}, platform: "linux" })).toEqual([]);
   });
+
+  test("reads Google AI Ultra credentials with DPoP key from local Pi Agent auth.json and rejects incomplete keys", () => {
+    const directory = home();
+    mkdirSync(join(directory, ".pi", "agent"), { recursive: true });
+    writeFileSync(
+      join(directory, ".pi", "agent", "auth.json"),
+      JSON.stringify({
+        "google-ai-ultra": {
+          type: "oauth",
+          access: "google-access",
+          refresh: "google-refresh",
+          expires: 99,
+        },
+      })
+    );
+    expect(readReusableCredential("google-ai-ultra", { home: directory, env: {} })).toBeNull();
+    expect(detectReusableLogins({ home: directory, env: {}, platform: "linux" })).toEqual([]);
+
+    writeFileSync(
+      join(directory, ".pi", "agent", "auth.json"),
+      JSON.stringify({
+        "google-ai-ultra": {
+          type: "oauth",
+          access: "google-access",
+          refresh: "google-refresh",
+          expires: 99,
+          dpopKey: { kty: "EC", crv: "P-256", x: "x1", y: "y1", d: "d1" },
+          dpopNonce: "nonce-1",
+        },
+      })
+    );
+    expect(readReusableCredential("google-ai-ultra", { home: directory, env: {} })).toEqual({
+      credential: {
+        type: "oauth",
+        access: "google-access",
+        refresh: "google-refresh",
+        expires: 99,
+        dpopKey: { kty: "EC", crv: "P-256", x: "x1", y: "y1", d: "d1" },
+        dpopNonce: "nonce-1",
+      },
+      source: "Pi Agent (~/.pi/agent/auth.json)",
+    });
+    expect(detectReusableLogins({ home: directory, env: {}, platform: "linux" })).toEqual([
+      { provider: "google-ai-ultra", source: "Pi Agent (~/.pi/agent/auth.json)" },
+    ]);
+  });
 });

@@ -10,6 +10,7 @@ export type ModelProvider = {
   modelStatus?: string;
   modelMessage?: string;
   custom?: boolean;
+  poweredBy?: "pi";
   authType?: "oauth" | "api_key" | null;
   authMethods: Array<{ type: "oauth" | "api_key"; label: string; subscription: boolean }>;
 };
@@ -133,6 +134,7 @@ export const createModelSettingsAPI = (paths: InstallationPaths): ModelSettingsA
         modelStatus: typeof value.modelStatus === "string" ? value.modelStatus : undefined,
         modelMessage: typeof value.modelMessage === "string" ? value.modelMessage : undefined,
         custom: typeof value.custom === "boolean" ? value.custom : undefined,
+        poweredBy: value.poweredBy === "pi" ? "pi" : undefined,
         authType:
           value.authType === "oauth" || value.authType === "api_key" ? value.authType : null,
         authMethods: value.authMethods.flatMap((method) =>

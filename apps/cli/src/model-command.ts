@@ -40,7 +40,11 @@ export const modelCommand = async (paths: InstallationPaths): Promise<void> => {
         paths,
         new SystemCommandRunner(),
         outcome.connectProvider,
-        outcome.authType ?? (outcome.connectProvider === "openai-codex" ? "oauth" : "api_key")
+        outcome.authType ??
+          (outcome.connectProvider === "openai-codex" ||
+          outcome.connectProvider === "google-ai-ultra"
+            ? "oauth"
+            : "api_key")
       );
       cancelled = result === "cancelled";
     } catch (cause) {

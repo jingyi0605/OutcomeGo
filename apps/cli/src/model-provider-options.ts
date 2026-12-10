@@ -18,7 +18,11 @@ export const PROVIDER_GROUPS = [
 ] as const;
 
 /** The plan people pay for ("ChatGPT", "Claude") instead of the runtime's name, as in the apps. */
-const PLAN_NAMES: Record<string, string> = { "openai-codex": "ChatGPT", "claude-code": "Claude" };
+const PLAN_NAMES: Record<string, string> = {
+  "openai-codex": "ChatGPT",
+  "claude-code": "Claude",
+  "google-ai-ultra": "Google AI Ultra",
+};
 export const providerDisplayName = (provider: { id: string; name: string }): string =>
   PLAN_NAMES[provider.id] ?? provider.name;
 
@@ -63,11 +67,13 @@ export const modelProviderOptions = (providers: ModelProvider[]): ProviderOption
               ? "Add API key"
               : "Connect",
         detail: subscription
-          ? provider.id === "claude-code"
-            ? "Claude sign-in"
-            : provider.id === "openai-codex"
-              ? "ChatGPT sign-in"
-              : method!.label
+          ? provider.poweredBy === "pi" || provider.id === "google-ai-ultra"
+            ? "Provided by Pi Agent, not OutcomeGo"
+            : provider.id === "claude-code"
+              ? "Claude sign-in"
+              : provider.id === "openai-codex"
+                ? "ChatGPT sign-in"
+                : method!.label
           : method?.type === "api_key"
             ? "API key access"
             : "Provider connection",
