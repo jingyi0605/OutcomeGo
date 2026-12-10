@@ -71,7 +71,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      "/api": { target: process.env.OUTCOMEGO_SERVER_URL ?? "http://127.0.0.1:8787", ws: true },
+      "/api": { target: process.env.OUTCOMEGO_SERVER_URL ?? "http://127.0.0.1:8787", ws: true, changeOrigin: true },
     },
   },
   // These parsers load inside one-shot preview workers. Discovering them on the
