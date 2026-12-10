@@ -18,6 +18,7 @@ const fakePrisma = (legacy: Array<Record<string, unknown>>) => {
   const deleted: string[] = [];
   const savedSkill = {
     findFirst: async () => null,
+    findMany: async () => [...saved.values()].map((skill) => ({ id: `id-${skill.slug}`, ...skill })),
     count: async () => saved.size,
     upsert: async ({ create }: { create: Record<string, unknown> }) => {
       saved.set(create.slug as string, create);

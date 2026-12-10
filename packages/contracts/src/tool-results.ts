@@ -135,10 +135,14 @@ export function renderControlResult(
       ].join("\n");
     }
     if (result.target === "settings" && result.updated) return settingsText();
-    if (result.target === "skill")
-      return result.deleted
-        ? `Deleted skill ${result.id}.`
-        : `${args.id ? "Updated" : "Saved"} skill "${result.name}" (id ${result.id}).`;
+    if (result.target === "skill") {
+      if (result.deleted) return `Deleted skill ${result.id}.`;
+      const saved = `${args.id ? "Updated" : "Saved"} skill "${result.name}" (id ${result.id}).`;
+      const similar: { id: string; name: string }[] = Array.isArray(result.similar) ? result.similar : [];
+      if (!similar.length) return saved;
+      const list = similar.map((skill) => `"${skill.name}" (id ${skill.id})`).join(", ");
+      return `${saved}\nSimilar skills already exist: ${list}. If one of them covers the same task, Read it, merge this content into it with write and its id, then delete the copy you just saved (confirm with the user before deleting). Keep both only if they are genuinely different tasks.`;
+    }
     if (result.target === "channel" && result.disconnected)
       return `Disconnected ${result.platform}. The connector closes the live connection within a few seconds.`;
     if (result.target === "avatar" && result.updated)

@@ -6,7 +6,7 @@ import {
   type PluginSkillInput,
 } from "@outcomego/contracts";
 import type { Prisma, PrismaClient } from "@outcomego/db";
-import type { AgentDataStore } from "@outcomego/messaging";
+import { DuplicateSkillError, type AgentDataStore } from "@outcomego/messaging";
 import { Effect } from "effect";
 import {
   environmentFields,
@@ -713,6 +713,8 @@ export class PluginManagement {
         if (error instanceof Error && error.message === "Skill not found")
           throw new ApiError(404, "skill_not_found", "That skill no longer exists");
         if (error instanceof ApiError) throw error;
+        if (error instanceof DuplicateSkillError)
+          throw new ApiError(409, "skill_name_taken", `A skill named "${error.existing.name}" already exists. Edit that skill instead, or choose another name.`);
         throw new ApiError(400, "skill_invalid", error instanceof Error ? error.message : "Invalid skill");
       }
     });

@@ -73,6 +73,16 @@ databaseTest("each state tool updates its fixed target and names itself in error
     expect(await call("UpdateSkill", { action: "write", id: "no-such-skill", name: "x", description: "y", body: "z" })).toMatchObject({
       refused: 'no skill with id "no-such-skill" exists, or the new fields were invalid. Managed and plugin skills cannot be edited.',
     });
+    // The library holds one skill per name: a second create is refused with the id to rewrite, in any casing.
+    const duplicate = await call("UpdateSkill", { action: "write", name: skillName.toUpperCase(), description: "Use this when testing again.", body: "2. Test." });
+    expect(duplicate).toMatchObject({ target: "skill", action: "write" });
+    expect(String(duplicate.refused)).toContain("already exists");
+    expect(String(duplicate.refused)).toMatch(/\(id "[^"]+"\)/);
+    // Rewriting by id is how the existing skill is updated, and it keeps its id.
+    expect(await call("UpdateSkill", { action: "write", id: skill.id, name: skillName, description: "Use this when testing.", body: "1. Test, rewritten." })).toMatchObject({
+      saved: true,
+      id: skill.id,
+    });
     expect(await call("UpdateSkill", { action: "delete", id: skill.id })).toMatchObject({ target: "skill", deleted: true });
     expect(await call("UpdateSkill", { action: "delete", id: skill.id })).toMatchObject({
       refused: `no skill with id "${skill.id}" exists, or it is a managed or plugin skill, which cannot be deleted.`,

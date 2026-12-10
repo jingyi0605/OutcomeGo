@@ -21,6 +21,7 @@ import { BotIdentityService } from "./services/bot-identity";
 import {
   appendAgentTimelineEvent,
   automationContextRunId,
+  DuplicateSkillError,
   isMemoryCurationRun,
   lockAgentLifecycle,
   type AgentDataStore,
@@ -451,15 +452,26 @@ export class DurableStateService {
         : missing);
     const saved = await this.agentData.writeSkill(botId, { id: input.id, name, description, body }).catch((error: unknown) => {
       if (error instanceof Error && error.message === "Skill not found") return null;
+      if (error instanceof DuplicateSkillError)
+        return {
+          duplicate: error.existing,
+        };
       throw error;
     });
     if (!saved) return refused("skill", "write", missing);
+    if ("duplicate" in saved)
+      return refused(
+        "skill",
+        "write",
+        `a skill named "${saved.duplicate.name}" already exists (id "${saved.duplicate.slug}"), so nothing was saved. Skills are one shared library and must not be duplicated. To update it, Read its SKILL.md and call write again with id "${saved.duplicate.slug}" and the full new content. Only if this is genuinely a different skill, choose a clearly different name.`
+      );
     return {
       target: "skill",
       action: "write",
       id: saved.id,
       name: saved.name,
       saved: true,
+      ...(saved.similar.length ? { similar: saved.similar } : {}),
     };
   }
 
