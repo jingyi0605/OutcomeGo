@@ -18,6 +18,7 @@ import { normalizeFormDomain, formFieldIsSecret, type UserForm, type UserFormFie
 import type { FormPageBinding } from "../user-form-host";
 import { onSite, webHost, type BoxHelpPage } from "../box-help-page";
 import { redactSecrets } from "@outcomego/shell-jobs";
+import { startPhaseTimer } from "../graphical-timing";
 
 type JsonObject = Record<string, unknown>;
 const textResult = (
@@ -950,7 +951,8 @@ export class BrowserUseSession {
         return attempt();
       }
     };
-    if (process.platform !== "linux") return capture();
+    const timer = startPhaseTimer("browser.screenshot", { fullPage, element: Boolean(target) });
+    if (process.platform !== "linux") return timer.measure("capture", capture).finally(() => timer.finish());
     // Keep Linux Chromium delivering compositor frames while a leased tab is
     // captured, without activating it. Use a separate CDP session so existing
     // screencast clients are untouched. Frames are discarded; only the masked
@@ -964,21 +966,24 @@ export class BrowserUseSession {
       if (finished) void session.detach().catch(() => {});
     }).catch(() => {});
     try {
-      rendering = await bounded(pending, "session setup");
+      rendering = await timer.measure("cdpSession", () => bounded(pending, "session setup"));
       const session = rendering;
       session.on("Page.screencastFrame", event => {
         void session.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
       });
-      await bounded(session.send("Page.startScreencast", { format: "jpeg", quality: 1 }), "render setup");
-      return await capture();
+      await timer.measure("startScreencast", () => bounded(session.send("Page.startScreencast", { format: "jpeg", quality: 1 }), "render setup"));
+      return await timer.measure("capture", capture);
     } finally {
       finished = true;
       if (rendering) {
         // Cleanup must not hide a successful capture or prevent a timeout from
         // reaching the agent, which needs the result to select a fallback.
-        await bounded(rendering.send("Page.stopScreencast"), "render cleanup", Math.min(timeoutMs, 1_000), false).catch(() => {});
-        await bounded(rendering.detach(), "session cleanup", Math.min(timeoutMs, 1_000), false).catch(() => {});
+        await timer.measure("cleanup", async () => {
+          await bounded(rendering!.send("Page.stopScreencast"), "render cleanup", Math.min(timeoutMs, 1_000), false).catch(() => {});
+          await bounded(rendering!.detach(), "session cleanup", Math.min(timeoutMs, 1_000), false).catch(() => {});
+        });
       }
+      timer.finish();
     }
   }
 

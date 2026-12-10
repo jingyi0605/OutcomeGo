@@ -6,6 +6,7 @@ import gif from "@jimp/js-gif";
 import tiff from "@jimp/js-tiff";
 import { methods as resize } from "@jimp/plugin-resize";
 import type { RuntimeImage } from "./types";
+import { graphicalTimingEnabled } from "../graphical-timing";
 
 const Jimp = createJimp({ formats: [png, jpeg, bmp, msBmp, gif, tiff], plugins: [resize] });
 export const MODEL_IMAGE_BYTE_TARGET = 1024 * 1024;
@@ -120,7 +121,15 @@ export const resizeImageForModel = async (
 /** Invalid bytes must never become a durable, repeatedly rejected model image. */
 export const boundToolImage = async (bytes: Buffer, mimeType: string, preserveDimensions = false): Promise<RuntimeImage | { type: "text"; text: string }> => {
   try {
+    const startedAt = performance.now();
     const result = await resizeImageForModel(bytes, { webpWithoutCodec: "passthrough", preserveDimensions });
+    if (graphicalTimingEnabled()) {
+      console.info(JSON.stringify({
+        event: "graphical.timing", kind: "image.bound", preserveDimensions,
+        totalMs: Math.round((performance.now() - startedAt) * 10) / 10,
+        inBytes: bytes.length, outBytes: result.data.length, inMime: mimeType, outMime: result.mimeType,
+      }));
+    }
     return { type: "image", data: result.data.toString("base64"), mimeType: result.mimeType };
   } catch {
     return { type: "text", text: `[image omitted: failed to process ${bytes.length} bytes (${mimeType})]` };

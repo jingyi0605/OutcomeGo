@@ -101,6 +101,7 @@ import {
   decodeDynamicArguments,
 } from "../dynamic-tool-gateway";
 import { assertGraphicalShellBoundary } from "../graphical-shell-policy";
+import { graphicalGapMs, markGraphicalCallEnd, tracePhases } from "../graphical-timing";
 import {
   NativeToolExecutor,
 } from "../native-tool-executor";
@@ -1137,9 +1138,11 @@ export class RuntimeTools {
       };
     }
     if (tool === SCREENSHOT_TOOL.name) {
-      const frame = await this.screens.screenshot(active.botId, active.cwd, signal).catch((error) => {
+      const frame = await tracePhases("tool.screenshot", { runId: active.runId, gapMs: graphicalGapMs(active.runId) }, () =>
+        this.screens.screenshot(active.botId, active.cwd, signal)
+      ).catch((error) => {
         throw signal?.aborted ? error : new Error(`Screenshot failed: ${error instanceof Error ? error.message : String(error)}`);
-      });
+      }).finally(() => markGraphicalCallEnd(active.runId));
       const directory = join(this.workspaceRoot, "shared", "screenshots");
       await mkdir(directory, { recursive: true });
       const path = join(directory, `${active.botId}-${Date.now()}.png`);
@@ -1207,15 +1210,21 @@ export class RuntimeTools {
     const needsDesktopObservation = active.lastGraphicalSurface !== "computer" &&
       requestedActions.some(action => ["click", "move", "drag", "scroll"].includes(action.action));
     const actions = needsDesktopObservation ? [{ action: "screenshot" as const }] : requestedActions;
-    const frame = await this.screens.actComputerUse(active.screenBotId, active.cwd, actions, signal).catch((error) => {
-      throw signal?.aborted ? error : new Error(`Computer action failed: ${error instanceof Error ? error.message : String(error)}`);
-    });
-    signal?.throwIfAborted();
-    active.lastGraphicalSurface = "computer";
+    const timing = { gapMs: graphicalGapMs(active.runId) };
     const directory = join(this.workspaceRoot, "shared", "screenshots");
-    await mkdir(directory, { recursive: true });
     const path = join(directory, `${active.botId}-computer-${Date.now()}.png`);
-    await writeFile(path, frame, { mode: 0o644 });
+    const frame = await tracePhases("tool.computer", { runId: active.runId, ...timing, observationOnly: needsDesktopObservation }, async (timer) => {
+      const captured = await timer.measure("broker", () => this.screens.actComputerUse(active.screenBotId, active.cwd, actions, signal)).catch((error) => {
+        throw signal?.aborted ? error : new Error(`Computer action failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      signal?.throwIfAborted();
+      active.lastGraphicalSurface = "computer";
+      await timer.measure("saveFile", async () => {
+        await mkdir(directory, { recursive: true });
+        await writeFile(path, captured, { mode: 0o644 });
+      });
+      return captured;
+    }).finally(() => markGraphicalCallEnd(active.runId));
     return {
       content: [
         {
@@ -1293,23 +1302,27 @@ export class RuntimeTools {
     callId = toolName
   ): Promise<AgentToolResult<Record<string, unknown>>> {
     try {
-      return await this.screens.withAgentBrowserInput(active.screenBotId, active.cwd, async (controlSignal) => {
-        const combined = signal && controlSignal ? AbortSignal.any([signal, controlSignal]) : signal ?? controlSignal;
-        combined?.throwIfAborted();
-        const browser = await this.browserSession(active);
-        combined?.throwIfAborted();
-        this.browserUseSessions.set(active.botId, browser);
-        this.browserSessionScreens.set(active.botId, active.screenBotId);
-        browser.configureUploads(this.workspaceRoot, [this.agentDir]);
-        browser.registerPrivateValues([...(this.privateBrowserValues.get(active.screenBotId) ?? [])]);
-        const resolvedArgs = this.resolveBitwardenBrowserArguments(active, toolName, args);
-        const result = await browser.execute(toolName, resolvedArgs, combined);
-        // Some browser commands cannot cancel midway. Drain them before granting human input,
-        // and report the interruption even if the underlying command completed successfully.
-        combined?.throwIfAborted();
-        active.lastGraphicalSurface = "browser";
-        return result;
-      });
+      return await tracePhases("tool.browser", { runId: active.runId, tool: toolName, gapMs: graphicalGapMs(active.runId) }, async (timer) => {
+        const queuedAt = performance.now();
+        return this.screens.withAgentBrowserInput(active.screenBotId, active.cwd, async (controlSignal) => {
+          timer.note("readyAndQueueMs", Math.round((performance.now() - queuedAt) * 10) / 10);
+          const combined = signal && controlSignal ? AbortSignal.any([signal, controlSignal]) : signal ?? controlSignal;
+          combined?.throwIfAborted();
+          const browser = await timer.measure("connect", () => this.browserSession(active));
+          combined?.throwIfAborted();
+          this.browserUseSessions.set(active.botId, browser);
+          this.browserSessionScreens.set(active.botId, active.screenBotId);
+          browser.configureUploads(this.workspaceRoot, [this.agentDir]);
+          browser.registerPrivateValues([...(this.privateBrowserValues.get(active.screenBotId) ?? [])]);
+          const resolvedArgs = this.resolveBitwardenBrowserArguments(active, toolName, args);
+          const result = await timer.measure("execute", () => browser.execute(toolName, resolvedArgs, combined));
+          // Some browser commands cannot cancel midway. Drain them before granting human input,
+          // and report the interruption even if the underlying command completed successfully.
+          combined?.throwIfAborted();
+          active.lastGraphicalSurface = "browser";
+          return result;
+        });
+      }).finally(() => markGraphicalCallEnd(active.runId));
     } catch (error) {
       active.lastGraphicalSurface = undefined;
       throw error;
