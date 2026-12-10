@@ -85,13 +85,17 @@ public struct InferenceProvider: Codable, Sendable, Identifiable, Hashable {
   public var custom: Bool
   /// The mark to show: a name in the provider icon set, chosen by the server.
   public var icon: String?
+  /// External runtime supplying this provider (e.g. "pi"), not OutcomeGo itself.
+  public var poweredBy: String?
+  public var isPoweredByPi: Bool { poweredBy == "pi" || id == "google-ai-ultra" }
   public var modelCount: Int
   public var modelStatus: String?
   public var modelMessage: String?
   public init(
     id: String, name: String, authMethods: [InferenceAuthMethod] = [], connected: Bool = false,
     authType: String? = nil, authSource: String? = nil, custom: Bool = false, icon: String? = nil,
-    modelCount: Int = 0, modelStatus: String? = nil, modelMessage: String? = nil
+    poweredBy: String? = nil, modelCount: Int = 0, modelStatus: String? = nil,
+    modelMessage: String? = nil
   ) {
     self.id = id
     self.name = name
@@ -101,6 +105,7 @@ public struct InferenceProvider: Codable, Sendable, Identifiable, Hashable {
     self.authSource = authSource
     self.custom = custom
     self.icon = icon
+    self.poweredBy = poweredBy
     self.modelCount = modelCount
     self.modelStatus = modelStatus
     self.modelMessage = modelMessage
@@ -227,6 +232,24 @@ public struct InferenceDeviceCode: Codable, Sendable, Equatable {
   }
 }
 
+public struct InferenceAuthLink: Codable, Sendable, Equatable {
+  public var label: String
+  public var url: String
+  public init(label: String, url: String) {
+    self.label = label
+    self.url = url
+  }
+}
+
+public struct InferenceAuthNotice: Codable, Sendable, Equatable {
+  public var message: String
+  public var links: [InferenceAuthLink]?
+  public init(message: String, links: [InferenceAuthLink]? = nil) {
+    self.message = message
+    self.links = links
+  }
+}
+
 /// A provider sign-in running on the server. Poll it until it is finished.
 public struct InferenceAuthSession: Codable, Sendable, Equatable {
   public var id: String
@@ -238,11 +261,13 @@ public struct InferenceAuthSession: Codable, Sendable, Equatable {
   public var authorizationUrl: String?
   public var deviceCode: InferenceDeviceCode?
   public var messages: [String]
+  public var notices: [InferenceAuthNotice]?
   public var error: String?
   public init(
     id: String, providerId: String, authType: String, status: String,
     prompt: InferenceAuthPrompt? = nil, authorizationUrl: String? = nil,
-    deviceCode: InferenceDeviceCode? = nil, messages: [String] = [], error: String? = nil
+    deviceCode: InferenceDeviceCode? = nil, messages: [String] = [],
+    notices: [InferenceAuthNotice]? = nil, error: String? = nil
   ) {
     self.id = id
     self.providerId = providerId
@@ -252,6 +277,7 @@ public struct InferenceAuthSession: Codable, Sendable, Equatable {
     self.authorizationUrl = authorizationUrl
     self.deviceCode = deviceCode
     self.messages = messages
+    self.notices = notices
     self.error = error
   }
   public var finished: Bool { ["connected", "failed", "cancelled"].contains(status) }
@@ -503,11 +529,19 @@ public enum ModelSetupCatalog {
   /// All supported Pi reasoning levels in contract order.
   public static let reasoningLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
   /// Subscription sign-ins, named for the plan rather than the tool that uses it.
-  public static let planNames = ["openai-codex": "ChatGPT", "claude-code": "Claude"]
+  public static let planNames = [
+    "openai-codex": "ChatGPT",
+    "claude-code": "Claude",
+    "google-ai-ultra": "Google AI Ultra",
+  ]
   /// Same providers, order and copy as desktop's FEATURED_PROVIDERS.
   public static let featured: [FeaturedProvider] = [
     .init(id: "openai-codex", title: "ChatGPT", detail: "Sign in with your ChatGPT plan"),
     .init(id: "claude-code", title: "Claude", detail: "Sign in with your Claude plan"),
+    .init(
+      id: "google-ai-ultra",
+      title: "Google AI Ultra",
+      detail: "Provided by Pi Agent, not OutcomeGo"),
     .init(id: "openai", title: "OpenAI API key", detail: "Pay as you go with an OpenAI key"),
     .init(
       id: "anthropic", title: "Anthropic API key", detail: "Pay as you go with an Anthropic key"),

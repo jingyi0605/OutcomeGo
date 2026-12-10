@@ -13,8 +13,33 @@ struct ModelSignInProgress: View {
       let prompt = session.prompt
       let finished = session.finished
       let capture = session.capturableRedirect != nil
+      let poweredByPi =
+        setup.provider?.isPoweredByPi == true || session.providerId == "google-ai-ultra"
       VStack(alignment: .leading, spacing: 12) {
+        if poweredByPi {
+          Text("This sign-in and model access is provided by the built-in Pi Agent, not OutcomeGo.")
+            .font(.footnote).foregroundStyle(NativePalette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("model-pi-attribution")
+        }
         status(session)
+        if !finished, let notices = session.notices, !notices.isEmpty {
+          VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(notices.enumerated()), id: \.offset) { _, notice in
+              Text(notice.message).font(.footnote).foregroundStyle(NativePalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+              ForEach(notice.links ?? [], id: \.url) { link in
+                if let url = URL(string: link.url), url.scheme?.lowercased() == "https" {
+                  Button {
+                    openURL(url)
+                  } label: {
+                    Label(link.label, systemImage: "arrow.up.right.square").font(.footnote)
+                  }.buttonStyle(.borderless).foregroundStyle(NativePalette.link)
+                }
+              }
+            }
+          }
+        }
         if !finished, capture, let url = session.authorizationUrl.flatMap(URL.init(string:)) {
           // The in-app browser finishes on its own; Safari needs the address pasted back.
           Button("Open sign-in page") { setup.openWebSignIn() }
@@ -397,7 +422,9 @@ private struct ModelSettingsForm: View {
             if setup.providerId.isEmpty { Text("Choose a provider").tag("") }
             ForEach(data?.providers ?? []) { candidate in
               Label {
-                Text(candidate.displayName)
+                Text(
+                  candidate.isPoweredByPi
+                    ? "\(candidate.displayName) (Pi Agent)" : candidate.displayName)
               } icon: {
                 ProviderRowMark(provider: candidate)
               }.tag(candidate.id)
@@ -429,6 +456,12 @@ private struct ModelSettingsForm: View {
             Text(provider?.connectionSummary ?? L10n.text("Not connected.")).font(.footnote)
               .foregroundStyle(NativePalette.muted)
               .accessibilityIdentifier("model-connection-summary")
+            if provider?.isPoweredByPi == true {
+              Text("Provided by the built-in Pi Agent, not OutcomeGo.")
+                .font(.caption).foregroundStyle(NativePalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("model-provider-pi-attribution")
+            }
           }
           Spacer(minLength: 8)
           if setup.busy == .connect || setup.busy == .provider || setup.busy == .disconnect
