@@ -139,14 +139,39 @@ const login = async (providerId: string, authType: AuthType): Promise<void> => {
   console.log(`${provider.name} ${status.type.replace("_", " ")} authentication is ready.`);
 };
 
+type DpopKey = {
+  kty: string;
+  crv: string;
+  x: string;
+  y: string;
+  d: string;
+};
+
 type OAuthImportInput = {
   access: string;
   refresh: string;
   expires: number;
   accountId?: string;
+  dpopKey?: DpopKey;
+  dpopNonce?: string;
 };
 
-const oauthImportInput = (value: unknown): OAuthImportInput => {
+const parseDpopKey = (value: unknown): DpopKey | undefined => {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("OAuth DPoP key is invalid");
+  }
+  const key = value as Record<string, unknown>;
+  const kty = typeof key.kty === "string" ? key.kty.trim() : "";
+  const crv = typeof key.crv === "string" ? key.crv.trim() : "";
+  const x = typeof key.x === "string" ? key.x.trim() : "";
+  const y = typeof key.y === "string" ? key.y.trim() : "";
+  const d = typeof key.d === "string" ? key.d.trim() : "";
+  if (!kty || !crv || !x || !y || !d) throw new Error("OAuth DPoP key is incomplete");
+  return { kty, crv, x, y, d };
+};
+
+const oauthImportInput = (providerId: string, value: unknown): OAuthImportInput => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("OAuth import input must be an object");
   }
@@ -157,7 +182,19 @@ const oauthImportInput = (value: unknown): OAuthImportInput => {
   const expires = Number(input.expires ?? 0);
   if (!Number.isFinite(expires) || expires < 0) throw new Error("OAuth expiry is invalid");
   const accountId = typeof input.accountId === "string" ? input.accountId.trim() : "";
-  return { access, refresh, expires, ...(accountId ? { accountId } : {}) };
+  const dpopKey = parseDpopKey(input.dpopKey);
+  if (providerId === "google-ai-ultra" && !dpopKey) {
+    throw new Error("Google AI Ultra import requires a DPoP key");
+  }
+  const dpopNonce = typeof input.dpopNonce === "string" ? input.dpopNonce.trim() : "";
+  return {
+    access,
+    refresh,
+    expires,
+    ...(accountId ? { accountId } : {}),
+    ...(dpopKey ? { dpopKey } : {}),
+    ...(dpopNonce ? { dpopNonce } : {}),
+  };
 };
 
 const writeAuthCredential = async (
@@ -189,7 +226,7 @@ const importOAuthCredential = async (providerId: string): Promise<void> => {
   if (!provider) throw new Error(`Unknown Pi inference provider: ${providerId}`);
   const oauth = provider.auth.oauth;
   if (!oauth) throw new Error(`${provider.name} does not support OAuth authentication`);
-  const input = oauthImportInput(JSON.parse(await stdinText()));
+  const input = oauthImportInput(providerId, JSON.parse(await stdinText()));
   let credential: OAuthCredential = { type: "oauth", ...input };
   if (credential.expires <= Date.now()) {
     credential = {

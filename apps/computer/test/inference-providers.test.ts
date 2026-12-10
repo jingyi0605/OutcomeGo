@@ -201,4 +201,72 @@ describe("inference provider service", () => {
       ["author/no-reasoning", ["off"], "off"],
     ]);
   });
+
+  test("forwards structured info notices and safe https links from Pi OAuth events", async () => {
+    const provider = {
+      id: "google-ai-ultra",
+      name: "Google AI Ultra plan",
+      auth: { oauth: { name: "Google AI Ultra plan", isSubscription: true } },
+    };
+    const runtime = {
+      getProviders: () => [provider],
+      getProvider: (id: string) => (id === "google-ai-ultra" ? provider : undefined),
+      getModels: () => [],
+      getModel: () => undefined,
+      refresh: async () => ({ aborted: false, errors: new Map() }),
+      checkAuth: async () => undefined,
+      login: async (_providerId: string, _type: string, interaction: AuthInteraction) => {
+        interaction.notify({
+          type: "auth_url",
+          url: "https://accounts.google.com/o/oauth2/v2/auth?state=test",
+        });
+        interaction.notify({
+          type: "info",
+          message:
+            "Requests on the Google AI Ultra plan follow Google's Unpaid Services terms.",
+          links: [
+            {
+              label: "Unpaid Services terms",
+              url: "https://ai.google.dev/gemini-api/terms#unpaid-services",
+            },
+            {
+              label: "Unsafe link",
+              url: "javascript:alert(1)",
+            },
+          ],
+        });
+        await interaction.prompt({
+          type: "manual_code",
+          message: "Paste redirect URL",
+          placeholder: "http://127.0.0.1:43210/oauth2callback",
+        });
+        return { type: "oauth", access: "a", refresh: "r", expires: Date.now() + 1000 };
+      },
+      logout: async () => undefined,
+    } as unknown as ModelRuntime;
+
+    const service = new InferenceProviderService(() => runtime, "/does/not/exist/models.json");
+    const started = service.startAuthSession("google-ai-ultra", "oauth");
+    const waiting = await eventually(
+      () => service.authSession(started.id),
+      (session) => session.status === "waiting"
+    );
+    expect(waiting.authorizationUrl).toBe("https://accounts.google.com/o/oauth2/v2/auth?state=test");
+    expect(waiting.notices).toEqual([
+      {
+        message:
+          "Requests on the Google AI Ultra plan follow Google's Unpaid Services terms.",
+        links: [
+          {
+            label: "Unpaid Services terms",
+            url: "https://ai.google.dev/gemini-api/terms#unpaid-services",
+          },
+        ],
+      },
+    ]);
+    expect(waiting.messages).toContain(
+      "https://ai.google.dev/gemini-api/terms#unpaid-services"
+    );
+    service.cancel(started.id);
+  });
 });

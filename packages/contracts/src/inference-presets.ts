@@ -539,6 +539,7 @@ export const customProviderIdFromName = (name: string): string => {
 export const BUILTIN_PROVIDER_ICONS: Readonly<Record<string, string>> = {
   "openai-codex": "openai",
   "claude-code": "claude-color",
+  "google-ai-ultra": "gemini-color",
   openai: "openai",
   anthropic: "anthropic",
   openrouter: "openrouter",

@@ -209,6 +209,7 @@ test("OpenRouter: discover a new namespaced model, select, restart and infer wit
     expect(catalog.providers.map((p: { id: string }) => p.id).sort()).toEqual([
       "anthropic",
       "claude-code",
+      "google-ai-ultra",
       "openai",
       "openai-codex",
       "opencode",

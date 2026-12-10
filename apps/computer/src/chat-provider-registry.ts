@@ -339,14 +339,16 @@ export class ChatProviderRegistry {
       allowed.map(async (p) => {
         const isCustom = !CHAT_PROVIDERS.has(p.id) && Object.hasOwn(custom, p.id);
         const authentication = await runtime.checkAuth(p.id, { signal }).catch(() => undefined);
+        const definition = CHAT_PROVIDER_DEFINITIONS[p.id];
         const row: InferenceProviderView = {
           id: p.id,
-          name: CHAT_PROVIDER_DEFINITIONS[p.id]?.name ?? p.name,
+          name: definition?.name ?? p.name,
           connected: Boolean(authentication),
           authType: authentication?.type ?? null,
           authSource: authentication?.source ?? null,
           custom: isCustom,
           ...iconField(providerRowIcon(p.id, isCustom ? custom[p.id] : undefined)),
+          ...(definition?.poweredBy ? { poweredBy: definition.poweredBy } : {}),
           modelCount: 0,
           authMethods: [
             ...(p.auth.oauth
@@ -403,6 +405,26 @@ export class ChatProviderRegistry {
     const provider = runtime.getProvider(id)!;
     const resolved = await runtime.getAuth(id, { signal });
     if (!resolved) throw new DiscoveryError(`Reconnect ${provider.name} to load its chat models.`);
+    if (id === "google-ai-ultra") {
+      // Pi's Google AI Ultra plan uses the peruserquota scope and a curated plan catalog;
+      // querying /v1beta/models is neither authorized for that scope nor scoped to plan models.
+      const models: ChatModel[] = availableInferenceModels(runtime, id).map((model) => {
+        const capabilities = reasoningCapabilities(model);
+        return {
+          ...model,
+          reasoningLevels: capabilities.reasoningLevels,
+          defaultReasoningLevel: capabilities.defaultReasoningLevel,
+        };
+      });
+      const suggestion = CHAT_PROVIDER_DEFINITIONS[id]?.recommendedModels
+        ?.map((modelId) => models.findIndex((m) => m.id === modelId))
+        .find((index) => index >= 0);
+      if (suggestion !== undefined) {
+        const [recommended] = models.splice(suggestion, 1);
+        models.unshift({ ...recommended!, recommended: true });
+      }
+      return models;
+    }
     const auth = resolved.auth;
     const keyless = config?.apiKey === KEYLESS_API_KEY;
     const base = config?.baseUrl ?? auth.baseUrl ?? provider.baseUrl;
