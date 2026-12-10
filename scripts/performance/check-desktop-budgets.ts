@@ -124,7 +124,8 @@ if (!result.renderer.workspaceStartup) failures.push("Workspace startup closure 
 // v0.1.0-beta.17 adds the desktop plugin translation catalog and ScreenBot bridge; the
 // measured workspace startup closure is 1,457,413 bytes.
 // v0.1.3 adds +224 translation strings and macOS local-network diagnostics while keeping Schema and IdentityHistoryDialog lazy: 1,611,595 bytes measured.
-else atMost("signed-in workspace startup bytes", result.renderer.workspaceStartup.bytes, 1_620_000);
+// v0.1.8 adds CalDAV and Google AI Ultra localization strings: 1,617,509 bytes measured.
+else atMost("signed-in workspace startup bytes", result.renderer.workspaceStartup.bytes, 1_625_000);
 const startupCssBytes = result.renderer.startup.files
   .filter((file) => file.path.endsWith(".css"))
   .reduce((total, file) => total + file.bytes, 0);
@@ -171,7 +172,8 @@ atMost("startup CSS bytes", startupCssBytes, 230_000);
 // v0.1.3 adds Spec 014 memory/identity controls, Spec 005.7 DSH-WEB UI, todo picker/prep, and local-network diagnostics: 19,096,690 bytes measured.
 // v0.1.6 adds the CodexHost and SiYuan plugin UI, the Windows fixed-partition selector and
 // plugin Agent icon badges: 19,166,873 bytes measured on the release build.
-atMost("renderer bytes", result.renderer.bytes, 19_200_000);
+// v0.1.8 adds CalDAV sync & ICS subscription UI plus Google AI Ultra onboarding/model settings: 19,186,274 bytes measured.
+atMost("renderer bytes", result.renderer.bytes, 19_220_000);
 // +10 KB (2026-09) for Settings → Providers and its provider logos (~9 KB gzip).
 // Measured total with the former saved-login screen: 4,016,715 bytes.
 // The first-run wizard and settings measure 4,022,126 bytes gzip (2026-10); with the
@@ -260,7 +262,8 @@ const lazyBudgets: Record<string, number> = {
   groupTasksBottomSheet: 12_000,
   workThreadNavigation: 10_000,
   attachmentStage: 38_000,
-  settingsGoals: 74_000,
+  // v0.1.8 adds CalDAV sync account management in Settings -> Goals: 79,306 bytes measured.
+  settingsGoals: 84_000,
   // The goal page's animated posters for every role: their words, pictures and the shared carousel
   // and setup styles (138,470 bytes measured). Loads only while the guide is open on the Dashboard.
   goalShowcase: 145_000,
@@ -269,6 +272,8 @@ const lazyBudgets: Record<string, number> = {
   goIntake: 9_000,
   outcomeCalendar: 130_000,
   outcomeCalendarFilters: 12_000,
+  // v0.1.8 adds the on-demand ICS calendar subscriptions dialog: 19,371 bytes measured.
+  outcomeCalendarSubscriptions: 24_000,
   // Document Library loads on demand when the Library tab is opened (152,435 bytes measured in v0.1.3).
   outcomeLibrary: 155_000,
   settingsKeyboard: 19_000,
@@ -404,7 +409,8 @@ const lazyBudgets: Record<string, number> = {
   // Provider sign-in, model selection and testing now load only on Settings → Model.
   // Includes onboarding's shared searchable picker and compact popover (53,386 bytes).
   // v0.0.13 styled controls and dropdown wrapper: 56,267 bytes.
-  settingsModel: 157_000,
+  // v0.1.8 adds Google AI Ultra subscription controls and Pi Agent attribution: 156,289 bytes measured.
+  settingsModel: 160_000,
   settingsImageGeneration: 47_000,
   // Activity and Remote access stay in Server; measured 10,389 after extraction.
   // Connected version/update navigation and the moved machine controls (#201/#211)
