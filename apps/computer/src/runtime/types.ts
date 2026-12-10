@@ -149,6 +149,10 @@ export interface ActiveTurn {
   replyPreview?: import("./reply-preview").ReplyPreviewPublisher;
   /** Stopped through the cancel-run API (the user's stop or StopSubagent): the turn settles as cancelled. */
   stopped?: boolean;
+  /** Where the first cancel request came from; explains an interrupted or cancelled turn. */
+  cancelSource?: import("./turn-end").CancelSource;
+  /** Epoch milliseconds when the turn was accepted. */
+  turnStartedAt?: number;
 }
 
 export interface RuntimeDynamicTool extends DynamicToolDefinition {

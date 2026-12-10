@@ -1,3 +1,4 @@
+import { logTurnEnd } from "./runtime/turn-end";
 import { createModelRuntime } from "./model-runtime";
 import { isOpenCodeUrl, type OpenCodeRequestOptions, runOpenCodeStream } from "./opencode-zen";
 import { runPiToolWireStream } from "./runtime/pi-tool-wire";
@@ -358,6 +359,7 @@ export class ComputerRuntime {
       deliveryId: request.deliveryId,
       runtimeProfile: request.runtimeProfile ?? "agent",
       subagentType: request.subagentType ?? null,
+      turnStartedAt: Date.now(),
       modelRef,
       reasoning: request.reasoning,
       cwd: request.cwd,
@@ -445,7 +447,7 @@ export class ComputerRuntime {
     }
     this.activeByRun.set(active.runId, active);
     this.activeByContext.set(active.contextSessionId, active);
-    const abortSetup = () => { void this.cancel(active.runId, "stop").catch(() => {}); };
+    const abortSetup = () => { void this.cancel(active.runId, "stop", { source: "setup_aborted" }).catch(() => {}); };
     signal?.addEventListener("abort", abortSetup, { once: true });
 
     try {
@@ -642,13 +644,18 @@ export class ComputerRuntime {
    * reference; an undispatched run goes on and the message queues behind it, unless the
    * message carries the run's plain-text input for recovery. Returns whether it cancelled.
    */
-  async cancel(runId: string, reason?: "user_message" | "parent_message" | "stop", options: { recovery?: boolean } = {}): Promise<boolean> {
+  async cancel(
+    runId: string,
+    reason?: "user_message" | "parent_message" | "stop",
+    options: { recovery?: boolean; source?: "client_disconnected" | "setup_aborted" } = {}
+  ): Promise<boolean> {
     const active = this.activeByRun.get(runId);
     if (!active) throw new Error("Run is not actively executing");
     if (reason === "user_message" && !active.initialUserStarted && !options.recovery) return false;
     // The reference words every call a stop or a newer message cuts off as interrupted by the user.
     if (reason === "stop") active.stopped = true;
     if (reason) active.interruptedByUserAt ??= Date.now();
+    active.cancelSource ??= options.source ?? reason ?? "unspecified";
     active.endTurnRequested = true;
     active.replyPreview?.stop(true);
     active.pluginAbortController?.abort();
@@ -1096,6 +1103,7 @@ export class ComputerRuntime {
     } finally {
       // A stop settles as cancelled, so the run it ends is never read as cut off and redone.
       if (active.stopped && status === "interrupted") status = "cancelled";
+      logTurnEnd(active, status, error as { message?: string } | undefined);
       if (active.diskPressureReminded && active.diskPressureEpisode != null && active.session &&
         reminderStepPersisted(active.session.messages as Array<{ role: string }>))
         await this.diskPressure.commit(active.botId, active.diskPressureEpisode);
