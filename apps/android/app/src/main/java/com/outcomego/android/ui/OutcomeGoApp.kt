@@ -639,6 +639,7 @@ fun OutcomeGoApp(
                     }
                     ChatScreen(
                         conversationId = id,
+                        onOpenPlugins = openPlugins,
                         pollReplyPreview = appViewModel::pollReplyPreview,
                         accountName = state.session?.accountName.orEmpty(),
                         title = conversation?.title ?: localizedText("Conversation", "对话"),

@@ -51,7 +51,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,7 +112,8 @@ internal fun ChatBottomBar(
     onRemoveAttachment: (String) -> Unit,
     draft: String,
     onDraftChange: (String) -> Unit,
-    onAttach: () -> Unit,
+    onAttachSource: (AttachmentSource) -> Unit,
+    showPluginsAttachment: Boolean,
     onStartVoice: () -> Unit,
     onSend: () -> Unit,
     composerFocusedState: MutableState<Boolean>,
@@ -231,7 +235,8 @@ internal fun ChatBottomBar(
             onDraftChange = onDraftChange,
             hasPendingAttachments = pendingAttachments.isNotEmpty(),
             voiceState = voiceState,
-            onAttach = onAttach,
+            onAttachSource = onAttachSource,
+            showPluginsAttachment = showPluginsAttachment,
             onStartVoice = onStartVoice,
             onSend = onSend,
             isFocused = composerFocusedState.value,
@@ -272,7 +277,8 @@ internal fun ChatComposer(
     onDraftChange: (String) -> Unit,
     hasPendingAttachments: Boolean,
     voiceState: VoiceRecordingState,
-    onAttach: () -> Unit,
+    onAttachSource: (AttachmentSource) -> Unit,
+    showPluginsAttachment: Boolean,
     onStartVoice: () -> Unit,
     onSend: () -> Unit,
     isFocused: Boolean,
@@ -285,6 +291,7 @@ internal fun ChatComposer(
     val canSend = draft.isNotBlank() || hasPendingAttachments
     val expanded = isFocused || draft.isNotBlank()
     val expandedState = rememberUpdatedState(expanded)
+    var attachMenuOpen by remember { mutableStateOf(false) }
     val measurePolicy = remember {
         MeasurePolicy { measurables, constraints ->
             val buttonConstraints = constraints.copy(minWidth = 0, minHeight = 0)
@@ -361,7 +368,7 @@ internal fun ChatComposer(
             content = {
                 Box(Modifier.layoutId("attach"), contentAlignment = Alignment.Center) {
                     IconButton(
-                        onClick = { haptic.play(HapticEffect.Light); onAttach() },
+                        onClick = { haptic.play(HapticEffect.Light); attachMenuOpen = true },
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
@@ -375,6 +382,15 @@ internal fun ChatComposer(
                             modifier = Modifier.size(21.dp),
                         )
                     }
+                    AttachmentMenu(
+                        expanded = attachMenuOpen,
+                        onDismiss = { attachMenuOpen = false },
+                        onSelect = { source ->
+                            attachMenuOpen = false
+                            onAttachSource(source)
+                        },
+                        showPlugins = showPluginsAttachment,
+                    )
                 }
                 Box(Modifier.layoutId("input")) {
                     BasicTextField(
