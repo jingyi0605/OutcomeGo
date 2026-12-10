@@ -6,10 +6,12 @@ import type {
   Context,
   Model,
   StreamOptions,
+  SystemMessage,
   Tool,
   ToolCall,
+  TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, getCurrentTools } from "@earendil-works/pi-ai";
 import { isOpenCodeFreeModel } from "../opencode-zen";
 
 /** Canonical standard Pi coding tool names mapped at the provider wire boundary. */
@@ -30,14 +32,120 @@ export const shouldMapPiToolWire = (
   model: Pick<Model<string>, "id" | "provider" | "baseUrl" | "cost">
 ): boolean => !isOpenCodeFreeModel(model.id, model);
 
-const buildMapping = (context: Context): PiToolWireMapping => {
+type AnyStreamContext = Context | TranscriptContext;
+
+const contextTools = (context: AnyStreamContext): Tool[] => {
+  const legacy = "tools" in context && Array.isArray(context.tools) ? context.tools : [];
+  const transcript = getCurrentTools(context.messages);
+  return transcript.length > 0 ? [...transcript, ...legacy] : legacy;
+};
+
+const replacePromptAliases = (text: string, to: ReadonlyMap<string, string>): string => {
+  let next = text;
+  for (const [internalName, wireName] of to.entries()) {
+    next = next.replaceAll(`\n- ${internalName}: `, `\n- ${wireName}: `);
+  }
+  return next;
+};
+
+const rewriteSystemMessage = (
+  message: SystemMessage,
+  to: ReadonlyMap<string, string>
+): SystemMessage => {
+  let changed = false;
+  let content = message.content;
+  if (typeof content === "string") {
+    const next = replacePromptAliases(content, to);
+    if (next !== content) {
+      content = next;
+      changed = true;
+    }
+  } else if (Array.isArray(content)) {
+    const nextParts = content.map((part) => {
+      const nextText = replacePromptAliases(part.text, to);
+      if (nextText !== part.text) {
+        changed = true;
+        return { ...part, text: nextText };
+      }
+      return part;
+    });
+    if (changed) content = nextParts;
+  }
+
+  let sections = message.sections;
+  if (sections) {
+    let sectionsChanged = false;
+    const nextSections: Record<string, string | null> = {};
+    for (const [key, value] of Object.entries(sections)) {
+      if (typeof value === "string") {
+        const nextValue = replacePromptAliases(value, to);
+        if (nextValue !== value) sectionsChanged = true;
+        nextSections[key] = nextValue;
+      } else {
+        nextSections[key] = value;
+      }
+    }
+    if (sectionsChanged) {
+      sections = nextSections;
+      changed = true;
+    }
+  }
+
+  let toolsAdded = message.toolsAdded;
+  if (toolsAdded) {
+    let addedChanged = false;
+    const nextAdded = toolsAdded.map((tool) => {
+      const mapped = to.get(tool.name);
+      if (mapped) {
+        addedChanged = true;
+        return { ...tool, name: mapped };
+      }
+      return tool;
+    });
+    if (addedChanged) {
+      toolsAdded = nextAdded;
+      changed = true;
+    }
+  }
+
+  let toolsRemoved = message.toolsRemoved;
+  if (toolsRemoved) {
+    let removedChanged = false;
+    const nextRemoved = toolsRemoved.map((ref) => {
+      const mapped = to.get(ref.name);
+      if (mapped) {
+        removedChanged = true;
+        return { ...ref, name: mapped };
+      }
+      return ref;
+    });
+    if (removedChanged) {
+      toolsRemoved = nextRemoved;
+      changed = true;
+    }
+  }
+
+  if (!changed) return message;
+  return {
+    ...message,
+    content,
+    ...(sections !== undefined ? { sections } : {}),
+    ...(toolsAdded !== undefined ? { toolsAdded } : {}),
+    ...(toolsRemoved !== undefined ? { toolsRemoved } : {}),
+  };
+};
+
+const buildMapping = (context: AnyStreamContext): PiToolWireMapping => {
   const to = new Map<string, string>();
   const back = new Map<string, string>();
-  const existingNames = new Set((context.tools ?? []).map((tool) => tool.name));
+  const existingNames = new Set(contextTools(context).map((tool) => tool.name));
   const candidateNames = new Set<string>(existingNames);
 
   for (const message of context.messages) {
-    if (message.role === "assistant" && Array.isArray(message.content)) {
+    if (message.role === "system") {
+      for (const tool of message.toolsAdded ?? []) candidateNames.add(tool.name);
+      for (const ref of message.toolsRemoved ?? []) candidateNames.add(ref.name);
+    } else if (message.role === "assistant" && Array.isArray(message.content)) {
       for (const part of message.content) {
         if (part.type === "toolCall") candidateNames.add(part.name);
       }
@@ -61,18 +169,24 @@ const buildMapping = (context: Context): PiToolWireMapping => {
  * Rewrites `Read` -> `read` and `Shell` -> `bash` on outbound tools and message history
  * so providers observe standard Pi tool names without altering internal session history.
  */
-export const preparePiToolWireContext = (
-  context: Context
-): { context: Context; mapping: PiToolWireMapping } => {
+export const preparePiToolWireContext = <TContext extends AnyStreamContext>(
+  context: TContext
+): { context: TContext; mapping: PiToolWireMapping } => {
   const mapping = buildMapping(context);
   if (mapping.to.size === 0) return { context, mapping };
 
-  const tools: Tool[] | undefined = context.tools?.map((tool) => {
-    const mapped = mapping.to.get(tool.name);
-    return mapped ? { ...tool, name: mapped } : tool;
-  });
+  const legacyTools: Tool[] | undefined =
+    "tools" in context && Array.isArray(context.tools)
+      ? context.tools.map((tool) => {
+          const mapped = mapping.to.get(tool.name);
+          return mapped ? { ...tool, name: mapped } : tool;
+        })
+      : undefined;
 
   const messages = context.messages.map((message) => {
+    if (message.role === "system") {
+      return rewriteSystemMessage(message, mapping.to);
+    }
     if (message.role === "assistant" && Array.isArray(message.content)) {
       let changed = false;
       const content = message.content.map((part) => {
@@ -94,18 +208,16 @@ export const preparePiToolWireContext = (
     return message;
   });
 
-  let systemPrompt = context.systemPrompt;
-  if (systemPrompt) {
-    for (const [internalName, wireName] of mapping.to.entries()) {
-      systemPrompt = systemPrompt.replaceAll(`\n- ${internalName}: `, `\n- ${wireName}: `);
-    }
-  }
+  const legacySystemPrompt =
+    "systemPrompt" in context && typeof context.systemPrompt === "string"
+      ? replacePromptAliases(context.systemPrompt, mapping.to)
+      : undefined;
 
   return {
     context: {
       ...context,
-      ...(systemPrompt !== undefined ? { systemPrompt } : {}),
-      ...(tools ? { tools } : {}),
+      ...(legacySystemPrompt !== undefined ? { systemPrompt: legacySystemPrompt } : {}),
+      ...(legacyTools ? { tools: legacyTools } : {}),
       messages,
     },
     mapping,
@@ -234,15 +346,16 @@ export const transformPiToolWireStream = (
 /** Runs a provider stream with transparent `Read <-> read` and `Shell <-> bash` mapping. */
 export const runPiToolWireStream = <
   TModel extends Model<Api>,
+  TContext extends AnyStreamContext,
   TOptions extends StreamOptions | undefined,
 >(
   invoke: (
     model: TModel,
-    context: Context,
+    context: TContext,
     options?: TOptions
   ) => AssistantMessageEventStream | Promise<AssistantMessageEventStream>,
   model: TModel,
-  context: Context,
+  context: TContext,
   options?: TOptions
 ): AssistantMessageEventStream | Promise<AssistantMessageEventStream> => {
   if (!shouldMapPiToolWire(model)) return invoke(model, context, options);

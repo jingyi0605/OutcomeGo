@@ -20,8 +20,8 @@
     "build:browser-network": "bun build src/browser-network-worker.ts --outfile dist/browser-network-worker.mjs --target node"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "0.84.3",
-    "@earendil-works/pi-coding-agent": "0.84.3",
+    "@earendil-works/pi-ai": "1.9.0",
+    "@earendil-works/pi-coding-agent": "1.9.0",
     "@jimp/core": "1.6.0",
     "@jimp/js-bmp": "1.6.0",
     "@jimp/js-gif": "1.6.0",
@@ -41,7 +41,7 @@
     "playwright-core": "1.55.0",
     "turndown": "7.2.4",
     "typebox": "1.3.7",
-    "undici": "7"
+    "undici": "8"
   },
   "devDependencies": {
     "@outcomego/db": "workspace:*",

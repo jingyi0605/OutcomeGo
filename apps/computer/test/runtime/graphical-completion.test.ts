@@ -75,7 +75,7 @@ test("a computer that fails 20 calls in a row ends the worker with the blocked r
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { InMemoryCredentialStore } = await import("@earendil-works/pi-ai");
+  const { InMemoryCredentialStore, normalizeContext } = await import("@earendil-works/pi-ai");
   const { streamSimple } = await import("@earendil-works/pi-ai/api/openai-completions");
   const { ModelRuntime, SessionManager } = await import("@earendil-works/pi-coding-agent");
   const { BotCompactionArchiveStore, BotCompactionCoordinator } = await import("../../src/bot-compaction");
@@ -90,7 +90,7 @@ test("a computer that fails 20 calls in a row ends the worker with the blocked r
   try {
     const provider = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
     provider.checkAuth = async () => ({ type: "api_key" });
-    provider.streamSimple = (_model, context, options) => streamSimple(model, context, {
+    provider.streamSimple = (_model, context, options) => streamSimple(model, normalizeContext(context), {
       ...options, apiKey: "fixture", maxRetries: 0,
       fetch: (async () => {
         requests++;
@@ -246,7 +246,7 @@ test("a worker that keeps clicking the same spot is stopped after 8 clicks with 
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { InMemoryCredentialStore } = await import("@earendil-works/pi-ai");
+  const { InMemoryCredentialStore, normalizeContext } = await import("@earendil-works/pi-ai");
   const { streamSimple } = await import("@earendil-works/pi-ai/api/openai-completions");
   const { ModelRuntime, SessionManager } = await import("@earendil-works/pi-coding-agent");
   const { BotCompactionArchiveStore, BotCompactionCoordinator } = await import("../../src/bot-compaction");
@@ -262,7 +262,7 @@ test("a worker that keeps clicking the same spot is stopped after 8 clicks with 
   try {
     const provider = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
     provider.checkAuth = async () => ({ type: "api_key" });
-    provider.streamSimple = (_model, context, options) => streamSimple(model, context, {
+    provider.streamSimple = (_model, context, options) => streamSimple(model, normalizeContext(context), {
       ...options, apiKey: "fixture", maxRetries: 0,
       fetch: (async () => {
         requests++;

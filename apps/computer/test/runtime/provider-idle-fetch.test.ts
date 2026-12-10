@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { normalizeContext } from '@earendil-works/pi-ai';
 import { stream } from '@earendil-works/pi-ai/api/openai-completions';
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/compat';
 import { providerIdleFetch } from '../../src/runtime/provider-idle-fetch';
@@ -43,6 +44,6 @@ test('caller cancellation and consumer cancellation reach the original request',
 
 test('finish reason without EOF still times out; disabling idle guard preserves the fetch implementation',async()=>{
  const f=fixture(chunk({content:'done'},'stop'));
- const s=stream(model,{messages:[{role:'user',content:'fixture',timestamp:Date.now()}]},{apiKey:'local-test-not-a-key',maxRetries:0,fetch:providerIdleFetch(f.request,40)});
+ const s=stream(model,normalizeContext({messages:[{role:'user',content:'fixture',timestamp:Date.now()}]}),{apiKey:'local-test-not-a-key',maxRetries:0,fetch:providerIdleFetch(f.request,40)});
  const result=await s.result();expect(result.stopReason).toBe('error');expect(result.errorMessage).toContain('idle timeout');expect(providerIdleFetch(f.request,0)).toBe(f.request);
 });

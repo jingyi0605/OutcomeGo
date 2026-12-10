@@ -130,6 +130,30 @@ export function compactionExtension(
 ): { name: string; hidden: boolean; factory: ExtensionFactory } {
   const readPiMessages = history?.read ?? (() => sessionManager.buildSessionContext().messages as BotMessage[]);
   active.compactionReadPiMessages = readPiMessages;
+  const appendHostCustomMessage = async (
+    customType: string,
+    content: string,
+    details: Record<string, unknown>
+  ): Promise<BotMessage> => {
+    if (typeof sessionManager.appendCustomMessageEntry === "function") {
+      const id = sessionManager.appendCustomMessageEntry(customType, content, false, details);
+      const entry = sessionManager.getEntry(id);
+      const timestamp = entry ? Date.parse(entry.timestamp) || Date.now() : Date.now();
+      return {
+        role: "custom",
+        customType,
+        content,
+        display: false,
+        details,
+        timestamp,
+      } as BotMessage;
+    }
+    await active.session!.sendCustomMessage(
+      { customType, content, display: false, details },
+      { triggerTurn: false }
+    );
+    return active.session!.messages.at(-1)! as BotMessage;
+  };
   const infer = (request: BotSummaryRequest, signal: AbortSignal) =>
     inferCompaction(active, request, signal);
   let deferredAutomatic = false;
@@ -150,11 +174,10 @@ export function compactionExtension(
         if (active.directTextDeliveryNotice && active.session) {
           const content = active.directTextDeliveryNotice;
           active.directTextDeliveryNotice = undefined;
-          await active.session.sendCustomMessage(
-            { customType: "outcomego-reply-delivery", content, display: false, details: { origin: "host" } },
-            { triggerTurn: false }
-          );
-          event.messages = [...event.messages, active.session.messages.at(-1)!];
+          const appended = await appendHostCustomMessage("outcomego-reply-delivery", content, {
+            origin: "host",
+          });
+          event.messages = [...event.messages, appended as typeof event.messages[number]];
         }
         if (!restoredMeasurement) {
           restoredMeasurement = true;
@@ -180,49 +203,42 @@ export function compactionExtension(
         await acknowledgeToolOutcomes?.(event.messages as BotMessage[]);
         if (active.diskPressureEpisode != null && !active.diskPressureReminded && active.session) {
           active.diskPressureReminded = true;
-          await active.session.sendCustomMessage(
-            { customType: "outcomego-disk-pressure", content: DISK_PRESSURE_REMINDER, display: false, details: { episode: active.diskPressureEpisode, origin: "host" } },
-            { triggerTurn: false }
-          );
-          event.messages = [...event.messages, active.session.messages.at(-1)!];
+          const appended = await appendHostCustomMessage("outcomego-disk-pressure", DISK_PRESSURE_REMINDER, {
+            episode: active.diskPressureEpisode,
+            origin: "host",
+          });
+          event.messages = [...event.messages, appended as typeof event.messages[number]];
         }
         if (active.installNotice && !active.installReminded && active.session) {
           active.installReminded = true;
-          await active.session.sendCustomMessage(
-            { customType: INSTALL_NOTICE_TYPE, content: active.installNotice.content, display: false, details: { episode: active.installNotice.episode, origin: "host" } },
-            { triggerTurn: false }
-          );
-          event.messages = [...event.messages, active.session.messages.at(-1)!];
+          const appended = await appendHostCustomMessage(INSTALL_NOTICE_TYPE, active.installNotice.content, {
+            episode: active.installNotice.episode,
+            origin: "host",
+          });
+          event.messages = [...event.messages, appended as typeof event.messages[number]];
         }
         if (active.processNotice && !active.processReminded && active.session) {
           active.processReminded = true;
-          await active.session.sendCustomMessage(
-            { customType: PROCESS_NOTICE_TYPE, content: active.processNotice.content, display: false, details: { origin: "host" } },
-            { triggerTurn: false }
-          );
-          event.messages = [...event.messages, active.session.messages.at(-1)!];
+          const appended = await appendHostCustomMessage(PROCESS_NOTICE_TYPE, active.processNotice.content, {
+            origin: "host",
+          });
+          event.messages = [...event.messages, appended as typeof event.messages[number]];
         }
         // Calls cut off at the output limit come back as errors; say why once, before the retry.
         if (owesOutputLimitReminder(readPiMessages(), active) && active.session) {
           active.outputLimitReminded = true;
-          await active.session.sendCustomMessage(
-            { customType: "outcomego-output-limit", content: outputLimitReminder(active), display: false, details: { origin: "host" } },
-            { triggerTurn: false }
-          );
-          event.messages = [...event.messages, active.session.messages.at(-1)!];
+          const appended = await appendHostCustomMessage("outcomego-output-limit", outputLimitReminder(active), {
+            origin: "host",
+          });
+          event.messages = [...event.messages, appended as typeof event.messages[number]];
         }
         const reminder = communicationReminder(readPiMessages(), active);
         if (reminder && active.session) {
-          await active.session.sendCustomMessage(
-            {
-              customType: "outcomego-communication-reminder",
-              content: reminder.content,
-              display: false,
-              details: { kind: reminder.kind, origin: "host" },
-            },
-            { triggerTurn: false }
-          );
-          event.messages = [...event.messages, active.session.messages.at(-1)!];
+          const appended = await appendHostCustomMessage("outcomego-communication-reminder", reminder.content, {
+            kind: reminder.kind,
+            origin: "host",
+          });
+          event.messages = [...event.messages, appended as typeof event.messages[number]];
         }
         const observation = {
           ...compactionObservation(active),
@@ -284,11 +300,10 @@ export function compactionExtension(
           const previous = messages.findLast(message =>
             message.role === "custom" && message.customType === "outcomego-task-progress");
           if (previous?.content !== content) {
-            await active.session.sendCustomMessage({
-              customType: "outcomego-task-progress", content, display: false,
-              details: { origin: "host" },
-            }, { triggerTurn: false });
-            messages = [...messages, active.session.messages.at(-1)! as BotMessage];
+            const appended = await appendHostCustomMessage("outcomego-task-progress", content, {
+              origin: "host",
+            });
+            messages = [...messages, appended];
           }
         }
         return { messages: messages as typeof event.messages };

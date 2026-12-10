@@ -685,15 +685,15 @@ export class ComputerRuntime {
   }
 
   private bindTurnStop(active: ActiveTurn, session: AgentSession): void {
-    const previousStop = session.agent.shouldStopAfterTurn;
-    session.agent.shouldStopAfterTurn = (context, signal) => {
+    const previousFinish = session.agent.finishTurn;
+    session.agent.finishTurn = (turn, signal) => {
       if (active.endTurnRequested) {
         // Pi's post-run loop otherwise drains queued host follow-ups even after
         // its inner loop stops, which would run the model again after delivery.
         session.clearQueue();
-        return true;
+        return { action: "end" };
       }
-      return previousStop?.(context, signal) || false;
+      return previousFinish?.(turn, signal);
     };
   }
 
@@ -911,6 +911,7 @@ export class ComputerRuntime {
         keepRecentTokens: 1,
       },
       retry: { enabled: true, maxRetries: 3 },
+      cacheWarming: "off",
       steeringMode: "all",
       followUpMode: "one-at-a-time",
     });

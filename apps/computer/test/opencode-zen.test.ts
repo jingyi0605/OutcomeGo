@@ -397,7 +397,7 @@ describe("OpenCode Zen catalog discovery and runtime integration", () => {
       "gpt-5.5",
     ]);
     const claude = paidCatalog.models.find((m) => m.id === "claude-opus-4-6") as Model<string> | undefined;
-    expect(claude?.baseUrl).toBe("https://opencode.ai/zen");
+    expect(claude?.baseUrl).toBe("https://opencode.ai/inference/anthropic");
   });
 
   test("createModelRuntime streams free model via /inference/openai/v1 with OpenCode headers and tool adaptation", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { calculateCost, type Model } from "@earendil-works/pi-ai";
+import { calculateCost, normalizeContext, type Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -131,7 +131,7 @@ describe("OpenRouter pricing overrides", () => {
         { headers: { "content-type": "text/event-stream" } }
       );
     }) as typeof fetch;
-    const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 1 }] };
+    const context = normalizeContext({ messages: [{ role: "user" as const, content: "Hello", timestamp: 1 }] });
     const options = { apiKey: "synthetic", fetch: fetcher, maxRetries: 0 };
     const base = await streamSimple(
       { ...model, cost: openRouterCost({ ...pricing, overrides: undefined }) },

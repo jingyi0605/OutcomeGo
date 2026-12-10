@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { InMemoryCredentialStore, normalizeContext } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { ComputerRuntime } from "../../src/runtime";
@@ -84,7 +84,7 @@ for (const timing of ["pending", "ready", "capacity", "task-progress"] as const)
       ) as any;
     };
     provider.streamSimple = (_m, context, options) =>
-      streamSimple(model, context, {
+      streamSimple(model, normalizeContext(context), {
         ...options,
         apiKey: "fixture",
         maxRetries: 0,
@@ -298,7 +298,7 @@ for (const timing of ["terminal-ready", "terminal-pending"] as const) {
       ) as any;
     };
     provider.streamSimple = (_m, context, options) =>
-      streamSimple(model, context, {
+      streamSimple(model, normalizeContext(context), {
         ...options,
         apiKey: "fixture",
         maxRetries: 0,

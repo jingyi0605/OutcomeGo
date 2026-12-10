@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { normalizeContext } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { reduceBotSummaryInputMessages } from "../src/bot-compaction";
 
@@ -74,7 +75,7 @@ test("reference retry reduction keeps valid Pi tool histories serializable", asy
             let body: any;
             const result = await streamSimple(
               model,
-              {
+              normalizeContext({
                 systemPrompt: "Fixture",
                 messages: [
                   ...reduced,
@@ -87,7 +88,7 @@ test("reference retry reduction keeps valid Pi tool histories serializable", asy
                     parameters: { type: "object", properties: { index: { type: "number" } } },
                   },
                 ] as never,
-              },
+              }),
               {
                 apiKey: "synthetic-fixture",
                 maxRetries: 0,

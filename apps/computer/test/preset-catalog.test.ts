@@ -46,7 +46,7 @@ describe("a preset endpoint reuses its vendor's reasoning levels", () => {
     });
     const fetcher = (async () =>
       Response.json({
-        data: [{ id: "deepseek-v4-pro" }, { id: "deepseek-v4-flash" }, { id: "not-in-the-table" }],
+        data: [{ id: "deepseek-v4-pro" }, { id: "deepseek-flash" }, { id: "not-in-the-table" }],
       })) as unknown as typeof fetch;
     return new ChatProviderRegistry(() => runtime, join(dir, "models.json"), fetcher);
   };
@@ -59,7 +59,7 @@ describe("a preset endpoint reuses its vendor's reasoning levels", () => {
       ])
     );
     expect(levels["deepseek-v4-pro"]).toEqual([true, ["off", "high", "max"]]);
-    expect(levels["deepseek-v4-flash"]).toEqual([true, ["off", "low", "high", "max"]]);
+    expect(levels["deepseek-flash"]).toEqual([true, ["off", "low", "high", "max"]]);
     expect(levels["not-in-the-table"]).toEqual([false, ["off"]]);
   });
 

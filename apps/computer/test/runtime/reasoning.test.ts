@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   InMemoryCredentialStore,
+  normalizeContext,
   type Model,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
@@ -70,7 +71,7 @@ describe("Codex reasoning request semantics", () => {
     ["high", "high"],
   ] as const)("serializes %s as explicit %s effort", async (requested, effort) => {
     const capture = captureRequests();
-    await streamSimple(model, context, {
+    await streamSimple(model, normalizeContext(context), {
       ...capture.options,
       ...inferenceReasoningOptions(model, requested),
     }).result();
@@ -81,7 +82,7 @@ describe("Codex reasoning request semantics", () => {
   test("respects model capability mappings when off is unsupported", async () => {
     const restricted = { ...model, thinkingLevelMap: { off: null, minimal: null } };
     const capture = captureRequests();
-    await streamSimple(restricted, context, {
+    await streamSimple(restricted, normalizeContext(context), {
       ...capture.options,
       ...inferenceReasoningOptions(restricted, "off"),
     }).result();
@@ -113,7 +114,7 @@ describe("Codex reasoning request semantics", () => {
     });
     modelRuntime.checkAuth = async () => ({ type: "api_key" });
     modelRuntime.streamSimple = (_model, messages, options) =>
-      streamSimple(model, messages, {
+      streamSimple(model, normalizeContext(messages), {
         ...options,
         ...capture.options,
       });
@@ -172,7 +173,7 @@ describe("Codex reasoning request semantics", () => {
     // Keep the real session, agent loop, extensions and provider serializer;
     // substitute only credentials/transport so this test stays fully offline.
     modelRuntime.streamSimple = (_model, messages, options) =>
-      streamSimple(model, messages, {
+      streamSimple(model, normalizeContext(messages), {
         ...options,
         ...capture.options,
       });
@@ -253,7 +254,7 @@ describe("OpenRouter reasoning across inference paths", () => {
     modelRuntime.checkAuth = async () => ({ type: "api_key" });
     const capture = captureRequests();
     modelRuntime.streamSimple = (_model, messages, options) =>
-      routedStream(routedModel, messages, { ...options, ...capture.options });
+      routedStream(routedModel, normalizeContext(messages), { ...options, ...capture.options });
     const runtime = new ComputerRuntime();
     const internals = runtime as unknown as {
       start: () => Promise<void>;

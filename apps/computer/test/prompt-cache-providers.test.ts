@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { normalizeContext } from "@earendil-works/pi-ai";
 import { streamSimple as completions } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as responses } from "@earendil-works/pi-ai/api/openai-responses";
 import { streamSimple as anthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
@@ -56,7 +57,7 @@ for (const route of [
       const requests: any[] = [];
       const result = await (route.stream as typeof completions)(
         model,
-        {
+        normalizeContext({
           systemPrompt: "Keep the original scope.",
           messages,
           tools: [
@@ -66,7 +67,7 @@ for (const route of [
               parameters: { type: "object", properties: {} },
             },
           ] as any,
-        },
+        }),
         {
           apiKey: "synthetic",
           maxRetries: 0,

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { InMemoryCredentialStore, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
+import { InMemoryCredentialStore, normalizeContext, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ModelRuntime, SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
 import {
@@ -263,7 +263,7 @@ test("actual SDK distinguishes empty completions from streams without a finish r
     let fetchCalls = 0;
     const completion = await streamSimple(
       model,
-      { messages: [{ role: "user", content: "Summarize", timestamp: 1 }] },
+      normalizeContext({ messages: [{ role: "user", content: "Summarize", timestamp: 1 }] }),
       {
         apiKey: "synthetic-fixture",
         maxRetries: 0,
@@ -479,7 +479,7 @@ test.each([
       return generated;
     };
     modelRuntime.streamSimple = (_model, context, options) =>
-      streamSimple(fixtureModel, context, {
+      streamSimple(fixtureModel, normalizeContext(context), {
         ...options,
         apiKey: "synthetic-fixture",
         maxRetries: 0,
@@ -638,7 +638,7 @@ for (const scenario of [
         return answer(`Summary ${summaryRequests.length}: preserve blue and the tests.`);
       };
       modelRuntime.streamSimple = (_model, context, options) =>
-        streamSimple(model, context, {
+        streamSimple(model, normalizeContext(context), {
           ...options,
           apiKey: "synthetic-fixture",
           maxRetries: 0,

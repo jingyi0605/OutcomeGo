@@ -215,6 +215,7 @@ export function pluginComponentsExtension(
           }
       });
       pi.on("before_agent_start", async (event) => {
+        const prompt = event.messageType === "user" ? event.prompt : "";
         const context: string[] = packages.length ? [PLUGIN_WORKFLOW_HOST_CONTEXT] : [];
         if (!started) {
           started = true;
@@ -226,7 +227,7 @@ export function pluginComponentsExtension(
           if (pkg.hooksUnavailableReason) context.push(`${pkg.key}: ${pkg.hooksUnavailableReason}`);
           for (const rule of pkg.rules) {
             const id = `${pkg.key}:${rule.name}`;
-            if (rule.alwaysApply || event.prompt.includes(`@${id}`)) {
+            if (rule.alwaysApply || prompt.includes(`@${id}`)) {
               context.push(`${id}\n${rule.body}`);
               rules.add(id);
             } else

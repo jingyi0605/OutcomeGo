@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Model } from "@earendil-works/pi-ai";
+import { normalizeContext, type Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { withAgentOutputBudget } from "../../src/runtime/output-budget";
 
@@ -12,9 +12,9 @@ test("provider requests leave room for conversation history without mutating cat
   };
   const requests: Record<string, any>[] = [];
   const model = withAgentOutputBudget(catalog);
-  await streamSimple(model, {
+  await streamSimple(model, normalizeContext({
     messages: [{ role: "user", content: "Inspect this conversation. ".repeat(12_000), timestamp: 0 }],
-  }, {
+  }), {
     apiKey: "synthetic-test-key", maxRetries: 0,
     fetch: (async (_url, init) => {
       requests.push(JSON.parse(await new Response(init?.body).text()));
