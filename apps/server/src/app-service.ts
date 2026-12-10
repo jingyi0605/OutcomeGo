@@ -13,6 +13,10 @@ import { ActivityDigestService, prismaActivityDigestStore } from "./services/act
 import { ActivityService, pluginWorkDigestSource } from "./services/activity-service";
 import { ScheduleService } from "./services/schedule-service";
 import { CalendarFeedService } from "./services/calendar-feed-service";
+import { CalDavAuth } from "./services/caldav-auth";
+import { CalDavService } from "./services/caldav-service";
+import { CalendarWriteBack } from "./services/calendar-write-back";
+import { CalendarSyncAccountService } from "./services/calendar-sync-account-service";
 import { ExternalCalendarService } from "./services/external-calendar-service";
 import { OutcomeScheduleService } from "./services/outcome-schedule-service";
 import { OutcomeTaskReviewService } from "./services/outcome-task-review-service";
@@ -137,6 +141,10 @@ export class AppService {
   readonly activity: ActivityService;
   readonly schedule: ScheduleService;
   readonly calendarFeeds: CalendarFeedService;
+  readonly calendarSyncAccounts: CalendarSyncAccountService;
+  readonly caldav: CalDavService;
+  readonly caldavAuth: CalDavAuth;
+  readonly caldavWriter: CalendarWriteBack;
   readonly externalCalendar: ExternalCalendarService;
   readonly outcomeTaskReviews: OutcomeTaskReviewService;
   readonly outcomeBriefs: OutcomeBriefService;
@@ -187,6 +195,7 @@ export class AppService {
   private readonly externalDelivery: ExternalDeliveryService;
   private readonly externalReminders: ExternalReminderService;
   private assetCleanupTimer: ReturnType<typeof setInterval> | null = null;
+  private calendarSyncPruneTimer: ReturnType<typeof setInterval> | null = null;
   readonly replyPreviews: ReplyPreviews;
 
   constructor(
@@ -368,6 +377,10 @@ export class AppService {
     );
     this.schedule = new ScheduleService(this.prisma);
     this.calendarFeeds = new CalendarFeedService(this.prisma, this.schedule);
+    this.calendarSyncAccounts = new CalendarSyncAccountService(this.prisma);
+    this.caldav = new CalDavService(this.prisma, this.schedule);
+    this.caldavAuth = new CalDavAuth(this.calendarSyncAccounts);
+    this.caldavWriter = new CalendarWriteBack(this.prisma, this.caldav, this.outcomes, this.outcomeSchedule);
     this.outcomeTaskReviews = new OutcomeTaskReviewService(this.prisma, this.outcomes, this.messaging);
     this.outcomeRecovery = new OutcomeRecoveryService(this.prisma, this.messaging);
     const humanServices = createHumanWorkServices(this.prisma, this.messaging, this.agentData, this.assets);
@@ -590,6 +603,11 @@ export class AppService {
         6 * 60 * 60_000
       );
       this.assetCleanupTimer.unref?.();
+      // Reminders and notes a calendar app added to items that are gone (specs/004.13 design §6.5).
+      const pruneCalendarSync = () => void this.calendarSyncAccounts.pruneResources(new Date()).catch((error) => console.error("calendar sync cleanup", error));
+      queueMicrotask(pruneCalendarSync);
+      this.calendarSyncPruneTimer = setInterval(pruneCalendarSync, 6 * 60 * 60_000);
+      this.calendarSyncPruneTimer.unref?.();
       const groups = await this.prisma.channel.findMany({
         where: { kind: "group", archivedAt: null },
         select: { workingDirectory: true },
@@ -648,6 +666,10 @@ export class AppService {
       if (this.eventPruneTimer) {
         clearInterval(this.eventPruneTimer);
         this.eventPruneTimer = null;
+      }
+      if (this.calendarSyncPruneTimer) {
+        clearInterval(this.calendarSyncPruneTimer);
+        this.calendarSyncPruneTimer = null;
       }
       if (this.assetCleanupTimer) {
         clearInterval(this.assetCleanupTimer);

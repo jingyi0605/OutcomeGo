@@ -6266,6 +6266,114 @@
     "Image editing unavailable" : {
       "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "不支持改图" } } }
     },
+    "Calendar" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "日历" } } }
+    },
+    "Subscriptions and sync accounts for calendar apps" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "供日历应用使用的订阅和同步账号" } } }
+    },
+    "Read-only subscriptions" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "只读订阅" } } }
+    },
+    "Subscribe from Apple Calendar, Google Calendar or Outlook. Changes made there do not come back." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "可在 Apple 日历、Google 日历或 Outlook 中订阅。在那里所做的修改不会回到 OutcomeGo。" } } }
+    },
+    "New subscription" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "新建订阅" } } }
+    },
+    "Sync accounts (CalDAV)" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "同步账号（CalDAV）" } } }
+    },
+    "Add OutcomeGo to a calendar app as a CalDAV account. With write-back on, changes made there come back. Google Calendar cannot add CalDAV accounts." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "把 OutcomeGo 作为 CalDAV 账号添加到日历应用。开启回写后，在那里所做的修改会回到 OutcomeGo。Google 日历无法添加 CalDAV 账号。" } } }
+    },
+    "New sync account" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "新建同步账号" } } }
+    },
+    "Allow changes from the calendar app" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "允许日历应用修改" } } }
+    },
+    "Rotate this subscription? The old address will stop working." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "要轮换此订阅吗？旧地址将停止工作。" } } }
+    },
+    "Revoke this subscription?" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "要撤销此订阅吗？" } } }
+    },
+    "Rotate this account? The old password will stop working." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "要轮换此账号吗？旧密码将停止工作。" } } }
+    },
+    "Revoke this account? Calendar apps using it will stop syncing." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "要撤销此账号吗？使用它的日历应用将停止同步。" } } }
+    },
+    "Could not load calendar settings." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "无法加载日历设置。" } } }
+    },
+    "Confirm" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "确认" } } }
+    },
+    "Rotate" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "轮换" } } }
+    },
+    "Revoke" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "撤销" } } }
+    },
+    "Goal deadlines" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "目标截止日" } } }
+    },
+    "Human tasks" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "人工任务" } } }
+    },
+    "Bot tasks" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "Bot 任务" } } }
+    },
+    "To-dos" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "待办" } } }
+    },
+    "Follow-ups" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "跟进" } } }
+    },
+    "Upcoming work" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "即将执行的工作" } } }
+    },
+    "Also publish a task list" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "同时发布任务列表" } } }
+    },
+    "Include OutcomeGo links" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "包含 OutcomeGo 链接" } } }
+    },
+    "The calendar app can move and rename your to-dos and upcoming work, move deadlines, create new to-dos, and delete or complete them. Bot tasks only move before they start. Repeating events and invitations are refused." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "日历应用可以移动和重命名你的待办与即将执行的工作、调整截止日期、新建待办，以及删除或完成它们。机器人任务只能在开始前移动。重复事件和邀请会被拒绝。" } } }
+    },
+    "Address" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "地址" } } }
+    },
+    "Save this address now. It will not be shown again." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请现在保存此地址，之后不会再次显示。" } } }
+    },
+    "Add to Calendar" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "添加到日历" } } }
+    },
+    "Share address" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "分享地址" } } }
+    },
+    "User" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用户名" } } }
+    },
+    "Save these now. The password will not be shown again." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请现在保存这些信息，密码之后不会再次显示。" } } }
+    },
+    "This address uses plain http, so the password can be read on the network. Use https before adding it to a calendar app." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "此地址使用明文 http，密码可能在网络上被读取。添加到日历应用前请先改用 https。" } } }
+    },
+    "This address only works on this device. Set the public address of the server to use it from a calendar app." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "此地址只能在本机使用。若要在日历应用中使用，请先设置服务器的公开地址。" } } }
+    },
+    "Open Settings, then Calendar, then Accounts, then Add Account, then Other, then Add CalDAV Account. Enter the address, user and password above." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "打开“设置”，进入“日历”，再依次选择“账户”、“添加账户”、“其他”、“添加 CalDAV 账户”，然后填入上面的地址、用户名和密码。" } } }
+    },
+    "Add to Apple Calendar" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "添加到 Apple 日历" } } }
+    },
     "Image generation" : {
       "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "图片生成" } } }
     },

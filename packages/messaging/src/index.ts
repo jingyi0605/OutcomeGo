@@ -27,6 +27,7 @@ import { GroupTaskService } from "./group-tasks";
 export { initialTaskProgress, settleTaskProgress, reportTaskProgress, dispatchTaskContinuations, taskProgress, taskProgressContext, notifyTaskProgress, recoverTaskInterruption, TASK_RECOVERY_LOCK } from "./task-progress";
 import { taskProgressContext, taskScopeContext } from "./task-progress";
 export { taskScopeContext, taskScopeUpdates } from "./task-progress";
+export { DuplicateSkillError, groupDuplicateSkills, skillNameKey, type SimilarSkill } from "./skill-duplicates";
 export { readTranscript } from "./read-transcript";
 export { readOutcomeTranscript } from "./outcome-transcript";
 export { isReviewBatchEvidence, outcomeReviewBatchKey, readOutcomeReviewBatch, outcomeReviewDecisionFilter } from "./outcome-review-batch";

@@ -1,7 +1,7 @@
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
-@@ -94,7 +94,7 @@
+@@ -142,7 +142,7 @@
      // Compaction state
      _compactionAbortController = undefined;
      _autoCompactionAbortController = undefined;
@@ -10,43 +10,45 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
      // Branch summarization state
      _branchSummaryAbortController = undefined;
      // Retry state
-@@ -344,7 +344,7 @@
+@@ -801,7 +801,7 @@
          // When a user message starts, check if it's from either queue and remove it BEFORE emitting
          // This ensures the UI sees the updated queue state
          if (event.type === "message_start" && event.message.role === "user") {
 -            this._overflowRecoveryAttempted = false;
 +            this._overflowRecoveryAttempts = 0;
              const messageText = contentText(event.message.content, "");
-             if (messageText) {
-                 // Check steering queue first
-@@ -365,8 +365,6 @@
+             // Check steering queue first
+             const steeringIndex = this._steeringMessages.indexOf(messageText);
+@@ -824,9 +824,8 @@
+                 await this._normalizeQueuedMessageImages(event.message);
+             }
          }
-         // Emit to extensions first
+-        // Emit to extensions first, then notify public listeners.
++        // Emit to extensions first
          await this._emitExtensionEvent(event);
--        // Notify all listeners
 -        this._emit(event.type === "agent_end" ? { ...event, willRetry: this._willRetryAfterAgentEnd(event) } : event);
          // Handle session persistence
          if (event.type === "message_end") {
-             // Check if this is a custom message from extensions
-@@ -386,7 +384,7 @@
-                 this._lastAssistantMessage = event.message;
+             let entryId;
+@@ -849,7 +848,7 @@
                  const assistantMsg = event.message;
+                 this._lastAssistantMessage = assistantMsg;
                  if (assistantMsg.stopReason !== "error" && assistantMsg.stopReason !== "length") {
 -                    this._overflowRecoveryAttempted = false;
 +                    this._overflowRecoveryAttempts = 0;
                  }
                  // Reset retry counter immediately on successful assistant response
                  // This prevents accumulation across multiple LLM calls within a turn
-@@ -400,6 +398,8 @@
+@@ -863,6 +862,8 @@
                  }
              }
          }
 +        // Delivery listeners acknowledge only after the session append succeeds.
 +        this._emit(event.type === "agent_end" ? { ...event, willRetry: this._willRetryAfterAgentEnd(event) } : event);
-     };
-     _willRetryAfterAgentEnd(event) {
-         const settings = this.settingsManager.getRetrySettings();
-@@ -556,7 +556,7 @@
+         // A turn ends after its assistant message and every tool result has been appended,
+         // so this is the first point in the run where a context-only custom message can be
+         // inserted without landing between a tool call and its result. Flushing after the
+@@ -1084,7 +1085,7 @@
       * Remove all listeners and disconnect from agent.
       * Call this when completely done with the session.
       */
@@ -55,10 +57,10 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          try {
              this.abortRetry();
              this.abortCompaction();
-@@ -570,7 +570,9 @@
-         this._extensionRunner.invalidate("This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().");
-         this._disconnectFromAgent();
-         this._eventListeners = [];
+@@ -1102,7 +1103,9 @@
+             this._cacheWarmer.onWarmed = undefined;
+             this._cacheWarmer.cancel();
+         }
 -        cleanupSessionResources(this.sessionId);
 +        if (!options.preserveProviderResources) {
 +            cleanupSessionResources(this.sessionId);
@@ -66,7 +68,22 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
      }
      // =========================================================================
      // Read-only State Access
-@@ -1590,35 +1592,16 @@
+@@ -2542,8 +2545,12 @@
+         // Skip compaction checks if this assistant message is older than the latest
+         // compaction boundary. This prevents a stale pre-compaction usage/error
+         // from retriggering compaction on the first prompt after compaction.
+-        const compactionEntry = getLatestCompactionEntry(this.sessionManager.getBranch());
+-        const assistantIsFromBeforeCompaction = compactionEntry !== null && assistantMessage.timestamp <= new Date(compactionEntry.timestamp).getTime();
++        const branchForCompactionCheck = this.sessionManager.getBranch();
++        const compactionEntry = getLatestCompactionEntry(branchForCompactionCheck);
++        const checkAssistantEntryId = this._findPersistedMessageEntryId(assistantMessage);
++        const checkAssistantIndex = checkAssistantEntryId ? branchForCompactionCheck.findIndex((entry) => entry.id === checkAssistantEntryId) : -1;
++        const checkCompactionIndex = compactionEntry ? branchForCompactionCheck.findIndex((entry) => entry.id === compactionEntry.id) : -1;
++        const assistantIsFromBeforeCompaction = compactionEntry !== null && (checkAssistantIndex >= 0 && checkCompactionIndex >= 0 ? checkAssistantIndex < checkCompactionIndex : assistantMessage.timestamp <= new Date(compactionEntry.timestamp).getTime());
+         if (assistantIsFromBeforeCompaction) {
+             return false;
+         }
+@@ -2578,34 +2585,24 @@
              if (!willRetry) {
                  return await this._runAutoCompaction("overflow", false);
              }
@@ -91,14 +108,13 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
 -                });
 -                return false;
 -            }
--            // Case 1: remove the failed or truncated message from agent state, compact, and
--            // retry once. The message remains in session history but is excluded from retry context.
+-            // Persistently omit the selected final attempt before post-run recovery compaction.
 -            this._overflowRecoveryAttempted = true;
--            const messages = this.agent.state.messages;
--            if (messages.length > 0 && messages[messages.length - 1].role === "assistant") {
--                this.agent.state.messages = messages.slice(0, -1);
--            }
--            return await this._runAutoCompaction("overflow", willRetry);
+-            this._omitRecoveryAttempt(assistantMessage);
+-            const retry = await this._runAutoCompaction("overflow", willRetry);
+-            if (retry)
+-                this._failedResponse = assistantMessage;
+-            return retry;
 +            // The runtime runs at most five model attempts for one overflowing step. The first
 +            // overflow therefore leaves four post-compaction retries. A fifth overflow
 +            // still compacts the captured state, then terminates without a sixth request.
@@ -108,37 +124,45 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
 +            if (!willRetryAfterCompaction) {
 +                throw new Error("summarization-retries");
 +            }
++            if (shouldContinue) {
++                const messages = this.agent.state.messages;
++                const tail = messages[messages.length - 1];
++                if (tail?.role === "assistant" && (tail.stopReason === "error" || tail.stopReason === "length")) {
++                    this.agent.state.messages = messages.slice(0, -1);
++                }
++                this._failedResponse = assistantMessage;
++            }
 +            return shouldContinue;
          }
          // Case 3: threshold compaction without retry.
          // For error messages or all-zero usage messages, estimate from the last valid response.
+@@ -2666,7 +2663,7 @@
+                 return false;
+             }
+             const pathEntries = this.sessionManager.getBranch();
+-            const preparation = prepareCompaction(pathEntries, settings);
++            const preparation = prepareCompaction(pathEntries, settings) ?? (reason === "overflow" && this._extensionRunner.hasHandlers("session_before_compact") && pathEntries.length > 0 ? { firstKeptEntryId: pathEntries[pathEntries.length - 1].id, messagesToSummarize: [], turnPrefixMessages: [], isSplitTurn: false, tokensBefore: 0, fileOps: { read: new Set(), written: new Set(), edited: new Set() }, settings } : undefined);
+             if (!preparation) {
+                 return false;
+             }
 diff --git a/dist/core/session-manager.js b/dist/core/session-manager.js
 --- a/dist/core/session-manager.js
 +++ b/dist/core/session-manager.js
 @@ -1,6 +1,6 @@
- import { uuidv7 } from "@earendil-works/pi-ai";
+ import { getCurrentSystemMessage, uuidv7, } from "@earendil-works/pi-ai";
  import { randomUUID } from "crypto";
 -import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeFileSync, } from "fs";
 +import { appendFileSync, closeSync, fsyncSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeFileSync, } from "fs";
  import { readdir, stat } from "fs/promises";
- import { join, resolve } from "path";
+ import { basename, dirname, join } from "path";
  import { createInterface } from "readline";
-@@ -724,23 +724,13 @@
-     _persist(entry) {
+@@ -824,14 +824,13 @@
          if (!this.persist || !this.sessionFile)
              return;
--        const hasAssistant = this.fileEntries.some((e) => e.type === "message" && e.message.role === "assistant");
--        if (!hasAssistant) {
--            if (this.flushed) {
--                appendFileSync(this.sessionFile, `${JSON.stringify(entry)}\n`);
--            }
--            else {
--                // Mark as not flushed so when assistant arrives, all entries get written
--                this.flushed = false;
--            }
--            return;
--        }
          if (!this.flushed) {
+-            if (!this._hasConversation())
+-                return;
+             mkdirSync(dirname(this.sessionFile), { recursive: true });
              const fd = openSync(this.sessionFile, "wx");
              try {
                  for (const e of this.fileEntries) {
@@ -148,7 +172,7 @@ diff --git a/dist/core/session-manager.js b/dist/core/session-manager.js
              }
              finally {
                  closeSync(fd);
-@@ -748,7 +738,9 @@
+@@ -839,7 +838,9 @@
              this.flushed = true;
          }
          else {
@@ -162,7 +186,7 @@ diff --git a/dist/core/session-manager.js b/dist/core/session-manager.js
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
-@@ -286,7 +286,10 @@
+@@ -417,7 +417,10 @@
       * Remove all listeners and disconnect from agent.
       * Call this when completely done with the session.
       */
@@ -171,6 +195,6 @@ diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
 +        /** Caller must eventually release retained resources with cleanupSessionResources(sessionId). */
 +        preserveProviderResources?: boolean;
 +    }): void;
+     /** Refresh the public finalized transcript from the canonical session projection. */
+     refreshContext(): void;
      /** Full agent state */
-     get state(): AgentState;
-     /** Current model (may be undefined if not yet selected) */

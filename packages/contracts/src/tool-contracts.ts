@@ -190,6 +190,10 @@ const adaptArgument = (tool: string, path: string, edits: Edits) => {
 adaptDescription("UpdateSkill", [
   ["one of your reusable skills.", "one of your reusable skills. Skills are a shared library: every assistant can use a saved skill, and deleting one removes it for all of them."],
   ["Cursor-managed skills can't be changed.", "Managed and plugin skills can't be changed."],
+  ["A skill has no trigger;", "Before creating, check the skill catalog for a skill with the same name or purpose: a new skill whose name is already taken is refused, and a similar one should be rewritten by id instead of duplicated. A skill has no trigger;"],
+]);
+adaptArgument("UpdateSkill", "id", [
+  ["omit it to create one (its id is made from the name).", "omit it only to create a new skill that no existing skill already covers (its id is made from the name). To change an existing skill, always pass its id, which is the folder name in its catalog path."],
 ]);
 // The apps draw the picture as a small circle, so the bot frames it before installing.
 adaptDescription("UpdateAvatar", [[

@@ -633,7 +633,10 @@ private struct OnboardingWizard: View {
           WizardDivider(inset: 60)
           Menu {
             ForEach(others) { provider in
-              Button(provider.name) { Task { await choose(provider.id) } }
+              Button(
+                provider.isPoweredByPi
+                  ? "\(provider.displayName) (Pi Agent)" : provider.displayName
+              ) { Task { await choose(provider.id) } }
             }
           } label: {
             WizardRow(

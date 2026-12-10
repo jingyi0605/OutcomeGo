@@ -2,6 +2,7 @@ package com.outcomego.android.ui.screens.chat
 
 import android.view.ViewTreeObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,6 +132,7 @@ internal fun ChatScreen(
     onReply: (String) -> Unit,
     onCancelReply: () -> Unit,
     onOpenRoutine: () -> Unit,
+    onOpenPlugins: (() -> Unit)? = null,
     onOpenOutcome: (String) -> Unit = {},
     loadOutcomeStatus: suspend (String) -> String? = { null },
     error: String?,
@@ -178,6 +180,10 @@ internal fun ChatScreen(
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { onUpload(it.toString()) }
     }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { onUpload(it.toString()) }
+    }
+    val cameraCapture = rememberCameraCapture { uri -> onUpload(uri) }
     val contextRows = remember(threadContext) { threadContext.take(ChatHistoryPage.DEFAULT_CONTEXT_LIMIT) }
     val chatRows = remember(messages, bot?.isBot) {
         messages.toChatRows(collapseAgentExchanges = bot?.isBot == true)
@@ -389,7 +395,19 @@ internal fun ChatScreen(
     val composerFocusedState = remember(conversationId) { mutableStateOf(false) }
     val onForwardAttachmentMemo = remember<(Attachment) -> Unit> { { forwardingAttachment = it } }
     val onJumpToMessage = remember<(String) -> Unit> { { jumpToMessageId = it } }
-    val onAttach = remember(attachmentPicker) { { attachmentPicker.launch(arrayOf("*/*")) } }
+    val currentOnOpenPlugins by rememberUpdatedState(onOpenPlugins)
+    val onAttachSource = remember<(AttachmentSource) -> Unit>(attachmentPicker, photoPicker, cameraCapture) {
+        { source ->
+            when (source) {
+                AttachmentSource.Camera -> cameraCapture.start()
+                AttachmentSource.Photos -> photoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                )
+                AttachmentSource.Files -> attachmentPicker.launch(arrayOf("*/*"))
+                AttachmentSource.Plugins -> currentOnOpenPlugins?.invoke()
+            }
+        }
+    }
     val onDismissComposerFocus = remember<() -> Unit>(focusManager, keyboardController) {
         {
             composerFocusedState.value = false
@@ -653,7 +671,8 @@ internal fun ChatScreen(
             onRemoveAttachment = onRemoveAttachment,
             draft = draft,
             onDraftChange = onDraftChange,
-            onAttach = onAttach,
+            onAttachSource = onAttachSource,
+            showPluginsAttachment = onOpenPlugins != null,
             onStartVoice = onStartVoice,
             onSend = onSend,
             composerFocusedState = composerFocusedState,

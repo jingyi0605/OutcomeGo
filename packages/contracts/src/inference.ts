@@ -67,6 +67,8 @@ export interface InferenceProviderView {
   custom: boolean;
   /** The mark to show, a file name in the provider icon set (docs/provider-icons.md). */
   icon?: string;
+  /** External runtime supplying this provider (e.g. "pi" for built-in Pi Agent), not OutcomeGo itself. */
+  poweredBy?: "pi";
   modelCount: number;
   modelStatus?: "ready" | "disconnected" | "unavailable";
   modelMessage?: string;
@@ -102,6 +104,16 @@ export interface InferenceProviderAuthPromptView {
   options?: Array<{ id: string; label: string; description?: string }>;
 }
 
+export interface InferenceProviderAuthLinkView {
+  label: string;
+  url: string;
+}
+
+export interface InferenceProviderAuthNoticeView {
+  message: string;
+  links?: InferenceProviderAuthLinkView[];
+}
+
 export interface InferenceProviderAuthSessionView {
   id: string;
   providerId: string;
@@ -115,6 +127,7 @@ export interface InferenceProviderAuthSessionView {
     expiresInSeconds?: number;
   } | null;
   messages: string[];
+  notices?: InferenceProviderAuthNoticeView[];
   error: string | null;
 }
 

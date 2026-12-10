@@ -17,7 +17,7 @@ type LocatedItem = TimeItem & { at: number };
 const dayMs = 86_400_000;
 const routineOccurrenceLimit = 100;
 
-function deadlineFormatter(timeZone: string) {
+export function deadlineFormatter(timeZone: string) {
   const clock = new Intl.DateTimeFormat("en-CA", { timeZone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
   return (instant: Date) => {
     const allDay = instant.getUTCMilliseconds() === 0 && clock.format(instant) === "00:00:00";

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { InMemoryCredentialStore, normalizeContext } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { DynamicToolCallRequest, type ComputerEvent } from "@outcomego/contracts";
 import { ComputerRuntime } from "../src/runtime";
@@ -97,7 +97,7 @@ for (const type of ["profile", "journal", "shared_profile", "shared_journal"] as
         expect(result).toBeDefined();
         return typeof result.content === "string" ? result.content : JSON.stringify(result.content);
       };
-      provider.streamSimple = (_model, context, options) => streamSimple(model, context, {
+      provider.streamSimple = (_model, context, options) => streamSimple(model, normalizeContext(context), {
         ...options, apiKey: "synthetic", maxRetries: 0,
         fetch: (async (_url: unknown, init: RequestInit) => {
           const request = JSON.parse(await new Response(init.body).text());

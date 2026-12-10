@@ -781,7 +781,7 @@ const server = Bun.serve({
           onCancel: async () => {
             // A disconnected worker must not leave tools or child tasks
             // alive on a run it has already marked interrupted.
-            await runtime.cancel(input.runId).catch(() => {});
+            await runtime.cancel(input.runId, undefined, { source: "client_disconnected" }).catch(() => {});
           },
         });
       }

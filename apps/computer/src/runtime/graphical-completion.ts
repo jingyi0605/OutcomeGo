@@ -19,6 +19,84 @@ export function observeGraphicalToolResult(active: ActiveTurn, failed: boolean, 
   active.endTurnRequested = true;
 }
 
+/** The Nth identical pointer action in a row gets a warning appended to its result. */
+export const NO_PROGRESS_HINT_AT = 4;
+/** The Nth identical pointer action in a row is not run; the worker is stopped instead. */
+export const NO_PROGRESS_ABORT_AT = 8;
+
+/** Actions whose repetition means the worker is stuck. Typing, keys and scrolling legitimately repeat. */
+const POINTER_ACTIONS = new Set(["click", "move", "drag"]);
+/** Looking at or waiting on the screen neither makes progress nor breaks a streak. */
+const NEUTRAL_ACTIONS = new Set(["screenshot", "wait"]);
+
+type RepeatableAction = { action: string; description?: unknown; then?: unknown; [key: string]: unknown };
+
+const pointerSignature = (actions: readonly RepeatableAction[]): string => JSON.stringify(
+  actions.map(({ description: _description, then: _then, ...rest }) =>
+    Object.fromEntries(Object.entries(rest).sort(([a], [b]) => a.localeCompare(b))))
+);
+
+const describePointerAction = (action: RepeatableAction): string => {
+  const at = (x: unknown, y: unknown) => typeof x === "number" && typeof y === "number" ? `(${x}, ${y})` : "the cursor position";
+  return action.action === "drag"
+    ? `drag from ${at(action.x, action.y)} to ${at(action.x2, action.y2)}`
+    : `${action.action} at ${at(action.x, action.y)}`;
+};
+
+export type NoProgressObservation = { level: "none" | "hint" | "abort"; count: number; action: string };
+
+/**
+ * Counts how many times in a row a computerUse worker issued the exact same pointer action
+ * (same type and coordinates). A different pointer action, or any typing, key press or scroll,
+ * starts over; screenshots and waits are ignored. Call once per Computer call, before it runs.
+ */
+export function observeRepeatedPointerAction(active: ActiveTurn, actions: readonly RepeatableAction[]): NoProgressObservation {
+  const none = { level: "none" as const, count: 0, action: "" };
+  if (active.subagentType !== "computerUse") return none;
+  const meaningful = actions.filter((action) => !NEUTRAL_ACTIONS.has(action.action));
+  if (!meaningful.length) return none;
+  if (!meaningful.every((action) => POINTER_ACTIONS.has(action.action))) {
+    active.noProgressStreak = undefined;
+    return none;
+  }
+  const signature = pointerSignature(meaningful);
+  const count = active.noProgressStreak?.signature === signature ? active.noProgressStreak.count + 1 : 1;
+  active.noProgressStreak = { signature, count };
+  const action = describePointerAction(meaningful[0]!);
+  const level = count >= NO_PROGRESS_ABORT_AT ? "abort" : count >= NO_PROGRESS_HINT_AT ? "hint" : "none";
+  return { level, count, action };
+}
+
+/** Another tool (a browser call) means the worker changed approach. */
+export function resetNoProgress(active: ActiveTurn): void {
+  active.noProgressStreak = undefined;
+}
+
+export const noProgressHint = (count: number): string =>
+  `No-progress warning: you have repeated this exact action ${count} times in a row and the screen did not change as expected. ` +
+  `Do not repeat it again. Try a different approach: another target, the browser_* tools, or report that you are blocked.`;
+
+/** Stops the worker: the action is not run, the turn ends, and graphicalFinalReport relays the blocked report. */
+export function tripNoProgressBreaker(active: ActiveTurn, observation: NoProgressObservation): string {
+  active.noProgressBreakerTripped = { count: observation.count, action: observation.action, screenshotPath: active.lastComputerScreenshotPath };
+  active.endTurnRequested = true;
+  console.info(JSON.stringify({ event: "computer_use.no_progress_stop", runId: active.runId, count: observation.count, action: observation.action }));
+  return `Stopped: the same action (${observation.action}) was requested ${observation.count} times in a row without the screen changing as expected. It was not run again, and this task is ending with a blocked report.`;
+}
+
+export function noProgressReport(
+  messages: readonly BotMessage[],
+  tripped: NonNullable<ActiveTurn["noProgressBreakerTripped"]>
+): string {
+  const update = latestHelperUpdate(messages);
+  return [
+    "Status: blocked",
+    `The helper is stuck: it repeated the same action (${tripped.action}) ${tripped.count} times in a row and the screen did not change as expected, so it was stopped.`,
+    ...(tripped.screenshotPath ? [`Last screenshot: file://${tripped.screenshotPath}`] : []),
+    ...(update === undefined ? [] : [`Its last update:\n\n${update}`]),
+  ].join("\n\n");
+}
+
 const messageText = (message: BotMessage) =>
   typeof message.content === "string" ? message.content : textFromContent(message.content);
 const isReminderOnly = (message: BotMessage) =>
@@ -74,6 +152,8 @@ export function graphicalFinalReport(active: ActiveTurn, messages: readonly BotM
   if (active.subagentType !== "computerUse" || active.pluginAbortController?.signal.aborted || active.lastStopReason === "aborted") return null;
   if (active.toolFailureBreakerTripped)
     return { id: `assistant:${active.runId}:tool-failures`, text: toolFailureReport(messages, active.toolFailureStreak ?? []) };
+  if (active.noProgressBreakerTripped)
+    return { id: `assistant:${active.runId}:no-progress`, text: noProgressReport(messages, active.noProgressBreakerTripped) };
   const last = active.lastAgentMessage;
   const replaced = last ? blockedReportForRawToolCall(last.text) : undefined;
   return last && replaced ? { id: last.id, text: replaced } : null;

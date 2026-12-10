@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { InMemoryCredentialStore, normalizeContext } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { replaceTaskProgressContext } from "@outcomego/contracts/task-progress";
@@ -20,7 +20,7 @@ test("real provider requests retain their prefix when task snapshots are unchang
   const provider = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(),
     modelsPath: null, refreshOnCreate: false });
   provider.checkAuth = async () => ({ type: "api_key" });
-  provider.streamSimple = (_m, context, options) => streamSimple(model, context, {
+  provider.streamSimple = (_m, context, options) => streamSimple(model, normalizeContext(context), {
     ...options, apiKey: "fixture", maxRetries: 0,
     fetch: (async (_url: any, init: any) => {
       requests.push(JSON.parse(await new Response(init.body).text()));

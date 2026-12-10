@@ -393,6 +393,16 @@ data class ServerInferenceCatalog(
         get() = models.firstOrNull { it.recommended } ?: models.firstOrNull()
 }
 
+data class ProviderAuthLink(
+    val label: String,
+    val url: String,
+)
+
+data class ProviderAuthNotice(
+    val message: String,
+    val links: List<ProviderAuthLink> = emptyList(),
+)
+
 data class ProviderConnection(
     val id: String,
     val name: String,
@@ -409,9 +419,15 @@ data class ProviderConnection(
     val custom: Boolean = false,
     /** The mark to show: a name in the provider icon set, chosen by the server. */
     val icon: String? = null,
+    /** External runtime supplying this provider (e.g. "pi"), not OutcomeGo itself. */
+    val poweredBy: String? = null,
+    val authNotices: List<ProviderAuthNotice> = emptyList(),
     val modelStatus: String? = null,
     val modelMessage: String? = null,
-)
+) {
+    val isPoweredByPi: Boolean
+        get() = poweredBy == "pi" || id == "google-ai-ultra"
+}
 
 enum class AuthMode { None, OAuth, ApiKey }
 
@@ -489,6 +505,48 @@ data class WebProvidersState(
     val search: List<WebProvider> = emptyList(),
     val fetch: List<WebProvider> = emptyList(),
 )
+
+/** A read-only ICS subscription (`/api/calendar/feeds`). The address itself is only returned when one is created or rotated. */
+data class CalendarSubscription(
+    val id: String,
+    val name: String,
+    val kinds: List<String>,
+    val includeLinks: Boolean,
+    val lastUsedAt: String?,
+)
+
+/** A CalDAV sync account (`/api/calendar/sync-accounts`, specs/004.13). */
+data class CalendarSyncAccount(
+    val id: String,
+    val name: String,
+    val kinds: List<String>,
+    val includeTasks: Boolean,
+    val writable: Boolean,
+    val includeLinks: Boolean,
+    val lastUsedAt: String?,
+)
+
+/** What a server offers for external calendars. [syncAccounts] is null on a server that has no CalDAV support. */
+data class CalendarSettingsState(
+    val subscriptions: List<CalendarSubscription>,
+    val syncAccounts: List<CalendarSyncAccount>?,
+)
+
+/** Returned once. Keep it in memory only: the address and password are never shown again. */
+data class CreatedCalendarSubscription(val subscription: CalendarSubscription, val url: String)
+
+data class CreatedCalendarSyncAccount(
+    val account: CalendarSyncAccount,
+    val serverUrl: String,
+    val username: String,
+    val password: String,
+    /** Plain http to a public address: the password would cross the network readable. */
+    val insecureTransport: Boolean,
+)
+
+data class NewCalendarSubscription(val name: String, val kinds: List<String>, val includeLinks: Boolean)
+
+data class NewCalendarSyncAccount(val name: String, val kinds: List<String>, val includeTasks: Boolean, val writable: Boolean)
 
 data class VoiceProviderSettings(
     val configured: Boolean = false,
@@ -728,6 +786,23 @@ interface FeatureGateway {
     suspend fun testPluginTool(pluginId: String, toolName: String, input: String): Result<String>
     suspend fun configurePlugin(pluginId: String, configuration: JsonObject): Result<Plugin>
     suspend fun loadChannelLibrary(channelId: String, before: String? = null): Result<ChannelLibraryPage>
+    /** Null when the server has no calendar subscriptions at all (older server): the settings entry stays hidden. */
+    suspend fun loadCalendarSettings(): Result<CalendarSettingsState?> =
+        Result.failure(UnsupportedOperationException("Calendar settings are not available for this session."))
+    suspend fun createCalendarSubscription(input: NewCalendarSubscription): Result<CreatedCalendarSubscription> =
+        Result.failure(UnsupportedOperationException("Calendar settings are not available for this session."))
+    suspend fun rotateCalendarSubscription(id: String): Result<CreatedCalendarSubscription> =
+        Result.failure(UnsupportedOperationException("Calendar settings are not available for this session."))
+    suspend fun revokeCalendarSubscription(id: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Calendar settings are not available for this session."))
+    suspend fun createCalendarSyncAccount(input: NewCalendarSyncAccount): Result<CreatedCalendarSyncAccount> =
+        Result.failure(UnsupportedOperationException("Calendar sync accounts are not available for this session."))
+    suspend fun setCalendarSyncAccountWritable(id: String, writable: Boolean): Result<CalendarSyncAccount> =
+        Result.failure(UnsupportedOperationException("Calendar sync accounts are not available for this session."))
+    suspend fun rotateCalendarSyncAccount(id: String): Result<CreatedCalendarSyncAccount> =
+        Result.failure(UnsupportedOperationException("Calendar sync accounts are not available for this session."))
+    suspend fun revokeCalendarSyncAccount(id: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Calendar sync accounts are not available for this session."))
     suspend fun loadServerRelease(): Result<com.outcomego.platform.ServerRelease> =
         Result.failure(UnsupportedOperationException("Server version check is not available for this session."))
     suspend fun loadServerUpdateStatus(): Result<com.outcomego.platform.ServerUpdateStatus> =

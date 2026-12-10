@@ -71,7 +71,8 @@ function legacyBoundary(branch: SessionEntry[], archive: BotArchiveBlob, id: str
   if (basis && Date.parse(basis.timestamp) >= Date.parse(archive.completedAt))
     return olderContext(id);
   let count = 0;
-  for (const entry of buildContextEntries(beforeReceipt)) {
+  for (const [index, entry] of buildContextEntries(beforeReceipt).entries()) {
+    if (entry.type === "compaction" && index > 0) continue;
     count += sessionEntryToContextMessages(entry).length;
     if (count === archive.piBaseMessageCount) {
       // Pi places the summary before its kept messages, although its durable

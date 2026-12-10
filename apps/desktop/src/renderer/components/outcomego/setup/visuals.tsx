@@ -188,6 +188,7 @@ export function ChatVisual({
 const SIGN_IN_HOSTS: Record<string, string> = {
   "claude-code": "claude.ai",
   "openai-codex": "auth.openai.com",
+  "google-ai-ultra": "accounts.google.com",
 };
 
 /** Sign-in happens in the browser; the app picks it up from there, or the address is pasted. */

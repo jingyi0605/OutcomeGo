@@ -1714,6 +1714,7 @@ model User {
   sessions      Session[]
   accounts      Account[]
   calendarFeedTokens CalendarFeedToken[]
+  calendarSyncAccounts CalendarSyncAccount[]
 
   @@map("outcomego_user")
 }
@@ -1732,6 +1733,43 @@ model CalendarFeedToken {
 
   @@index([userId, revokedAt], map: "outcomego_calendar_feed_owner_revoked_idx")
   @@map("outcomego_calendar_feed_token")
+}
+
+/// A CalDAV login (specs/004.13). The secret is a random 32-byte value; only its SHA-256 is stored.
+model CalendarSyncAccount {
+  id String @id @default(uuid()) @db.Uuid
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name String @db.VarChar(80)
+  username String @unique(map: "outcomego_calendar_sync_account_username_key")
+  secretHash String @db.Char(64)
+  kinds String[]
+  includeTasks Boolean @default(false)
+  writable Boolean @default(false)
+  includeLinks Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  lastUsedAt DateTime? @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  resources CalendarSyncResource[]
+
+  @@index([userId, revokedAt], map: "outcomego_calendar_sync_account_owner_revoked_idx")
+  @@map("outcomego_calendar_sync_account")
+}
+
+/// What one sync account remembers about one calendar item: the UID a client chose for it and the properties the
+/// client added that OutcomeGo does not model (alarms, location). Never shared with other accounts or feeds.
+model CalendarSyncResource {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  account CalendarSyncAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  itemId String
+  clientUid String?
+  clientExtras Json @default("{}")
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@unique([accountId, itemId], map: "outcomego_calendar_sync_resource_item_key")
+  @@unique([accountId, clientUid], map: "outcomego_calendar_sync_resource_uid_key")
+  @@map("outcomego_calendar_sync_resource")
 }
 
 model Session {

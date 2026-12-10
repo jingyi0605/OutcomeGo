@@ -7,6 +7,7 @@ export const CHAT_PROVIDER_DEFINITIONS: Readonly<
     {
       name: string;
       api: Api;
+      poweredBy?: "pi";
       /** Suggested defaults in preference order; the first one the account lists is recommended. */
       recommendedModels?: readonly string[];
     }
@@ -14,6 +15,17 @@ export const CHAT_PROVIDER_DEFINITIONS: Readonly<
 > = {
   "openai-codex": { name: "Codex", api: "openai-codex-responses" },
   "claude-code": { name: "Claude Code", api: "anthropic-messages" },
+  "google-ai-ultra": {
+    name: "Google AI Ultra",
+    api: "google-interactions",
+    poweredBy: "pi",
+    recommendedModels: [
+      "gemini-4-hydrogen",
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-3.5-flash-lite",
+    ],
+  },
   openai: { name: "OpenAI", api: "openai-responses" },
   anthropic: { name: "Anthropic", api: "anthropic-messages" },
   openrouter: {

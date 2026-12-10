@@ -46,20 +46,27 @@ export class ProviderConnectionSession implements InteractiveSession<ConnectionR
       ? "Claude"
       : this.providerId === "openai-codex"
         ? "ChatGPT"
-        : this.providerId === "openai"
-          ? "OpenAI"
-          : this.providerId === "anthropic"
-            ? "Anthropic"
-            : this.providerId === "openrouter"
-              ? "OpenRouter"
-              : this.providerId;
+        : this.providerId === "google-ai-ultra"
+          ? "Google AI Ultra"
+          : this.providerId === "openai"
+            ? "OpenAI"
+            : this.providerId === "anthropic"
+              ? "Anthropic"
+              : this.providerId === "openrouter"
+                ? "OpenRouter"
+                : this.providerId;
   }
   private get localName() {
     return this.providerId === "claude-code"
       ? "Claude Code"
       : this.providerId === "openai-codex"
         ? "Codex"
-        : null;
+        : this.providerId === "google-ai-ultra"
+          ? "Pi Agent"
+          : null;
+  }
+  private get poweredByPi() {
+    return this.providerId === "google-ai-ultra";
   }
   private get url() {
     const raw = this.session?.deviceCode?.verificationUri ?? this.session?.authorizationUrl;
@@ -153,7 +160,11 @@ export class ProviderConnectionSession implements InteractiveSession<ConnectionR
   header.text("OutcomeGo / " + this.context, "info");
     header.section("Connect " + this.name);
     header.text(
-      this.authType === "oauth" ? "Subscription access" : "API access · billed by your provider"
+      this.poweredByPi
+        ? "Subscription access · Provided by Pi Agent, not OutcomeGo"
+        : this.authType === "oauth"
+          ? "Subscription access"
+          : "API access · billed by your provider"
     );
     const body = new TerminalReport({ width, color });
     if (this.connected)
@@ -177,6 +188,12 @@ export class ProviderConnectionSession implements InteractiveSession<ConnectionR
     else if (this.session)
       body.text("Finish signing in with your browser. You can cancel at any time.");
     if (this.showLink && this.url) body.text(this.url, "info");
+    for (const notice of this.session?.notices ?? []) {
+      body.text(notice.message);
+      for (const link of notice.links ?? []) {
+        body.text(`${link.label}: ${link.url}`, "info");
+      }
+    }
     body.lines.push("");
     let cursorLine = body.lines.length;
     let cursorEndLine = cursorLine;

@@ -3,6 +3,7 @@ import type { CalendarFeedKind, CalendarFeedView, CreatedCalendarFeed, ExternalC
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../../client/outcomego-api";
 import { useI18n } from "../../../lib/i18n";
+import { CalendarSyncAccounts } from "./calendar-sync-accounts";
 import { settingsInput, settingsSecondaryButton, SettingsGroup, SettingsRow } from "./ui";
 
 const STORAGE_KEY = "outcomego.goal-calendar";
@@ -108,6 +109,7 @@ export function CalendarSettings() {
         {created && <div role="status" className="border-t border-black/[0.065] py-3 text-[12px] dark:border-white/[0.07]"><p className="font-medium">{t("Save this address now. It will not be shown again.")}</p><code className="mt-1 block break-all rounded bg-background px-2 py-1">{created.url}</code></div>}
         {feeds.map((feed) => <div key={feed.id} className="flex items-center gap-2 border-t border-black/[0.065] py-2 text-[12px] dark:border-white/[0.07]"><span className="min-w-0 flex-1 truncate">{feed.name}</span><button type="button" className={settingsSecondaryButton} onClick={() => void rotate(feed)}>{t("Rotate")}</button><button type="button" className={settingsSecondaryButton} onClick={() => void revoke(feed)}>{t("Revoke")}</button></div>)}
       </SettingsGroup>
+      <CalendarSyncAccounts />
       <SettingsGroup>
         <SettingsRow title={t("External calendar overlay")} description={t("Read-only events from a connected Google Calendar. External events stay out of subscriptions and bot context.")} />
         <div className="space-y-2 border-t border-black/[0.065] py-3 dark:border-white/[0.07]">

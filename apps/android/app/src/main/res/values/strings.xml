@@ -97,6 +97,14 @@
     <string name="chat_back">Back to conversations</string>
     <string name="chat_message">Message</string>
     <string name="chat_add_attachment">Add attachment</string>
+    <string name="chat_attach_camera">Take photo</string>
+    <string name="chat_attach_photos">Photos</string>
+    <string name="chat_attach_files">Files</string>
+    <string name="chat_attach_plugins">Plugins</string>
+    <string name="chat_camera_permission_title">Camera access needed</string>
+    <string name="chat_camera_permission_message">Allow camera access in Settings to take photos and send them in chat.</string>
+    <string name="chat_camera_open_settings">Open Settings</string>
+    <string name="chat_camera_unavailable">No camera app is available.</string>
     <string name="chat_record_voice">Record voice note</string>
     <string name="chat_send">Send message</string>
     <string name="chat_bot_details">Bot details</string>

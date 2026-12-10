@@ -1252,3 +1252,77 @@ test("known providers also persist advertised capabilities instead of retaining 
     false
   );
 });
+
+test("google-ai-ultra uses Pi's built-in plan catalog without probing /v1beta/models and marks Pi attribution", async () => {
+  const { createModelRuntime } = await import("../src/model-runtime");
+  const directory = await mkdtemp(join(tmpdir(), "outcomego-google-ultra-"));
+  dirs.push(directory);
+  const credentials = new InMemoryCredentialStore();
+  const runtime = await createModelRuntime({
+    credentials,
+    modelsPath: join(directory, "models.json"),
+    modelsStorePath: join(directory, "models-store.json"),
+    allowModelNetwork: false,
+  });
+  let fetchCalls = 0;
+  const fetcher = (async () => {
+    fetchCalls += 1;
+    throw new Error("Should not probe /v1beta/models for google-ai-ultra");
+  }) as unknown as typeof fetch;
+  const registry = new ChatProviderRegistry(() => runtime, join(directory, "models.json"), fetcher);
+
+  const disconnected = await registry.catalog("google-ai-ultra");
+  const row = disconnected.providers.find((provider) => provider.id === "google-ai-ultra");
+  expect(row).toMatchObject({
+    id: "google-ai-ultra",
+    name: "Google AI Ultra",
+    icon: "gemini-color",
+    poweredBy: "pi",
+    connected: false,
+    authMethods: [{ type: "oauth", subscription: true }],
+  });
+  expect(disconnected.models).toEqual([]);
+
+  await credentials.modify("google-ai-ultra", async () => ({
+    type: "oauth",
+    access: "synthetic-access-token",
+    refresh: "synthetic-refresh-token",
+    expires: Date.now() + 3_600_000,
+    dpopKey: { kty: "EC", crv: "P-256", x: "x", y: "y", d: "d" },
+  }));
+  await runtime.refresh({ allowNetwork: false });
+
+  const connected = await registry.catalog("google-ai-ultra");
+  expect(fetchCalls).toBe(0);
+  expect(connected.providers.find((provider) => provider.id === "google-ai-ultra")).toMatchObject({
+    connected: true,
+    authType: "oauth",
+    poweredBy: "pi",
+    modelStatus: "ready",
+    modelCount: 4,
+  });
+  expect(connected.models[0]).toMatchObject({
+    id: "gemini-4-hydrogen",
+    recommended: true,
+    api: "google-interactions",
+  });
+  expect(connected.models.map((m) => m.id)).toEqual([
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
+    "gemini-4-carbon",
+    "gemini-4-neon",
+  ]);
+  await expect(
+    registry.verify({
+      providerId: "google-ai-ultra",
+      modelId: "gemini-4-hydrogen",
+      reasoning: "off",
+    })
+  ).rejects.toThrow("Choose one of: low, medium, high, xhigh");
+  await registry.verify({
+    providerId: "google-ai-ultra",
+    modelId: "gemini-4-hydrogen",
+    reasoning: "medium",
+  });
+  expect(fetchCalls).toBe(0);
+});

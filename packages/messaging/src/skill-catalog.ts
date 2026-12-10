@@ -7,11 +7,15 @@ export interface CatalogItem {
   description?: string;
 }
 
+const escapeAttribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replace(/\s+/g, " ").trim();
+
 // The reference's prompt renderer trims text and collapses runs of spaces; an item with no text closes itself.
-export const agentSkillItem = (fullPath: string, description?: string): string => {
+// Saved skills also name their id and name so a Bot can find the skill to rewrite instead of saving a copy.
+export const agentSkillItem = (fullPath: string, description?: string, saved?: { id: string; name: string }): string => {
   const text = description?.trim().replace(/ {2,}/g, " ");
   const path = fullPath.replaceAll('"', "&quot;");
-  return text ? `<agent_skill fullPath="${path}">${text}</agent_skill>` : `<agent_skill fullPath="${path}" />`;
+  const identity = saved ? ` id="${escapeAttribute(saved.id)}" name="${escapeAttribute(saved.name)}"` : "";
+  return text ? `<agent_skill fullPath="${path}"${identity}>${text}</agent_skill>` : `<agent_skill fullPath="${path}"${identity} />`;
 };
 
 const OMITTED_SKILLS = "Additional skills omitted from this initial list";

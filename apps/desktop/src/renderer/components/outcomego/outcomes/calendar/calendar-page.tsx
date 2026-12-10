@@ -13,6 +13,7 @@ import {
   Hand,
   Loader2,
   Repeat,
+  Rss,
   SlidersHorizontal,
   StickyNote,
   Target,
@@ -55,6 +56,7 @@ import {
 import "./calendar.css";
 
 const CalendarFilters = lazy(() => import("./calendar-filters"));
+const CalendarSubscriptionsDialog = lazy(() => import("./calendar-subscriptions-dialog"));
 
 const kindLabels: Record<TimeItemKind, string> = {
   goal_due: "Goal deadlines",
@@ -993,6 +995,7 @@ export function CalendarPage({
   const [selectedKinds, setSelectedKinds] = useState<TimeItemKind[]>([...defaultCalendarKinds]);
   const [selectedBot, setSelectedBot] = useState("");
   const [mine, setMine] = useState(false);
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [items, setItems] = useState<TimeItem[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -1429,6 +1432,17 @@ export function CalendarPage({
               </PopoverContent>
             </Popover>
 
+            <button
+              type="button"
+              className="outcome-calendar-filter-btn"
+              aria-label={t("Subscribe")}
+              title={t("Calendar subscriptions")}
+              onClick={() => setSubscriptionsOpen(true)}
+            >
+              <Rss aria-hidden="true" className="size-3.5" />
+              {!metrics.compactToolbar && <span>{t("Subscribe")}</span>}
+            </button>
+
             <div
               className="outcome-calendar-segmented"
               role="group"
@@ -1543,6 +1557,11 @@ export function CalendarPage({
           </div>
         </div>
       </div>
+      {subscriptionsOpen && (
+        <Suspense fallback={null}>
+          <CalendarSubscriptionsDialog open={subscriptionsOpen} onOpenChange={setSubscriptionsOpen} />
+        </Suspense>
+      )}
     </section>
   );
 }

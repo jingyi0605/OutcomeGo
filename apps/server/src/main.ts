@@ -24,6 +24,8 @@ import { pluginQueryRoutes } from "./routes/plugin-query";
 import { createActivityRoutes } from "./routes/activity";
 import { createScheduleRoutes } from "./routes/schedule";
 import { calendarFeedResponse, createCalendarFeedRoutes } from "./routes/calendar-feed";
+import { caldavResponse } from "./routes/caldav";
+import { createCalendarSyncAccountRoutes } from "./routes/calendar-sync-accounts";
 import { createExternalCalendarRoutes } from "./routes/external-calendar";
 import { libraryRoutes } from "./routes/library";
 import { outcomeRoutes } from "./routes/outcome";
@@ -126,6 +128,8 @@ const server = Bun.serve<VncConnection | NetworkConnection | VoiceConnectionData
   async fetch(request, requestServer) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/calendar/feed/")) return await calendarFeedResponse(app.calendarFeeds, request, url.pathname);
+    if (url.pathname === "/.well-known/caldav" || url.pathname === "/caldav" || url.pathname.startsWith("/caldav/"))
+      return await caldavResponse({ service: app.caldav, auth: app.caldavAuth, find: (id) => app.calendarSyncAccounts.find(id), writer: app.caldavWriter }, request, url, requestServer.requestIP(request)?.address ?? "unknown");
     if (request.method === "OPTIONS")
       return new Response(null, { status: 204, headers: corsHeaders });
     const path = url.pathname.replace(/^\/api\/v0(?=\/|$)/, "/api");
@@ -391,6 +395,7 @@ const server = Bun.serve<VncConnection | NetworkConnection | VoiceConnectionData
         createActivityRoutes(app.activity, app.outcomes),
         createScheduleRoutes(app.schedule, app.outcomes),
         createCalendarFeedRoutes(app.calendarFeeds),
+        createCalendarSyncAccountRoutes(app.calendarSyncAccounts, app.calendarFeeds),
         createExternalCalendarRoutes(app.externalCalendar, app.outcomes),
         outcomeInboxRoutes,
         channelRoutes,

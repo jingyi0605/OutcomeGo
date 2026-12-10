@@ -30,6 +30,7 @@ import {
 import type { ScreenSession, ScreenStatus } from "./screen/types";
 import { streamScreenFrames } from "./screen/frame-stream";
 import { captureDesktop } from "./screen/capture";
+import { startPhaseTimer, tracePhases } from "./graphical-timing";
 
 const WIDTH = 1280;
 
@@ -174,8 +175,12 @@ export class ScreenBroker {
 
   async screenshot(botId: string, cwd: string, signal?: AbortSignal): Promise<Buffer> {
     signal?.throwIfAborted();
-    const session = await this.readySession(botId, cwd);
-    return captureDesktop(session.display, environment(this.home, session), signal);
+    return tracePhases("screen.screenshot", { botId }, async (timer) => {
+      const session = await timer.measure("ready", () => this.readySession(botId, cwd));
+      const frame = await timer.measure("capture", () => captureDesktop(session.display, environment(this.home, session), signal));
+      timer.note("pngBytes", frame.length);
+      return frame;
+    });
   }
 
   /** Bind a pending native review to the current human-control generation. */
@@ -284,33 +289,48 @@ export class ScreenBroker {
     externalSignal?: AbortSignal
   ): Promise<Buffer> {
     externalSignal?.throwIfAborted();
-    const session = await this.readySession(botId, cwd);
-    this.noteBrowserUse(botId);
-    return this.withInput(session, "agent", async (controlSignal) => {
-      const signal = externalSignal && controlSignal ? AbortSignal.any([externalSignal, controlSignal]) : externalSignal ?? controlSignal;
-      signal?.throwIfAborted();
-      const env = environment(this.home, session);
-      await performComputerUseBatch(actions, async action => {
+    const timer = startPhaseTimer("screen.computer", { botId, actions: actions.map((action) => action.action) });
+    const actionMs: number[] = [];
+    try {
+      const session = await timer.measure("ready", () => this.readySession(botId, cwd));
+      this.noteBrowserUse(botId);
+      const queuedAt = performance.now();
+      return await this.withInput(session, "agent", async (controlSignal) => {
+        timer.note("queueWaitMs", Math.round((performance.now() - queuedAt) * 10) / 10);
+        const signal = externalSignal && controlSignal ? AbortSignal.any([externalSignal, controlSignal]) : externalSignal ?? controlSignal;
         signal?.throwIfAborted();
-        this.assertAgentControl(session);
-        await performComputerUseAction(action, env, signal);
-      }, signal);
-      const finalAction = actions.at(-1)?.action;
-      // The batch shares one settle before its screenshot, the 500 ms the Computer tool advertises.
-      if (finalAction && finalAction !== "wait" && finalAction !== "screenshot") {
-        await new Promise((resolve) => setTimeout(resolve, COMPUTER_SETTLE_MS));
-      }
-      try {
-        return await captureDesktop(session.display, env, signal);
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        throw new Error(
-          `All ${actions.length} requested desktop action(s) completed, but the resulting screenshot could not be captured. ` +
-          `Do not replay those actions. Request a fresh screenshot to inspect the current state before continuing. ` +
-          (error instanceof Error ? error.message : String(error))
-        );
-      }
-    });
+        const env = environment(this.home, session);
+        await timer.measure("actions", () => performComputerUseBatch(actions, async action => {
+          signal?.throwIfAborted();
+          this.assertAgentControl(session);
+          const startedAt = performance.now();
+          try {
+            await performComputerUseAction(action, env, signal);
+          } finally {
+            actionMs.push(Math.round((performance.now() - startedAt) * 10) / 10);
+          }
+        }, signal));
+        const finalAction = actions.at(-1)?.action;
+        // The batch shares one settle before its screenshot, the 500 ms the Computer tool advertises.
+        if (finalAction && finalAction !== "wait" && finalAction !== "screenshot") {
+          await timer.measure("settle", () => new Promise((resolve) => setTimeout(resolve, COMPUTER_SETTLE_MS)));
+        }
+        try {
+          const frame = await timer.measure("capture", () => captureDesktop(session.display, env, signal));
+          timer.note("pngBytes", frame.length);
+          return frame;
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          throw new Error(
+            `All ${actions.length} requested desktop action(s) completed, but the resulting screenshot could not be captured. ` +
+            `Do not replay those actions. Request a fresh screenshot to inspect the current state before continuing. ` +
+            (error instanceof Error ? error.message : String(error))
+          );
+        }
+      });
+    } finally {
+      timer.finish({ actionMs });
+    }
   }
 
   async commandEnvironment(botId: string, cwd: string): Promise<NodeJS.ProcessEnv> {

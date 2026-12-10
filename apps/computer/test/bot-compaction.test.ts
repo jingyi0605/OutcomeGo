@@ -359,14 +359,20 @@ describe("Bot overflow attempt budget", () => {
   test("allows five overflowing model calls for one step and never makes a sixth", async () => {
     const session = Object.create(AgentSession.prototype) as {
       _overflowRecoveryAttempts: number;
+      _entryIdsByMessage: WeakMap<object, string>;
       settingsManager: { getCompactionSettings(): { enabled: boolean } };
       model: { provider: string; id: string; contextWindow: number; maxTokens: number };
-      sessionManager: { getBranch(): [] };
+      sessionManager: {
+        getBranch(): [];
+        buildSessionProjection(): { entries: []; messages: []; thinkingLevel: string; model: null };
+      };
       agent: { state: { messages: BotMessage[] } };
       _runAutoCompaction(reason: string, willRetry: boolean): Promise<boolean>;
+      _omitRecoveryAttempt(message: BotMessage): void;
       _checkCompaction(message: BotMessage): Promise<boolean>;
     };
     session._overflowRecoveryAttempts = 0;
+    session._entryIdsByMessage = new WeakMap();
     session.settingsManager = { getCompactionSettings: () => ({ enabled: true }) };
     Object.defineProperty(session, "model", {
       configurable: true,
@@ -377,9 +383,13 @@ describe("Bot overflow attempt budget", () => {
         maxTokens: 100,
       },
     });
-    session.sessionManager = { getBranch: () => [] };
+    session.sessionManager = {
+      getBranch: () => [],
+      buildSessionProjection: () => ({ entries: [], messages: [], thinkingLevel: "off", model: null }),
+    };
     session.agent = { state: { messages: [] } };
     const retryFlags: boolean[] = [];
+    session._omitRecoveryAttempt = () => undefined;
     session._runAutoCompaction = async (_reason, willRetry) => {
       retryFlags.push(willRetry);
       return willRetry;

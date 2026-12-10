@@ -115,6 +115,7 @@ import com.outcomego.features.RoutinesScreen
 import com.outcomego.features.SettingsScreen
 import com.outcomego.features.UpdatesScreen
 import com.outcomego.features.VoiceSettingsScreen
+import com.outcomego.features.CalendarSettingsScreen
 import com.outcomego.features.WebProviderSettingsScreen
 import com.outcomego.features.BotImageGenerationEntry
 import com.outcomego.features.ImageGenerationSettingsScreen
@@ -148,6 +149,7 @@ private const val NETWORK_SHARING_DETAILS = "network-sharing-details"
 private const val PROVIDERS = "providers"
 private const val WEB_PROVIDERS = "web-providers"
 private const val IMAGE_GENERATION = "image-generation"
+private const val CALENDAR_SETTINGS = "calendar-settings"
 private const val REALTIME_VOICE = "realtime-voice"
 private const val OUTBOX = "outbox"
 private const val SHARE = "share"
@@ -637,6 +639,7 @@ fun OutcomeGoApp(
                     }
                     ChatScreen(
                         conversationId = id,
+                        onOpenPlugins = openPlugins,
                         pollReplyPreview = appViewModel::pollReplyPreview,
                         accountName = state.session?.accountName.orEmpty(),
                         title = conversation?.title ?: localizedText("Conversation", "对话"),
@@ -823,6 +826,21 @@ fun OutcomeGoApp(
                         onAccount = { navController.navigate(ACCOUNT) },
                         onPlugins = openPlugins,
                         onSidebar = { navController.navigate(SIDEBAR) },
+                        calendarSupported = appViewModel::calendarSupported,
+                        onCalendar = { navController.navigate(CALENDAR_SETTINGS) },
+                    )
+                }
+                spatialComposable(CALENDAR_SETTINGS) {
+                    CalendarSettingsScreen(
+                        load = appViewModel::loadCalendarSettings,
+                        createSubscription = appViewModel::createCalendarSubscription,
+                        rotateSubscription = appViewModel::rotateCalendarSubscription,
+                        revokeSubscription = appViewModel::revokeCalendarSubscription,
+                        createAccount = appViewModel::createCalendarSyncAccount,
+                        setAccountWritable = appViewModel::setCalendarSyncAccountWritable,
+                        rotateAccount = appViewModel::rotateCalendarSyncAccount,
+                        revokeAccount = appViewModel::revokeCalendarSyncAccount,
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 spatialComposable(UPDATES) {

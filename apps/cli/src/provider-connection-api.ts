@@ -5,6 +5,11 @@ import { requireComposeProject } from "./docker";
 import { CliError } from "./errors";
 import type { CommandRunner } from "./process";
 
+export interface AuthNotice {
+  message: string;
+  links?: Array<{ label: string; url: string }>;
+}
+
 export interface AuthSession {
   id: string;
   providerId: string;
@@ -19,6 +24,7 @@ export interface AuthSession {
   authorizationUrl: string | null;
   deviceCode: { userCode: string; verificationUri: string } | null;
   messages: string[];
+  notices?: AuthNotice[];
   error: string | null;
 }
 export interface ProviderConnectionAPI {
@@ -161,6 +167,35 @@ export const parseAuthSession = (value: unknown): AuthSession => {
         }
       : null,
     messages: [],
+    ...(Array.isArray(value.notices)
+      ? {
+          notices: value.notices.flatMap((entry): AuthNotice[] => {
+            if (!object(entry) || typeof entry.message !== "string" || !entry.message.trim()) {
+              return [];
+            }
+            const links = Array.isArray(entry.links)
+              ? entry.links.flatMap((link) => {
+                  if (!object(link) || typeof link.url !== "string") return [];
+                  try {
+                    const parsed = new URL(link.url);
+                    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+                      return [];
+                    }
+                    return [
+                      {
+                        label: typeof link.label === "string" && link.label ? link.label : parsed.href,
+                        url: parsed.href,
+                      },
+                    ];
+                  } catch {
+                    return [];
+                  }
+                })
+              : [];
+            return [{ message: entry.message, ...(links.length ? { links } : {}) }];
+          }),
+        }
+      : {}),
     error: typeof value.error === "string" ? value.error : null,
   };
 };
@@ -220,7 +255,11 @@ export const createProviderConnectionAPI = (
     },
     importLogin: async (provider, signal) => {
       signal?.throwIfAborted();
-      if (provider !== "claude-code" && provider !== "openai-codex")
+      if (
+        provider !== "claude-code" &&
+        provider !== "openai-codex" &&
+        provider !== "google-ai-ultra"
+      )
         throw new CliError("This provider does not support importing a local login.");
       let found = readReusableCredential(provider, { ...detection, runner: undefined });
       // A Keychain prompt must not block the terminal event loop; cancellation remains usable.
@@ -249,7 +288,12 @@ export const createProviderConnectionAPI = (
         }
       }
       signal?.throwIfAborted();
-      const name = provider === "claude-code" ? "Claude Code" : "Codex";
+      const name =
+        provider === "claude-code"
+          ? "Claude Code"
+          : provider === "openai-codex"
+            ? "Codex"
+            : "Pi Agent";
       if (!found)
         throw new CliError(
           "No reusable " +

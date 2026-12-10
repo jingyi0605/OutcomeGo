@@ -6,6 +6,7 @@ import type { ProductEventHandlers } from "@outcomego/client-core";
 import { CLIENT_CAPABILITIES } from "@outcomego/contracts/capabilities";
 import { emptySidebarPreferences } from "@outcomego/contracts/client-preferences";
 import { mobileFixture } from "../../../ios/scripts/fixtures/snapshot";
+import { API_BASE } from "../../src/renderer/client/http";
 import { api, outcomeGoClient } from "../../src/renderer/client/outcomego-api";
 import App from "../../src/renderer/App";
 import "../../src/renderer/styles.css";
@@ -46,7 +47,7 @@ document.documentElement.dataset.theme = parameters.get("theme") ?? "dark";
 Object.defineProperty(document, "hidden", { configurable: true, value: true });
 Object.defineProperty(document, "hasFocus", { configurable: true, value: () => true });
 localStorage.clear();
-localStorage.setItem("outcomego:selected-channel", other.id);
+localStorage.setItem(`outcomego:selected-channel:${API_BASE}`, other.id);
 const calls: Array<{
   kind: string;
   channelId?: string;

@@ -17,6 +17,20 @@ function parseInput(value: unknown): CreateCalendarFeedInput {
   return { name, kinds: [...new Set<CalendarFeedKind>(input.kinds)], includeLinks: input.includeLinks ?? false };
 }
 
+const firstHeader = (request: Request, name: string) => request.headers.get(name)?.split(",")[0]?.trim() ?? "";
+
+/** Prefer the address the client reached through a reverse proxy over the internal listener address. */
+export function publicOrigin(request: Request, url: URL): string {
+  const host = firstHeader(request, "x-forwarded-host");
+  const proto = firstHeader(request, "x-forwarded-proto").toLowerCase();
+  if (!host || (proto !== "http" && proto !== "https")) return url.origin;
+  try {
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return url.origin;
+  }
+}
+
 export const createCalendarFeedRoutes = (feeds: CalendarFeedService) => async (context: RouteContext): Promise<Response | undefined> => {
   const { path, request, url, authMode, authenticatedSessionId } = context;
   const root = path === "/api/calendar/feeds";
@@ -24,7 +38,7 @@ export const createCalendarFeedRoutes = (feeds: CalendarFeedService) => async (c
   if (!root && !match) return undefined;
   const owner = await feeds.ownerForSession(authMode, authenticatedSessionId);
   if (root && request.method === "GET") return json(await feeds.list(owner));
-  if (root && request.method === "POST") return json(await feeds.create(owner, parseInput(await request.json().catch(() => null)), url.origin), 201);
+  if (root && request.method === "POST") return json(await feeds.create(owner, parseInput(await request.json().catch(() => null)), publicOrigin(request, url)), 201);
   const id = match?.[1];
   if (!id) return undefined;
   if (!uuid.test(id)) throw new ApiError(400, "invalid_request", "Expected a UUID");
@@ -32,7 +46,7 @@ export const createCalendarFeedRoutes = (feeds: CalendarFeedService) => async (c
     await feeds.revoke(owner, id);
     return new Response(null, { status: 204, headers: corsHeaders });
   }
-  if (match?.[2] && request.method === "POST") return json(await feeds.rotate(owner, id, url.origin), 201);
+  if (match?.[2] && request.method === "POST") return json(await feeds.rotate(owner, id, publicOrigin(request, url)), 201);
   return undefined;
 };
 

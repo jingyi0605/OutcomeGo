@@ -17,6 +17,7 @@ import { managedSkillAgents } from "./managed-skill-agents";
 import { safePackagePath } from "@outcomego/plugin-sdk";
 import { originalSkillMarkdown } from "@outcomego/plugin-sdk/skill-markdown";
 import { pluginSkillsForAgent, renderPluginSkillCatalog, type PluginSkillCache } from "./plugin-skill-catalog";
+import { DuplicateSkillError, findSimilarSkills, findSkillByName, type SimilarSkill } from "./skill-duplicates";
 import { agentSkillItem, type CatalogItem, omittedSkillDirectories, omittedSkillsNotice, renderSkillCatalog } from "./skill-catalog";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
@@ -1139,6 +1140,13 @@ export class AgentDataStore {
         for (const [index, skill] of recipe.skills.entries()) {
           const slug = `template-${botId}-${index}`;
           const input = { slug, name: skill.name, description: skill.description || `Reusable ${skill.name} workflow`, body: skill.content };
+          // Importing a template again must reuse the skill already in the shared library, not add `name-2`.
+          const library = await tx.savedSkill.findMany({ select: { id: true, slug: true, name: true } });
+          const taken = findSkillByName(library, skill.name);
+          if (taken && taken.slug !== slug) {
+            setupFacts.push(`Imported skill ${JSON.stringify(skill.name)} already exists in the shared skills library (id ${taken.slug}); the existing one is used.`);
+            continue;
+          }
           await writeSkillFile(this.workflowsDirectory(), input);
           await tx.savedSkill.upsert({ where: { slug }, create: { ...input, botId: null }, update: {} });
           setupFacts.push(`Imported skill ${JSON.stringify(skill.name)} is available in the shared skills library.`);
@@ -2979,7 +2987,7 @@ export class AgentDataStore {
           description: row.description.trim() || `Reusable ${row.name} workflow`,
           body: row.body,
           files,
-        });
+        }, { allowDuplicateName: true });
         await this.prisma.pluginPrivateSkill.delete({ where: { id: row.id } });
         migrated += 1;
       } catch (error) {
@@ -3015,11 +3023,11 @@ export class AgentDataStore {
     description: string;
     body: string;
     files?: Record<string, string>;
-  }) {
+  }, options: { allowDuplicateName?: boolean } = {}) {
     // Reject what reconcile or the file write would reject, before anything is written.
     parseSkillFile(renderSkillFile(input), "skill");
     validateSkillSupportFiles(input.files ?? {});
-    const saved = await this.writeSkillRecord(null, input);
+    const { skill: saved } = await this.writeSkillRecord(null, input, { allowDuplicateName: options.allowDuplicateName });
     if (input.files) await this.syncSkillSupportFiles(saved.slug, input.files);
     return saved;
   }
@@ -3034,6 +3042,10 @@ export class AgentDataStore {
     );
   }
 
+  /**
+   * Save a skill for a Bot. A new skill whose name is already taken throws DuplicateSkillError; the
+   * result carries `similar`, existing skills that look like the same task, so the Bot can merge them.
+   */
   async writeSkill(
     botId: string,
     input: {
@@ -3044,7 +3056,8 @@ export class AgentDataStore {
       frontmatter?: Record<string, unknown>;
     }
   ) {
-    return this.writeSkillRecord(botId, input);
+    const { skill, similar } = await this.writeSkillRecord(botId, input);
+    return { ...skill, similar };
   }
 
   private async writeSkillRecord(
@@ -3055,9 +3068,11 @@ export class AgentDataStore {
       description: string;
       body: string;
       frontmatter?: Record<string, unknown>;
-    }
+    },
+    options: { allowDuplicateName?: boolean } = {}
   ) {
     if (botId) await this.reconcileBot(botId);
+    let similar: SimilarSkill[] = [];
     const written = await this.withRootFileMutation("workflows", async (tx) => {
       if (botId && (await tx.bot.count({ where: { id: botId, status: "active" } })) === 0) {
         throw new Error("Cannot write a skill for an inactive bot");
@@ -3073,6 +3088,13 @@ export class AgentDataStore {
       if (!existing && (await tx.savedSkill.count()) >= MAX_SAVED_SKILLS) {
         throw new Error(`The global workflow library may have at most ${MAX_SAVED_SKILLS} skills`);
       }
+      // One name, one skill: creating or renaming onto a taken name would leave `name-2` copies behind.
+      const library = await tx.savedSkill.findMany({ select: { id: true, slug: true, name: true, description: true } });
+      if (!options.allowDuplicateName) {
+        const taken = findSkillByName(library, input.name, existing?.id);
+        if (taken) throw new DuplicateSkillError(taken);
+      }
+      similar = findSimilarSkills(input, library, existing?.id);
       const existingFrontmatter =
         existing?.frontmatter &&
         typeof existing.frontmatter === "object" &&
@@ -3122,9 +3144,10 @@ export class AgentDataStore {
       return result;
     });
     if (botId) await this.reconcileBot(botId);
-    return this.prisma.savedSkill.findUniqueOrThrow({
+    const skill = await this.prisma.savedSkill.findUniqueOrThrow({
       where: { slug: written.slug },
     });
+    return { skill, similar };
   }
 
   async deleteSkill(botId: string, id: string): Promise<boolean> {
@@ -3608,7 +3631,7 @@ export class AgentDataStore {
       this.prisma.savedSkill.count(),
     ]);
     const path = (slug: string) => join(this.workflowsDirectory(), slug, "SKILL.md");
-    const blocks = skills.slice(0, MAX_SAVED_SKILLS).map((skill) => agentSkillItem(path(skill.slug), skill.description));
+    const blocks = skills.slice(0, MAX_SAVED_SKILLS).map((skill) => agentSkillItem(path(skill.slug), skill.description, { id: skill.slug, name: skill.name }));
     const omitted = Math.max(0, total - blocks.length);
     if (omitted > 0) blocks.push(omittedSkillsNotice(omitted, omittedSkillDirectories(skills.slice(MAX_SAVED_SKILLS).map((skill) => path(skill.slug)))));
     return blocks.join("\n\n");

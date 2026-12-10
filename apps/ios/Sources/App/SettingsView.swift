@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings pages that other screens open directly.
-enum SettingsRoute: Hashable { case model, imageGeneration, voiceNotes, realtimeVoice, server, updates, devices }
+enum SettingsRoute: Hashable { case model, imageGeneration, voiceNotes, realtimeVoice, server, updates, devices, calendar }
 
 struct SettingsView: View {
   @Environment(AppStore.self) private var store
@@ -15,6 +15,8 @@ struct SettingsView: View {
   @State private var streamBotReplies: Bool?
   @State private var savingStreamSetting = false
   @State private var streamSettingFailed = false
+  /// True when this server offers calendar subscriptions; an older server keeps the entry hidden.
+  @State private var calendarAvailable = false
   @State private var path: [SettingsRoute]
   init(initialRoute: SettingsRoute? = nil) {
     _path = State(initialValue: initialRoute.map { [$0] } ?? [])
@@ -40,6 +42,18 @@ struct SettingsView: View {
             }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
               .contentShape(Rectangle())
           }.accessibilityIdentifier("account-settings")
+        }
+        if calendarAvailable {
+          Section {
+            NavigationLink(value: SettingsRoute.calendar) {
+              VStack(alignment: .leading, spacing: 3) {
+                Text("Calendar").font(.body)
+                Text("Subscriptions and sync accounts for calendar apps").font(.system(size: 13))
+                  .foregroundStyle(NativePalette.muted)
+              }.padding(.vertical, 3).frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }.accessibilityIdentifier("calendar-settings")
+          }
         }
         Section {
           NavigationLink {
@@ -145,6 +159,7 @@ struct SettingsView: View {
           }.disabled(store.busy.contains("sign-out")).accessibilityIdentifier("sign-out")
         }
       }.task { await loadStreamSetting() }
+        .task { calendarAvailable = ((try? await CalendarSettings.load { try await store.request($0) }) ?? nil) != nil }
         .contentMargins(.top, 20, for: .scrollContent)
         .listSectionSpacing(28)
         // Rows scroll under Close; give the bar the soft edge other settings pages have.
@@ -160,6 +175,7 @@ struct SettingsView: View {
             navigate: { path.append($0) }, provider: store.mobileNetworkProvider)
           case .updates: UpdatesSettingsView()
           case .devices: ManageDevicesView()
+          case .calendar: CalendarSettingsView()
           }
         }
         .toolbar {

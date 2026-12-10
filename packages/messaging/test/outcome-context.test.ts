@@ -18,6 +18,7 @@ const normalizeUnrelatedPromptChanges = (value: string) =>
     .replace(/- Drafting an email[\s\S]*?- An ask covers exactly what it names:/g, "- MAIL_DRAFT_RULE\n- An ask covers exactly what it names:")
     .replace(/- Email or messages to anyone but the user[^\n]*/g, "- MAIL_SAFETY_RULE")
     .replace(/<untrusted_tool_output source="([^"]+)">([\s\S]*?)<\/untrusted_tool_output>/g, '<cursor_untrusted_data_1337 source="$1">$2</cursor_untrusted_data_1337>')
+    .replace(" Before saving, check the catalog for a skill with the same name or purpose: each saved skill lists its id and name, and the id is its folder name. If one exists, rewrite it by passing that id instead of saving a copy. A new skill with an already-used name is refused.", "")
     .replace('If you stay silent, emit only NO_REPLY (or "(pass)") — never parenthetical notes such as "(no change.)". ', "");
 
 test("ordinary platform prompt adds only the one-time arrangement guidance to the pre-runtime baseline", async () => {

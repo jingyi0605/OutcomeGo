@@ -51,6 +51,11 @@ const selectionFor = (next: ServerSettingsView, providerId: string): ModelSelect
 export const FEATURED_PROVIDERS = [
   { id: "openai-codex", title: "ChatGPT", detail: "Sign in with your ChatGPT plan" },
   { id: "claude-code", title: "Claude", detail: "Sign in with your Claude plan" },
+  {
+    id: "google-ai-ultra",
+    title: "Google AI Ultra",
+    detail: "Provided by Pi Agent, not OutcomeGo",
+  },
   { id: "openai", title: "OpenAI API key", detail: "Pay as you go with an OpenAI key" },
   { id: "anthropic", title: "Anthropic API key", detail: "Pay as you go with an Anthropic key" },
   { id: "openrouter", title: "OpenRouter", detail: "Many models with one OpenRouter account" },

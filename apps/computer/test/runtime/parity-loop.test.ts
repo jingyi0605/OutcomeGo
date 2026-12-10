@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore, type Model } from "@earendil-works/pi-ai";
+import { InMemoryCredentialStore, normalizeContext, type Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ModelRuntime, SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
 import { ComputerRuntime } from "../../src/runtime";
@@ -58,7 +58,7 @@ async function runParity({
       });
       modelRuntime.checkAuth = async () => ({ type: "api_key" });
       modelRuntime.streamSimple = (_model, context, options) =>
-        streamSimple(model, context, {
+        streamSimple(model, normalizeContext(context), {
           ...options,
           apiKey: "synthetic-fixture",
           maxRetries: 0,
@@ -403,7 +403,7 @@ for (const { closing, failures, thenStop = false } of [
       const modelRuntime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
       modelRuntime.checkAuth = async () => ({ type: "api_key" });
       modelRuntime.streamSimple = (_model, context, options) =>
-        streamSimple(model, context, {
+        streamSimple(model, normalizeContext(context), {
           ...options,
           apiKey: "synthetic-fixture",
           maxRetries: 0,
@@ -583,7 +583,7 @@ describe("sibling closing calls", () => {
         const modelRuntime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
         modelRuntime.checkAuth = async () => ({ type: "api_key" });
         modelRuntime.streamSimple = (_model, context, options) =>
-          streamSimple(model, context, {
+          streamSimple(model, normalizeContext(context), {
             ...options,
             apiKey: "synthetic-fixture",
             maxRetries: 0,
@@ -703,7 +703,7 @@ test('real Pi loop refreshes a stale question widget and delivers its useful rep
  try {
   const modelRuntime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
   modelRuntime.checkAuth = async () => ({ type: 'api_key' });
-  modelRuntime.streamSimple = (_model, context, options) => streamSimple(model, context, {
+  modelRuntime.streamSimple = (_model, context, options) => streamSimple(model, normalizeContext(context), {
    ...options, apiKey: 'synthetic-fixture', maxRetries: 0,
    fetch: (async (_url: any, init: any) => {
     requests.push(JSON.parse(await new Response(init.body).text()));

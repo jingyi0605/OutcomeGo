@@ -144,8 +144,8 @@ test("profile, memory facts, and skills freeze independently per context epoch",
     expect(refreshedGroupFacts).toContain(
       "A later global fact waits for the next compaction epoch."
     );
-    // The catalog lists a skill by its path and description, as the reference does.
-    expect(refreshedGroup.skillRender).toContain("/workflows/epoch-skill/SKILL.md\">appears only after a context summary refresh</agent_skill>");
+    // The catalog lists a saved skill by its path, id, name and description, so a Bot rewrites it instead of saving a copy.
+    expect(refreshedGroup.skillRender).toContain("/workflows/epoch-skill/SKILL.md\" id=\"epoch-skill\" name=\"Epoch skill\">appears only after a context summary refresh</agent_skill>");
     expect(refreshedGroup.skillRender).not.toContain("PRIVATE_SKILL_BODY_SHOULD_NOT_BE_CATALOGUED");
     expect(stillFrozenHome.profileSection).toContain("Snapshot Original");
     expect(await pinned(homeContextId)).toBe("No shared facts recorded yet.\n\nNo facts recorded yet.");

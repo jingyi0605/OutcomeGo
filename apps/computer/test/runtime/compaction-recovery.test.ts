@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { InMemoryCredentialStore, normalizeContext } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
@@ -91,7 +91,7 @@ async function fixture(kind: "owned" | "projected" | "anchored" = "owned", grow 
   if (kind === "owned")
     checkpoint = manager.appendCompaction(
       "Original archive: keep the current request",
-      entries[109]!,
+      entries[108]!,
       500_944,
       { outcomegoBotCompaction: true, id: archiveId },
       true
@@ -177,7 +177,7 @@ async function localRuntime(f: Awaited<ReturnType<typeof fixture>>, deliver = fa
     return answer("Unexpected summary");
   };
   provider.streamSimple = (_m, context, options) =>
-    streamSimple(model, context, {
+    streamSimple(model, normalizeContext(context), {
       ...options,
       apiKey: "synthetic-fixture",
       maxRetries: 0,

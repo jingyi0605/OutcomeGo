@@ -1,0 +1,13 @@
+diff --git a/dist/utils/retry.js b/dist/utils/retry.js
+--- a/dist/utils/retry.js
++++ b/dist/utils/retry.js
+@@ -38,7 +38,8 @@
+     "server_busy",
+     "servers are currently busy",
+     "currently experiencing high demand",
+-    "model is at capacity",
++    // Some providers report temporary saturation without an HTTP status.
++    "at capacity",
+     // A request that waited too long in the provider's queue, e.g. sference's "waited 73.4s in
+     // queue, reaching this model's admission ceiling of 60s; retry after the hinted delay".
+     "admission ceiling",

@@ -865,6 +865,12 @@ describe("API contracts", () => {
     expect(renderControlResult("UpdateSkill", { target: "skill", action: "write", id: "standup", name: "Standup", saved: true }, {
       action: "write",
     })).toBe('Saved skill "Standup" (id standup).');
+    expect(renderControlResult("UpdateSkill", { target: "skill", action: "write", id: "standup-2", name: "Standup", saved: true, similar: [{ id: "standup", name: "Daily standup" }] }, {
+      action: "write",
+    })).toContain('Similar skills already exist: "Daily standup" (id standup).');
+    expect(renderControlResult("UpdateSkill", { target: "skill", action: "write", refused: 'a skill named "Standup" already exists (id "standup")' }, {
+      action: "write",
+    })).toBe('Not saved: a skill named "Standup" already exists (id "standup")');
     expect(renderControlResult("DisconnectChannel", { target: "channel", platform: "slack", disconnected: true }, { platform: "slack" })).toContain(
       "Disconnected slack."
     );

@@ -703,7 +703,10 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
     override suspend fun saveProvider(provider: ProviderConnection, apiKey: String?): Result<ProviderConnection> = runCatching {
         if (provider.authMode == AuthMode.OAuth && !provider.connected) {
             val started = client.request(HttpMethod.POST, "/api/v0/inference-providers/${segment(provider.id)}/auth-sessions", buildJsonObject { put("authType", "oauth") })
-            provider.copy(authorizationUrl = started.string("authorizationUrl").ifBlank { null })
+            provider.copy(
+                authorizationUrl = started.string("authorizationUrl").ifBlank { null },
+                authNotices = started.providerAuthNotices(),
+            )
         } else if (!apiKey.isNullOrBlank()) {
             val auth = client.request(HttpMethod.POST, "/api/v0/inference-providers/${segment(provider.id)}/auth-sessions", buildJsonObject { put("authType", "api_key") })
             val sessionId = auth.string("id")
@@ -796,6 +799,69 @@ class LiveFeatureGateway(private val client: MobileFeatureApi) : FeatureGateway 
         } catch (error: OutcomeGoRequestException) {
             if (error.error.status == 404) null else throw error
         }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun loadCalendarSettings(): Result<CalendarSettingsState?> = runCatching {
+        // Newer servers say what they offer; an older one has no such route, and then only the feed list can tell.
+        val capabilities = try {
+            client.request(HttpMethod.GET, CALENDAR_CAPABILITIES_PATH)
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404) null else throw error
+        }
+        val syncAccounts = capabilities?.boolean("syncAccounts") == true
+        if (capabilities != null && !capabilities.boolean("feeds", true) && !syncAccounts) return@runCatching null
+        val subscriptions = try {
+            client.request(HttpMethod.GET, CALENDAR_FEEDS_PATH).array("items").mapNotNull { it.jsonObjectOrNull()?.calendarSubscription() }
+        } catch (error: OutcomeGoRequestException) {
+            if (error.error.status == 404 && !syncAccounts) return@runCatching null
+            if (error.error.status == 404) emptyList() else throw error
+        }
+        CalendarSettingsState(
+            subscriptions,
+            if (syncAccounts) client.request(HttpMethod.GET, CALENDAR_SYNC_ACCOUNTS_PATH).array("items").mapNotNull { it.jsonObjectOrNull()?.calendarSyncAccount() } else null,
+        )
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun createCalendarSubscription(input: NewCalendarSubscription): Result<CreatedCalendarSubscription> = runCatching {
+        val body = buildJsonObject {
+            put("name", input.name)
+            put("kinds", JsonArray(input.kinds.map(::JsonPrimitive)))
+            put("includeLinks", input.includeLinks)
+        }
+        client.request(HttpMethod.POST, CALENDAR_FEEDS_PATH, body).createdCalendarSubscription()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun rotateCalendarSubscription(id: String): Result<CreatedCalendarSubscription> = runCatching {
+        client.request(HttpMethod.POST, "$CALENDAR_FEEDS_PATH/${segment(id)}/rotate").createdCalendarSubscription()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun revokeCalendarSubscription(id: String): Result<Unit> = runCatching {
+        client.request(HttpMethod.DELETE, "$CALENDAR_FEEDS_PATH/${segment(id)}")
+        Unit
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun createCalendarSyncAccount(input: NewCalendarSyncAccount): Result<CreatedCalendarSyncAccount> = runCatching {
+        val body = buildJsonObject {
+            put("name", input.name)
+            put("kinds", JsonArray(input.kinds.map(::JsonPrimitive)))
+            put("includeTasks", input.includeTasks)
+            put("writable", input.writable)
+        }
+        client.request(HttpMethod.POST, CALENDAR_SYNC_ACCOUNTS_PATH, body).createdCalendarSyncAccount()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun setCalendarSyncAccountWritable(id: String, writable: Boolean): Result<CalendarSyncAccount> = runCatching {
+        val body = buildJsonObject { put("writable", writable) }
+        requireNotNull(client.request(HttpMethod.PATCH, "$CALENDAR_SYNC_ACCOUNTS_PATH/${segment(id)}", body).calendarSyncAccount())
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun rotateCalendarSyncAccount(id: String): Result<CreatedCalendarSyncAccount> = runCatching {
+        client.request(HttpMethod.POST, "$CALENDAR_SYNC_ACCOUNTS_PATH/${segment(id)}/rotate").createdCalendarSyncAccount()
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun revokeCalendarSyncAccount(id: String): Result<Unit> = runCatching {
+        client.request(HttpMethod.DELETE, "$CALENDAR_SYNC_ACCOUNTS_PATH/${segment(id)}")
+        Unit
     }.onFailure { if (it is CancellationException) throw it }
 
     override suspend fun loadServerRelease(): Result<com.outcomego.platform.ServerRelease> = runCatching {
@@ -1205,6 +1271,7 @@ private fun JsonObject.serverInferenceCatalog(): ServerInferenceCatalog {
             authorizationUrl = row.string("authorizationUrl").ifBlank { null },
             custom = row.boolean("custom"),
             icon = row.string("icon").ifBlank { null },
+            poweredBy = row.string("poweredBy").ifBlank { null },
             modelStatus = row.string("modelStatus").ifBlank { null },
             modelMessage = row.string("modelMessage").ifBlank { null },
         )
@@ -1219,12 +1286,48 @@ private fun JsonObject.serverInferenceCatalog(): ServerInferenceCatalog {
 
 private fun JsonObject.authFinished(): Boolean = string("status") in setOf("connected", "failed", "cancelled")
 
+private fun JsonObject.providerAuthNotices(): List<ProviderAuthNotice> =
+    array("notices").mapNotNull { element ->
+        val entry = element.jsonObjectOrNull() ?: return@mapNotNull null
+        val message = entry.string("message").trim()
+        if (message.isBlank()) return@mapNotNull null
+        val links = entry.array("links").mapNotNull { linkEl ->
+            val link = linkEl.jsonObjectOrNull() ?: return@mapNotNull null
+            val url = link.string("url").trim()
+            if (!url.startsWith("https://")) return@mapNotNull null
+            ProviderAuthLink(label = link.string("label").ifBlank { url }, url = url)
+        }
+        ProviderAuthNotice(message = message, links = links)
+    }
+
 private fun JsonObject.providerPreset(): ProviderPreset? {
     val id = string("id")
     if (id.isBlank()) return null
     val endpoints = objectAt("endpoints").mapNotNull { (api, url) -> url.jsonPrimitive.contentOrNull?.let { api to it } }.toMap()
     return ProviderPreset(id, string("name").ifBlank { id }, string("group"), endpoints, string("keysUrl").ifBlank { null }, boolean("noKey"), boolean("keyOptional"), string("note").ifBlank { null }, string("icon").ifBlank { null })
 }
+
+private const val CALENDAR_CAPABILITIES_PATH = "/api/calendar/capabilities"
+private const val CALENDAR_FEEDS_PATH = "/api/calendar/feeds"
+private const val CALENDAR_SYNC_ACCOUNTS_PATH = "/api/calendar/sync-accounts"
+
+private fun JsonObject.stringList(name: String): List<String> = array(name).mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+private fun JsonObject.calendarSubscription() = CalendarSubscription(
+    id = string("id"), name = string("name"), kinds = stringList("kinds"),
+    includeLinks = boolean("includeLinks"), lastUsedAt = nullableString("lastUsedAt"),
+)
+
+private fun JsonObject.calendarSyncAccount() = CalendarSyncAccount(
+    id = string("id"), name = string("name"), kinds = stringList("kinds"), includeTasks = boolean("includeTasks"),
+    writable = boolean("writable"), includeLinks = boolean("includeLinks"), lastUsedAt = nullableString("lastUsedAt"),
+)
+
+private fun JsonObject.createdCalendarSubscription() = CreatedCalendarSubscription(calendarSubscription(), string("url"))
+
+private fun JsonObject.createdCalendarSyncAccount() = CreatedCalendarSyncAccount(
+    calendarSyncAccount(), string("serverUrl"), string("username"), string("password"), boolean("insecureTransport"),
+)
 
 private fun JsonObject.webProviders(): WebProvidersState = WebProvidersState(webTool("search"), webTool("fetch"))
 private fun JsonObject.webTool(name: String): List<WebProvider> {

@@ -97,6 +97,14 @@
     <string name="chat_back">返回对话列表</string>
     <string name="chat_message">消息</string>
     <string name="chat_add_attachment">添加附件</string>
+    <string name="chat_attach_camera">拍照</string>
+    <string name="chat_attach_photos">照片</string>
+    <string name="chat_attach_files">文件</string>
+    <string name="chat_attach_plugins">插件</string>
+    <string name="chat_camera_permission_title">需要相机权限</string>
+    <string name="chat_camera_permission_message">请在系统设置中允许访问相机，才能拍照并发送到聊天。</string>
+    <string name="chat_camera_open_settings">去设置</string>
+    <string name="chat_camera_unavailable">没有可用的相机应用。</string>
     <string name="chat_record_voice">录制语音消息</string>
     <string name="chat_send">发送消息</string>
     <string name="chat_bot_details">机器人详情</string>

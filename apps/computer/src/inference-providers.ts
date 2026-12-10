@@ -8,6 +8,8 @@ import {
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   DEFAULT_PI_REASONING_LEVEL,
+  type InferenceProviderAuthLinkView,
+  type InferenceProviderAuthNoticeView,
   type InferenceProviderAuthSessionView,
   normalizeInferenceProviderId,
   type ServerInferenceSettings,
@@ -15,12 +17,24 @@ import {
 import { ChatProviderRegistry } from "./chat-provider-registry";
 import { customProviderEntry, customProviderInput } from "./custom-provider";
 
-interface AuthSessionState extends InferenceProviderAuthSessionView {
+interface AuthSessionState extends Omit<InferenceProviderAuthSessionView, "notices"> {
+  notices: InferenceProviderAuthNoticeView[];
   controller: AbortController;
   createdAt: number;
   promptResolver: ((value: string) => void) | null;
   promptRejecter: ((error: Error) => void) | null;
 }
+
+const safeHttpsUrl = (value: string): string | null => {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password
+      ? parsed.href
+      : null;
+  } catch {
+    return null;
+  }
+};
 
 const terminalStatus = (status: AuthSessionState["status"]): boolean =>
   status === "connected" || status === "failed" || status === "cancelled";
@@ -35,6 +49,16 @@ const sessionView = (session: AuthSessionState): InferenceProviderAuthSessionVie
   authorizationUrl: session.authorizationUrl,
   deviceCode: session.deviceCode,
   messages: [...session.messages],
+  ...(session.notices.length
+    ? {
+        notices: session.notices.map((notice) => ({
+          message: notice.message,
+          ...(notice.links?.length
+            ? { links: notice.links.map((link) => ({ ...link })) }
+            : {}),
+        })),
+      }
+    : {}),
   error: session.error,
 });
 
@@ -140,6 +164,7 @@ export class InferenceProviderService {
       authorizationUrl: null,
       deviceCode: null,
       messages: [],
+      notices: [],
       error: null,
       controller: new AbortController(),
       createdAt: Date.now(),
@@ -253,7 +278,17 @@ export class InferenceProviderService {
     } else {
       session.messages.push(event.message);
       if (event.type === "info") {
-        for (const link of event.links ?? []) session.messages.push(link.url);
+        const links: InferenceProviderAuthLinkView[] = [];
+        for (const link of event.links ?? []) {
+          session.messages.push(link.url);
+          const href = safeHttpsUrl(link.url);
+          if (href) links.push({ label: link.label || href, url: href });
+        }
+        session.notices.push({
+          message: event.message,
+          ...(links.length ? { links } : {}),
+        });
+        session.notices = session.notices.slice(-8);
       }
     }
     session.messages = session.messages.slice(-8);

@@ -12,10 +12,16 @@ import type {
   Model,
   Provider,
   StreamOptions,
+  SystemMessage,
   Tool,
   ToolCall,
+  TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import {
+  createAssistantMessageEventStream,
+  getCurrentSystemPrompt,
+  getCurrentTools,
+} from "@earendil-works/pi-ai";
 
 /** Anonymous key OpenCode CLI sends when signed out; Zen's free models accept it. */
 export const OPENCODE_ANONYMOUS_KEY = "public";
@@ -539,19 +545,41 @@ export interface ZenToolsMapping {
   stubs: Set<string>;
 }
 
+type OpenCodeStreamContext = Context | TranscriptContext;
+
+const appendEnvToSystemMessage = (message: SystemMessage, env: string): SystemMessage => {
+  if (typeof message.content === "string") {
+    return {
+      ...message,
+      content: message.content ? `${message.content}\n\n${env}` : env,
+    };
+  }
+  return {
+    ...message,
+    content: [...message.content, { type: "text", text: `\n\n${env}` }],
+  };
+};
+
 /**
  * Adapts `context` for Zen's free tier: renames matching core tools to lowercase
  * (`Read` -> `read`, `Shell` -> `shell`), adds stubs for missing core tools, updates
  * historical tool calls, and appends OpenCode's `<env>` block to `systemPrompt`.
  */
-export const prepareZenFreeContext = (
-  context: Context,
+export const prepareZenFreeContext = <TContext extends OpenCodeStreamContext>(
+  context: TContext,
   dir = ""
-): { context: Context; mapping: ZenToolsMapping } => {
+): { context: TContext; mapping: ZenToolsMapping } => {
   const back = new Map<string, string>();
   const to = new Map<string, string>();
   const stubs = new Set<string>();
-  const tools: Tool[] = (context.tools ?? []).map((tool) => ({ ...tool }));
+  const hasLegacyFields =
+    ("tools" in context && context.tools !== undefined) ||
+    ("systemPrompt" in context && context.systemPrompt !== undefined);
+  const existingTools = hasLegacyFields
+    ? (("tools" in context ? context.tools : undefined) ?? [])
+    : getCurrentTools(context.messages);
+  const tools: Tool[] = existingTools.map((tool) => ({ ...tool }));
+  const stubTools: Tool[] = [];
 
   for (const need of OPENCODE_TOOLS) {
     let idx = tools.findIndex((tool) => tool.name === need);
@@ -568,42 +596,109 @@ export const prepareZenFreeContext = (
       continue;
     }
     stubs.add(need);
-    tools.push({
+    const stubTool: Tool = {
       name: need,
       description: OPENCODE_STUB_DESCRIPTION,
       parameters: OPENCODE_TOOL_SCHEMAS[need] as unknown as Tool["parameters"],
+    };
+    tools.push(stubTool);
+    stubTools.push(stubTool);
+  }
+
+  const env = openCodeEnvironment(normalizeOpenCodeDir(dir));
+
+  if (hasLegacyFields) {
+    let systemPrompt = ("systemPrompt" in context ? context.systemPrompt : undefined) ?? "";
+    if (!openCodeHasEnvironment(systemPrompt)) {
+      systemPrompt = systemPrompt ? `${systemPrompt}\n\n${env}` : env;
+    }
+
+    const messages =
+      to.size === 0
+        ? context.messages
+        : context.messages.map((message) => {
+            if (message.role === "assistant" && Array.isArray(message.content)) {
+              let changed = false;
+              const nextContent = message.content.map((part) => {
+                if (part.type === "toolCall" && to.has(part.name)) {
+                  changed = true;
+                  return { ...part, name: to.get(part.name)! };
+                }
+                return part;
+              });
+              return changed ? { ...message, content: nextContent } : message;
+            }
+            if (message.role === "toolResult" && to.has(message.toolName)) {
+              return { ...message, toolName: to.get(message.toolName)! };
+            }
+            return message;
+          });
+
+    return {
+      context: { ...context, systemPrompt, messages, tools },
+      mapping: { back, to, stubs },
+    };
+  }
+
+  const needsEnv = !openCodeHasEnvironment(getCurrentSystemPrompt(context.messages));
+  let leadingSystemIndex = -1;
+  const messages = context.messages.map((message, index) => {
+    if (message.role === "system") {
+      if (leadingSystemIndex < 0) leadingSystemIndex = index;
+      let next: SystemMessage = message;
+      if (to.size > 0 && next.toolsAdded) {
+        next = {
+          ...next,
+          toolsAdded: next.toolsAdded.map((tool) =>
+            to.has(tool.name) ? { ...tool, name: to.get(tool.name)! } : tool
+          ),
+        };
+      }
+      if (to.size > 0 && next.toolsRemoved) {
+        next = {
+          ...next,
+          toolsRemoved: next.toolsRemoved.map((ref) =>
+            to.has(ref.name) ? { ...ref, name: to.get(ref.name)! } : ref
+          ),
+        };
+      }
+      return next;
+    }
+    if (to.size > 0 && message.role === "assistant" && Array.isArray(message.content)) {
+      let changed = false;
+      const nextContent = message.content.map((part) => {
+        if (part.type === "toolCall" && to.has(part.name)) {
+          changed = true;
+          return { ...part, name: to.get(part.name)! };
+        }
+        return part;
+      });
+      return changed ? { ...message, content: nextContent } : message;
+    }
+    if (to.size > 0 && message.role === "toolResult" && to.has(message.toolName)) {
+      return { ...message, toolName: to.get(message.toolName)! };
+    }
+    return message;
+  });
+
+  if (leadingSystemIndex >= 0) {
+    let lead = messages[leadingSystemIndex] as SystemMessage;
+    if (needsEnv) lead = appendEnvToSystemMessage(lead, env);
+    if (stubTools.length > 0) {
+      lead = { ...lead, toolsAdded: [...(lead.toolsAdded ?? []), ...stubTools] };
+    }
+    messages[leadingSystemIndex] = lead;
+  } else if (needsEnv || stubTools.length > 0) {
+    messages.unshift({
+      role: "system",
+      content: needsEnv ? env : "",
+      ...(stubTools.length > 0 ? { toolsAdded: stubTools } : {}),
+      timestamp: 0,
     });
   }
 
-  let systemPrompt = context.systemPrompt ?? "";
-  if (!openCodeHasEnvironment(systemPrompt)) {
-    const env = openCodeEnvironment(normalizeOpenCodeDir(dir));
-    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${env}` : env;
-  }
-
-  const messages =
-    to.size === 0
-      ? context.messages
-      : context.messages.map((message) => {
-          if (message.role === "assistant" && Array.isArray(message.content)) {
-            let changed = false;
-            const nextContent = message.content.map((part) => {
-              if (part.type === "toolCall" && to.has(part.name)) {
-                changed = true;
-                return { ...part, name: to.get(part.name)! };
-              }
-              return part;
-            });
-            return changed ? { ...message, content: nextContent } : message;
-          }
-          if (message.role === "toolResult" && to.has(message.toolName)) {
-            return { ...message, toolName: to.get(message.toolName)! };
-          }
-          return message;
-        });
-
   return {
-    context: { ...context, systemPrompt, messages, tools },
+    context: { ...context, messages },
     mapping: { back, to, stubs },
   };
 };
@@ -894,15 +989,16 @@ export const transformZenFreeStream = (
 /** Runs an OpenCode Zen (or Go) provider stream call with Zen Free adaptation when applicable. */
 export const runOpenCodeStream = <
   TModel extends Model<Api>,
+  TContext extends OpenCodeStreamContext,
   TOptions extends StreamOptions | undefined,
 >(
   invoke: (
     model: TModel,
-    context: Context,
+    context: TContext,
     options?: TOptions
   ) => AssistantMessageEventStream | Promise<AssistantMessageEventStream>,
   model: TModel,
-  context: Context,
+  context: TContext,
   options?: TOptions
 ): AssistantMessageEventStream => {
   const dir = (options as OpenCodeRequestOptions | undefined)?.opencodeCwd ?? "";

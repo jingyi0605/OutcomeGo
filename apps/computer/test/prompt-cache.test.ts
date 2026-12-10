@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { InMemoryCredentialStore, normalizeContext } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ComputerRuntime } from "../src/runtime";
 import type { ComputerEvent } from "@outcomego/contracts";
@@ -446,7 +446,7 @@ for (const [change, mutate, hasUpdate] of scenarios)
     });
     provider.checkAuth = async () => ({ type: "api_key" });
     provider.streamSimple = (_model, context, options) =>
-      streamSimple(model, context, {
+      streamSimple(model, normalizeContext(context), {
         ...options,
         apiKey: "synthetic",
         maxRetries: 0,

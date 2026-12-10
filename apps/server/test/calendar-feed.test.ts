@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TimeItem } from "@outcomego/contracts/task-overview";
+import { publicOrigin } from "../src/routes/calendar-feed";
 import { calendarFeedWindow, renderCalendarFeed } from "../src/services/icalendar";
 
 const now = new Date("2026-03-08T16:00:00Z");
@@ -36,4 +37,14 @@ test("uses inclusive owner dates across the DST change", () => {
   const { from, to } = calendarFeedWindow(now, "America/New_York");
   expect(from.toISOString()).toBe("2026-02-06T05:00:00.000Z");
   expect(to.toISOString()).toBe("2026-09-05T04:00:00.000Z");
+});
+
+test("builds subscription addresses from the proxied public origin when present", () => {
+  const url = new URL("http://127.0.0.1:8787/api/calendar/feeds");
+  const via = (headers: Record<string, string>) => publicOrigin(new Request(url, { headers }), url);
+  expect(via({})).toBe("http://127.0.0.1:8787");
+  expect(via({ "x-forwarded-host": "calendar.example.test", "x-forwarded-proto": "https" })).toBe("https://calendar.example.test");
+  expect(via({ "x-forwarded-host": "a.example.test:8443, b.internal", "x-forwarded-proto": "https, http" })).toBe("https://a.example.test:8443");
+  expect(via({ "x-forwarded-host": "calendar.example.test" })).toBe("http://127.0.0.1:8787");
+  expect(via({ "x-forwarded-host": "bad host/", "x-forwarded-proto": "https" })).toBe("http://127.0.0.1:8787");
 });
