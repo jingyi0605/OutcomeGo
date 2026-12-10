@@ -371,6 +371,57 @@ export interface CreatedCalendarFeed extends CalendarFeedView {
   url: string;
 }
 
+// ---------------------------------------------------------------------------
+// CalDAV sync accounts (specs/004.13): the read-write counterpart of the ICS feed above
+// ---------------------------------------------------------------------------
+
+/** Most live sync accounts one owner may hold. */
+export const CALENDAR_SYNC_ACCOUNT_LIMIT = 20;
+
+export interface CreateCalendarSyncAccountInput {
+  name: string;
+  kinds: CalendarFeedKind[];
+  /** Also publish a task collection of `VTODO`s, the only place a client can mark a to-do done. Default false. */
+  includeTasks?: boolean;
+  /** Let the client change OutcomeGo through CalDAV. Default false. */
+  writable?: boolean;
+  includeLinks?: boolean;
+}
+
+export type UpdateCalendarSyncAccountInput = Partial<CreateCalendarSyncAccountInput>;
+
+export interface CalendarSyncAccountView {
+  id: string;
+  name: string;
+  kinds: CalendarFeedKind[];
+  includeTasks: boolean;
+  writable: boolean;
+  includeLinks: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface CalendarSyncAccountListResponse {
+  items: CalendarSyncAccountView[];
+}
+
+/** Returned once, when an account is created or its password rotated. The password is never shown again. */
+export interface CreatedCalendarSyncAccount extends CalendarSyncAccountView {
+  serverUrl: string;
+  username: string;
+  password: string;
+  /** The address is plain `http` and not on a local or private network, so the password crosses the network readable. */
+  insecureTransport: boolean;
+}
+
+/** What this server offers, so a newer client can hide what an older server lacks. */
+export interface CalendarSyncCapabilities {
+  feeds: boolean;
+  syncAccounts: boolean;
+  /** The item kinds a CalDAV client may change. */
+  writeBackKinds: CalendarFeedKind[];
+}
+
 export interface ExternalCalendarSummary {
   id: string;
   name: string;

@@ -148,6 +148,7 @@ export const OUTCOME_EVENT_TOPICS = [
   "outcome.accepted",
   "outcome.recovered",
   "outcome.schedule.changed",
+  "outcome.calendar_sync.write",
 ] as const;
 export type OutcomeEventTopic = (typeof OUTCOME_EVENT_TOPICS)[number];
 export const OUTCOME_EVENT_SCHEMA_VERSION = 1;
@@ -480,6 +481,15 @@ export interface OutcomeEventPayloads {
   "outcome.accepted": { revisionId: string; reviewIds: string[]; autoClosed?: boolean; summary?: string };
   "outcome.recovered": { workItemId: string; action: "resettle" | "resume_queued" | "needs_review" | "cancelled"; reason: string };
   /** A task's schedule or the goal's deadline changed. `previous` holds the old values, so the change can be audited. */
+  /** A CalDAV client changed this item through a sync account (specs/004.13). Never carries a password or the request body. */
+  "outcome.calendar_sync.write": {
+    accountId: string;
+    accountName: string;
+    /** The calendar item the client touched. */
+    itemId: string;
+    action: "create" | "update" | "delete" | "complete";
+    fields: string[];
+  };
   "outcome.schedule.changed": {
     target: "outcome" | "work_item";
     workItemId?: string;
@@ -488,7 +498,9 @@ export interface OutcomeEventPayloads {
     estimateMinutes?: number | null;
     previous?: { scheduledAt?: string | null; dueAt?: string | null; estimateMinutes?: number | null };
     reason?: string;
-    source: "planner" | "owner" | "agent_defer" | "system";
+    source: "planner" | "owner" | "agent_defer" | "system" | "calendar_sync";
+    /** The CalDAV sync account that made the change, when `source` is `calendar_sync` (specs/004.13). */
+    accountName?: string;
   };
 }
 
