@@ -2,6 +2,7 @@
 const PLAN_NAMES: Record<string, string> = {
   "openai-codex": "ChatGPT",
   "claude-code": "Claude",
+  "google-ai-ultra": "Google AI Ultra",
 };
 
 export const providerName = (id: string, fallback?: string | null) =>

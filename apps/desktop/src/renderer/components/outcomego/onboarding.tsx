@@ -169,6 +169,7 @@ const KEYS: Record<string, { keysUrl: string; prefix: string; placeholder?: stri
 const NAMES: Record<string, string> = {
   "openai-codex": "ChatGPT",
   "claude-code": "Claude",
+  "google-ai-ultra": "Google AI Ultra",
   openai: "OpenAI",
   anthropic: "Anthropic",
   openrouter: "OpenRouter",
@@ -701,7 +702,11 @@ function ModelScreen({
     setup.data?.providers.some((provider) => provider.id === "opencode")
   );
   const others = (setup.data?.providers ?? []).filter(
-    (provider) => provider.id === "openrouter" || provider.id === "opencode" || !NAMES[provider.id]
+    (provider) =>
+      provider.id === "openrouter" ||
+      provider.id === "opencode" ||
+      provider.id === "google-ai-ultra" ||
+      !NAMES[provider.id]
   );
   // Asked for a different AI while the saved one works: Back (or Esc) keeps it after all.
   const keepSaved =
@@ -902,7 +907,9 @@ function ModelScreen({
                   }
                 }}
               >
-                {provider.name}
+                {provider.poweredBy === "pi"
+                  ? t("{provider} (Pi Agent)", { provider: provider.name })
+                  : provider.name}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -1050,6 +1057,34 @@ function ConnectScreen({
   const prompt = session?.prompt;
   const waitingForBrowser = setup.capture === "waiting" && Boolean(session?.authorizationUrl);
   const pasting = prompt?.type === "manual_code" && !waitingForBrowser;
+  const poweredByPi =
+    setup.provider?.poweredBy === "pi" || providerId === "google-ai-ultra";
+  const notices = session?.notices ?? [];
+  const attributionBanner =
+    poweredByPi || notices.length > 0 ? (
+      <div className="space-y-1.5 text-[12px] text-foreground-secondary">
+        {poweredByPi ? (
+          <div>
+            {t("This sign-in and model access is provided by the built-in Pi Agent, not OutcomeGo.")}
+          </div>
+        ) : null}
+        {notices.map((notice, index) => (
+          <div key={`${index}-${notice.message}`}>
+            <span>{notice.message}</span>
+            {(notice.links ?? []).map((link) => (
+              <button
+                className="ml-1.5 inline-flex items-center gap-0.5 text-foreground underline underline-offset-2"
+                key={link.url}
+                onClick={() => openExternal(link.url)}
+                type="button"
+              >
+                {link.label}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    ) : null;
   const visual = (
     <BrowserVisual
       code={session?.deviceCode?.userCode}
@@ -1149,6 +1184,7 @@ function ConnectScreen({
         title={t("Finish signing in in your browser")}
         visual={visual}
       >
+        {attributionBanner}
         <input
           aria-label={prompt.message}
           autoComplete="off"
@@ -1202,6 +1238,7 @@ function ConnectScreen({
       }
       visual={visual}
     >
+      {attributionBanner}
       <p className="setup-note">
         <span className="mr-1.5 inline-flex align-[-2px]">
           <LoadingOrb aria-hidden size={14} />

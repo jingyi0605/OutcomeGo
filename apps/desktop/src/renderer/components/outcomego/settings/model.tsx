@@ -140,6 +140,11 @@ export default function ModelSettings() {
                           <span className="truncate">
                             {providerName(candidate.id, candidate.name)}
                           </span>
+                          {candidate.poweredBy === "pi" ? (
+                            <span className="shrink-0 rounded bg-black/[0.06] px-1 py-0.5 text-[10px] font-medium text-foreground-secondary dark:bg-white/[0.1]">
+                              Pi Agent
+                            </span>
+                          ) : null}
                         </span>
                       </SelectItem>
                       {removable ? (
@@ -226,15 +231,24 @@ export default function ModelSettings() {
             )
           }
           description={
-            provider?.connected
-              ? provider.authType === "oauth"
-                ? t("Signed in with your {provider} account.", {
-                    provider: providerName(provider.id, provider.name),
-                  })
-                : /env/i.test(provider.authSource ?? "")
-                  ? t("Using an API key from the server's environment.")
-                  : t("Connected with an API key.")
-              : t("Not connected.")
+            <>
+              <span>
+                {provider?.connected
+                  ? provider.authType === "oauth"
+                    ? t("Signed in with your {provider} account.", {
+                        provider: providerName(provider.id, provider.name),
+                      })
+                    : /env/i.test(provider.authSource ?? "")
+                      ? t("Using an API key from the server's environment.")
+                      : t("Connected with an API key.")
+                  : t("Not connected.")}
+              </span>
+              {provider?.poweredBy === "pi" ? (
+                <span className="mt-1 block text-[11.5px] text-foreground-secondary">
+                  {t("Provided by the built-in Pi Agent, not OutcomeGo.")}
+                </span>
+              ) : null}
+            </>
           }
           title={t("Connection")}
         />

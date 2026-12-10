@@ -31,12 +31,19 @@ export function SignInProgress({
   const finished = ["connected", "failed", "cancelled"].includes(session.status);
   const waitingForBrowser =
     !finished && Boolean(session.authorizationUrl) && setup.capture === "waiting";
+  const poweredByPi = setup.provider?.poweredBy === "pi" || session.providerId === "google-ai-ultra";
+  const notices = session.notices ?? [];
   // Automatic redirects make the paste box unnecessary unless they're unavailable.
   const showPrompt = prompt && !(prompt.type === "manual_code" && waitingForBrowser);
   const submit = () => void setup.respond(prompt!.id, value.trim());
 
   return (
     <div className="space-y-2 py-3 text-[12.5px]" data-testid="provider-sign-in">
+      {poweredByPi ? (
+        <div className="rounded-[8px] border border-black/[0.08] bg-black/[0.03] px-2.5 py-2 text-[12px] text-foreground-secondary dark:border-white/[0.1] dark:bg-white/[0.04]">
+          {t("This sign-in and model access is provided by the built-in Pi Agent, not OutcomeGo.")}
+        </div>
+      ) : null}
       {session.status === "connected" ? (
         <div className="flex items-center gap-1.5 text-foreground">
           <Check className="size-3.5 text-emerald-600" /> {t("Connected")}
@@ -71,6 +78,26 @@ export function SignInProgress({
       ) : !prompt ? (
         <div className="flex items-center gap-2 text-foreground-secondary">
           <LoadingOrb aria-hidden size={14} /> {t("Starting sign-in…")}
+        </div>
+      ) : null}
+
+      {notices.length > 0 && !finished ? (
+        <div className="space-y-1 text-[12px] text-foreground-secondary">
+          {notices.map((notice, index) => (
+            <div key={`${index}-${notice.message}`}>
+              <span>{notice.message}</span>
+              {(notice.links ?? []).map((link) => (
+                <button
+                  className="ml-1.5 inline-flex items-center gap-0.5 text-foreground underline underline-offset-2"
+                  key={link.url}
+                  onClick={() => openLink(link.url)}
+                  type="button"
+                >
+                  {link.label} <ExternalLink className="size-3" />
+                </button>
+              ))}
+            </div>
+          ))}
         </div>
       ) : null}
 

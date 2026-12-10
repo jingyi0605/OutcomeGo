@@ -4335,6 +4335,10 @@ export const sourceTranslations: Record<string, string> = {
   "Preparation brief": "准备简报",
   "Regenerate brief": "重新生成",
   "Change type": "转换类型",
+  "Provided by the built-in Pi Agent, not OutcomeGo.": "此订阅登录与调用能力由内置 Pi Agent 提供，并非 OutcomeGo 官方服务。",
+  "This sign-in and model access is provided by the built-in Pi Agent, not OutcomeGo.":
+    "此登录与模型调用能力由内置 Pi Agent 提供，并非 OutcomeGo 官方服务。",
+  "{provider} (Pi Agent)": "{provider}（由 Pi Agent 提供）",
 };
 
 const interpolate = (text: string, values?: TranslationValues): string =>
