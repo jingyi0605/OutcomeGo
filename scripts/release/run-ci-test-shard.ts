@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { SQL } from "bun";
 
@@ -15,6 +15,7 @@ export interface TestWorkUnit {
   command: string[];
   files?: string[];
   priority: number;
+  order?: number;
 }
 
 const SKIP_DIRS = new Set([
@@ -80,11 +81,18 @@ export function planWorkUnits(root: string, workspaces: WorkspaceTestTask[]): Te
     const allFiles = discoverWorkspaceTestFiles(wsRoot);
     if (allFiles.length === 0) continue;
 
-    const slowFiles = allFiles.filter((f) => SLOW_TEST_HINT.test(f));
-    const fastFiles = allFiles.filter((f) => !SLOW_TEST_HINT.test(f));
-    const slowChunkSize = ws.pkg === "@outcomego/worker" ? 1 : 2;
-    const fastChunkSize = 10;
+    const bySizeDesc = (a: string, b: string) =>
+      statSync(join(wsRoot, b)).size - statSync(join(wsRoot, a)).size || a.localeCompare(b);
+    const slowFiles = allFiles.filter((f) => SLOW_TEST_HINT.test(f)).sort(bySizeDesc);
+    const fastFiles = allFiles.filter((f) => !SLOW_TEST_HINT.test(f)).sort(bySizeDesc);
 
+    // Run the largest heavy files solo at T=0 so long tests never create a tail straggler,
+    // then batch remaining files into larger chunks to minimize Bun/Prisma startup overhead.
+    const soloLimit = ws.pkg === "@outcomego/worker" ? 16 : 8;
+    const soloHeavy = slowFiles.slice(0, soloLimit);
+    const batchHeavy = slowFiles.slice(soloLimit);
+
+    let seq = 0;
     const pushChunks = (list: string[], size: number, priority: number, kind: string) => {
       for (let i = 0; i < list.length; i += size) {
         const chunk = list.slice(i, i + size);
@@ -96,17 +104,18 @@ export function planWorkUnits(root: string, workspaces: WorkspaceTestTask[]): Te
           command: ["bun", "test", "--pass-with-no-tests", "--bail=1", ...chunk],
           files: chunk,
           priority,
+          order: seq++,
         });
       }
     };
 
-    // Start slow/integration/chaos tests first (Longest Processing Time First) to avoid tail stragglers.
-    const heavyPriority = ws.pkg === "@outcomego/worker" ? 0 : 1;
-    pushChunks(slowFiles, slowChunkSize, heavyPriority, "heavy");
-    pushChunks(fastFiles, fastChunkSize, 2, "unit");
+    const soloPriority = ws.pkg === "@outcomego/worker" ? 0 : 1;
+    pushChunks(soloHeavy, 1, soloPriority, "solo");
+    pushChunks(batchHeavy, 6, soloPriority + 1, "heavy");
+    pushChunks(fastFiles, 25, 3, "unit");
   }
 
-  return units.sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
+  return units.sort((a, b) => a.priority - b.priority || (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
 }
 
 export function buildWorkerDatabaseUrls(baseUrl: string, workerCount: number): string[] {

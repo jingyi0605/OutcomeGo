@@ -105,28 +105,6 @@ jobs:
       OUTCOMEGO_TEST_DATABASE_URL: postgresql://outcomego:outcomego@127.0.0.1:5432/outcomego
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Start disposable test PostgreSQL
-        run: |
-          docker run -d --rm --name ci-postgres \
-            -e POSTGRES_USER=outcomego \
-            -e POSTGRES_PASSWORD=outcomego \
-            -e POSTGRES_DB=outcomego \
-            -p 127.0.0.1:5432:5432 \
-            --tmpfs /var/lib/postgresql/data:rw,size=1g \
-            postgres:17-alpine \
-            -c max_connections=500 \
-            -c shared_buffers=256MB \
-            -c fsync=off \
-            -c synchronous_commit=off \
-            -c full_page_writes=off
-          for i in $(seq 1 100); do
-            if docker exec ci-postgres pg_isready -U outcomego -d outcomego >/dev/null 2>&1; then
-              exit 0
-            fi
-            sleep 0.2
-          done
-          docker logs ci-postgres >&2
-          exit 1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.2
@@ -135,17 +113,52 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bun run db:generate
-      - name: Install native voice test dependency
-        if: matrix.group == 'server' || matrix.group == 'clients'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libopus0 ffmpeg
-      - name: Deploy disposable test database schema
+      - name: Start PostgreSQL, install dependencies, and deploy test schema
         env:
           DATABASE_URL: postgresql://outcomego:outcomego@127.0.0.1:5432/outcomego
-        run: bun run db:deploy
+          INSTALL_VOICE_DEPS: ${{ matrix.group == 'server' || matrix.group == 'clients' }}
+        run: |
+          set -euo pipefail
+          (
+            docker run -d --rm --name ci-postgres \
+              -e POSTGRES_USER=outcomego \
+              -e POSTGRES_PASSWORD=outcomego \
+              -e POSTGRES_DB=outcomego \
+              -p 127.0.0.1:5432:5432 \
+              --tmpfs /var/lib/postgresql/data:rw,size=1g \
+              postgres:17-alpine \
+              -c max_connections=500 \
+              -c shared_buffers=256MB \
+              -c fsync=off \
+              -c synchronous_commit=off \
+              -c full_page_writes=off >/dev/null
+            for i in $(seq 1 100); do
+              if docker exec ci-postgres pg_isready -U outcomego -d outcomego >/dev/null 2>&1; then
+                exit 0
+              fi
+              sleep 0.2
+            done
+            docker logs ci-postgres >&2
+            exit 1
+          ) &
+          pg_pid=$!
+
+          apt_pid=""
+          if [ "$INSTALL_VOICE_DEPS" = "true" ]; then
+            (
+              sudo apt-get update -qq
+              sudo apt-get install -qq --no-install-recommends -y libopus0 ffmpeg >/dev/null
+            ) &
+            apt_pid=$!
+          fi
+
+          bun install --frozen-lockfile --ignore-scripts
+          bun run db:generate
+          wait "$pg_pid"
+          bun run db:deploy
+          if [ -n "$apt_pid" ]; then
+            wait "$apt_pid"
+          fi
       - name: Validate replay and backup scripts outside package workspaces
         if: matrix.group == 'remaining'
         run: |
@@ -155,7 +168,8 @@ jobs:
       - name: Run workspace tests with isolated per-worker databases
         env:
           FILTERS: ${{ matrix.filters }}
-        run: bun scripts/release/run-ci-test-shard.ts --workers=4 --filters="$FILTERS"
+          WORKERS: ${{ matrix.group == 'worker' && '5' || '4' }}
+        run: bun scripts/release/run-ci-test-shard.ts --workers="$WORKERS" --filters="$FILTERS"
 
   # Keep the original required check name, including when a prerequisite fails.
   checks:
