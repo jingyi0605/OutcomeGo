@@ -168,7 +168,7 @@ jobs:
       - name: Run workspace tests with isolated per-worker databases
         env:
           FILTERS: ${{ matrix.filters }}
-          WORKERS: ${{ (matrix.group == 'worker' || matrix.group == 'server') && '5' || '4' }}
+          WORKERS: ${{ matrix.group == 'remaining' && '3' || '4' }}
         run: bun scripts/release/run-ci-test-shard.ts --workers="$WORKERS" --filters="$FILTERS"
 
   # Keep the original required check name, including when a prerequisite fails.
