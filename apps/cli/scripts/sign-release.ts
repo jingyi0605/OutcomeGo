@@ -37,12 +37,14 @@ if (keyless) {
   createBundle = async artifact => bundleToJSON(await builder.create({ data: localReleaseSigningPayload(repository, version, artifact) }));
 }
 
-for (const file of files) {
-  const artifact = Buffer.from(await Bun.file(file).arrayBuffer());
-  const serializedBundle = JSON.stringify(await createBundle(artifact));
-  await verifyArtifactSignature({ repository, version, artifact, serializedBundle });
-  const destination = `${file}.sigstore.json`;
-  await Bun.write(destination, serializedBundle + "\n");
-  await chmod(destination, 0o600);
-  console.log(`Signed and verified ${file} → ${destination}`);
-}
+await Promise.all(
+  files.map(async (file) => {
+    const artifact = Buffer.from(await Bun.file(file).arrayBuffer());
+    const serializedBundle = JSON.stringify(await createBundle(artifact));
+    await verifyArtifactSignature({ repository, version, artifact, serializedBundle });
+    const destination = `${file}.sigstore.json`;
+    await Bun.write(destination, serializedBundle + "\n");
+    await chmod(destination, 0o600);
+    console.log(`Signed and verified ${file} → ${destination}`);
+  }),
+);

@@ -54,7 +54,7 @@ requireText(
 );
 requireText(release, "uses: ./.github/workflows/ci.yml", "release CI call");
 requireText(release, "run_docker: false", "release CI Docker suppression");
-requireText(ci, "--force --continue=never --concurrency=1", "serial fail-fast tests within each database");
+requireText(ci, "bun scripts/release/run-ci-test-shard.ts --workers=4", "isolated per-worker database test shard runner");
 requireText(ci, "./scripts/release/release-ci.test.ts", "test partition and release cancellation checks");
 for (const workflow of [ci, release]) {
   if (/fail-fast:\s*false|--continue=always/.test(workflow)) fail("CI and release matrices must stop on failure");

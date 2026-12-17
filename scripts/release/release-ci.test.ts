@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { buildWorkerDatabaseUrls, discoverWorkspaceTestFiles, executeUnits, planWorkUnits } from "./run-ci-test-shard";
 
 const root = resolve(import.meta.dir, "../..");
 const read = (file: string) => readFileSync(join(root, file), "utf8");
@@ -44,7 +45,7 @@ const run = {
   head_sha: "abc", head_branch: "OutcomeGo", head_repository: { full_name: "org/product" },
   path: ".github/workflows/ci.yml", event: "push", id: 42, run_attempt: 1, status: "in_progress",
 };
-function simulate(script: string, records: object[], overrides = {}, attempt = "1") {
+function simulate(script: string, records: object[], overrides = {}, attempt = "1", runStatus = "completed") {
   const dir = mkdtempSync(join(tmpdir(), "release-ci-"));
   try {
     const output = join(dir, "summary");
@@ -55,6 +56,7 @@ function simulate(script: string, records: object[], overrides = {}, attempt = "
         case "$*" in
           *workflows/ci.yml*) echo "$RUNS" ;;
           *jobs*) echo "$JOBS" ;;
+          *attempts/1) echo "$RUN_DETAIL" ;;
           *POST*) return 0 ;;
           *) return 1 ;;
         esac
@@ -65,7 +67,9 @@ function simulate(script: string, records: object[], overrides = {}, attempt = "
         PATH: process.env.PATH, GITHUB_SERVER_URL: "https://example.org", GITHUB_REPOSITORY: "org/product",
         GITHUB_SHA: "abc", GITHUB_RUN_ID: "77", GITHUB_RUN_ATTEMPT: attempt,
         GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: output,
-        JOBS: JSON.stringify({ jobs: records }), RUNS: JSON.stringify({ workflow_runs: [{ ...run, ...overrides }] }),
+        JOBS: JSON.stringify({ jobs: records }),
+        RUNS: JSON.stringify({ workflow_runs: [{ ...run, ...overrides }] }),
+        RUN_DETAIL: JSON.stringify({ status: runStatus }),
       }, encoding: "utf8", timeout: 5000,
     });
     return { status: result.status, calls: result.stderr, summary: readFileSync(output, "utf8") };
@@ -78,16 +82,78 @@ test("reuse requires every matching check on the exact product push", () => {
   const records = ["static", "checks", "database-fresh-schema", ...groups.map(g => `tests (${g.group})`)]
     .map(name => ({ name, head_sha: "abc", conclusion: "success" }));
   expect(simulate(lookup, records).summary).toContain("reused=true");
+  expect(simulate(lookup, records, { status: "queued" }).summary).toContain("reused=true");
   for (const mismatch of [{ event: "pull_request" }, { head_sha: "other" }, { run_attempt: 2 },
     { head_repository: { full_name: "fork/product" } }, { head_branch: "other" }]) {
     expect(simulate(lookup, records, mismatch).summary).toBe("");
   }
-  expect(simulate(lookup, records.slice(1)).summary).toBe("");
+  // Completed run with a missing required job must fall back; an in-progress run must keep waiting.
+  expect(simulate(lookup, records.slice(1), {}, "1", "completed").summary).toBe("");
+  expect(simulate(lookup, records.slice(1), {}, "1", "in_progress").status).toBe(99);
+  expect(simulate(lookup, [], { status: "queued" }, "1", "queued").status).toBe(99);
   expect(simulate(lookup, records, {}, "2").calls).toBe("");
   const changed = (conclusion: string | null) => simulate(lookup, [{ ...records[0], conclusion }, ...records.slice(1)]);
   expect(changed("skipped").summary).toBe("");
   expect(changed("failure").status).toBe(1);
   expect(changed(null).status).toBe(99);
+});
+
+test("intra-runner sharding covers every test file exactly once with isolated worker DB URLs", () => {
+  const urls = buildWorkerDatabaseUrls("postgresql://outcomego:outcomego@127.0.0.1:5432/outcomego", 4);
+  expect(urls).toEqual([
+    "postgresql://outcomego:outcomego@127.0.0.1:5432/outcomego_w0",
+    "postgresql://outcomego:outcomego@127.0.0.1:5432/outcomego_w1",
+    "postgresql://outcomego:outcomego@127.0.0.1:5432/outcomego_w2",
+    "postgresql://outcomego:outcomego@127.0.0.1:5432/outcomego_w3",
+  ]);
+  for (const [pkg, dir] of [
+    ["@outcomego/server", "apps/server"],
+    ["@outcomego/worker", "apps/worker"],
+    ["@outcomego/computer", "apps/computer"],
+    ["@outcomego/messaging", "packages/messaging"],
+  ] as const) {
+    const discovered = discoverWorkspaceTestFiles(join(root, dir));
+    const planned = planWorkUnits(root, [{ pkg, directory: dir }]).flatMap(u => u.files ?? []).sort();
+    expect(planned.length).toBeGreaterThan(0);
+    expect(planned).toEqual(discovered);
+  }
+  const desktopUnits = planWorkUnits(root, [{ pkg: "@outcomego/desktop", directory: "apps/desktop" }]);
+  expect(desktopUnits).toHaveLength(1);
+  expect(desktopUnits[0]!.command).toEqual(["bun", "run", "test"]);
+});
+
+test("intra-runner shard executor assigns isolated DB URLs and aborts siblings on failure", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "shard-exec-"));
+  try {
+    const seen = join(dir, "seen.txt");
+    const okResult = await executeUnits({
+      root: dir,
+      units: [
+        { id: "u1", pkg: "p", directory: ".", command: ["bash", "-c", `echo "$OUTCOMEGO_TEST_DATABASE_URL" >> "${seen}"`], priority: 1 },
+        { id: "u2", pkg: "p", directory: ".", command: ["bash", "-c", `echo "$OUTCOMEGO_TEST_DATABASE_URL" >> "${seen}"`], priority: 1 },
+      ],
+      workerDbUrls: ["postgresql://u:p@127.0.0.1:5432/db_w0", "postgresql://u:p@127.0.0.1:5432/db_w1"],
+      log: () => {},
+    });
+    expect(okResult.failedUnit).toBeUndefined();
+    expect(okResult.passed).toBe(2);
+
+    const started = Date.now();
+    const failResult = await executeUnits({
+      root: dir,
+      units: [
+        { id: "fast-fail", pkg: "p", directory: ".", command: ["bash", "-c", "echo boom >&2; exit 1"], priority: 1 },
+        { id: "slow-sibling", pkg: "p", directory: ".", command: ["bash", "-c", "sleep 30"], priority: 1 },
+      ],
+      workerDbUrls: ["postgresql://u:p@127.0.0.1:5432/db_w0", "postgresql://u:p@127.0.0.1:5432/db_w1"],
+      log: () => {},
+    });
+    expect(failResult.failedUnit?.id).toBe("fast-fail");
+    expect(failResult.failedUnit?.output).toContain("boom");
+    expect(Date.now() - started).toBeLessThan(5000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test.each(["failure", "timed_out"])("monitor cancels only its own run on %s", conclusion => {

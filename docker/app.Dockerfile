@@ -116,14 +116,15 @@ CMD ["bun", "--filter", "@outcomego/db", "db:deploy"]
 
 FROM oven/bun:1.4.2-slim@sha256:cb3bbbb08e13a4a2ff400f24c7a2a1d5efa83f6ef8544d52d95a519631e2fc61 AS server
 WORKDIR /app
-COPY --from=build /app/apps/server/dist/main.js ./main.js
-COPY --from=web-build /app/apps/desktop/dist ./web
 ARG TARGETARCH
+# Install runtime OS packages before copying application bundles so code edits keep this layer cached.
 RUN --mount=type=cache,id=apt-${TARGETARCH},target=/var/cache/apt,sharing=locked \
   --mount=type=cache,id=apt-lists-${TARGETARCH},target=/var/lib/apt/lists,sharing=locked \
   rm -f /etc/apt/apt.conf.d/docker-clean \
   && apt-get update \
   && apt-get install -y --no-install-recommends libopus0 ffmpeg
+COPY --from=build /app/apps/server/dist/main.js ./main.js
+COPY --from=web-build /app/apps/desktop/dist ./web
 
 ENV NODE_ENV=production
 ENV HOME=/tmp
