@@ -112,7 +112,7 @@ export function planWorkUnits(root: string, workspaces: WorkspaceTestTask[]): Te
     const soloPriority = ws.pkg === "@outcomego/worker" ? 0 : 1;
     pushChunks(soloHeavy, 1, soloPriority, "solo");
     pushChunks(batchHeavy, 6, soloPriority + 1, "heavy");
-    pushChunks(fastFiles, 25, 3, "unit");
+    pushChunks(fastFiles, 15, 3, "unit");
   }
 
   return units.sort((a, b) => a.priority - b.priority || (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));

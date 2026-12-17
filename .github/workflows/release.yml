@@ -539,7 +539,9 @@ jobs:
             mv "$dir"/* digests/
           done
           for dir in downloaded/windows-engine downloaded/macos-engine-*; do
-            [ -d "$dir" ] && mv "$dir"/* dist/core/
+            if [ -d "$dir" ]; then
+              mv "$dir"/* dist/core/
+            fi
           done
       - name: Render the digest-pinned Compose file and installers
         run: |
@@ -570,12 +572,13 @@ jobs:
           OUTCOMEGO_RELEASE_SIGNING_MODE: keyless
         run: |
           set -euo pipefail
+          shopt -s nullglob
           pids=()
           for asset in dist/core/outcomego-engine-darwin-*.tar.gz dist/core/outcomego-engine-darwin-*.qcow2; do
-            [ -f "$asset" ] || continue
             bun apps/cli/scripts/sign-release.ts "$asset" &
             pids+=($!)
           done
+          (( ${#pids[@]} > 0 ))
           failed=0
           for pid in "${pids[@]}"; do
             wait "$pid" || failed=1
