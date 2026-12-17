@@ -101,7 +101,8 @@ export function planWorkUnits(root: string, workspaces: WorkspaceTestTask[]): Te
     };
 
     // Start slow/integration/chaos tests first (Longest Processing Time First) to avoid tail stragglers.
-    pushChunks(slowFiles, slowChunkSize, 1, "heavy");
+    const heavyPriority = ws.pkg === "@outcomego/worker" ? 0 : 1;
+    pushChunks(slowFiles, slowChunkSize, heavyPriority, "heavy");
     pushChunks(fastFiles, fastChunkSize, 2, "unit");
   }
 
